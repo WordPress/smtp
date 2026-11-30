@@ -232,19 +232,22 @@ Set up and check a site without the admin screen:
 ```bash
 wp smtp settings set host=smtp.example.com port=587 encryption=tls username=me@example.com
 printf '%s' "$SMTP_PASSWORD" | wp smtp settings set password=-
+wp smtp settings set auth=no --remove-secret=password
 wp smtp test someone@example.com
 wp smtp status --format=json
 ```
 
 | Command | Description |
 |---|---|
-| `wp smtp settings set <setting>...` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
+| `wp smtp settings set [<setting>...] [--remove-secret=<keys>]` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
 | `wp smtp test [<to>] [--connection-log]` | Sends a test email, to the admin email by default. Exits with a non-zero code on failure, with a hint on what to check when the problem is recognized. |
 | `wp smtp status [--format=<format>]` | Shows the active provider, each setting and whether it comes from a constant, the database or the default. |
 
 Like saving the admin form, `settings set` saves every field, so afterwards `status` reports `database` for all of them. The exceptions are fields set by a constant, which show `constant`, and passwords that were never set, which show `default`.
 
 Passwords cannot be passed as arguments, since those end up in the shell history. Use `password=-` to read the value from STDIN, or to get a hidden prompt in a terminal. Passwords are never printed, and they are removed from the output of `--connection-log`.
+
+Use `--remove-secret=password` to delete a saved password. It accepts the keys of password settings, separated by commas, and can be combined with other settings. It fails for a password set by a constant, and for a password that the same command sets.
 
 ## Other filters
 
