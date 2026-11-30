@@ -7,15 +7,17 @@
 
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Slack_Channel;
+use WordPress\SMTP\Alerts\WhatsApp_Channel;
 use WordPress\SMTP\Test_Utils\Alerts\Fake_Channel;
 
 class Alert_Channel_Registry_Tests extends WP_UnitTestCase {
 
-	public function test_slack_is_registered_by_default() {
+	public function test_the_built_in_channels_are_registered_by_default() {
 		$channels = ( new Alert_Channel_Registry() )->get_all();
 
-		$this->assertSame( array( 'slack' ), array_keys( $channels ) );
+		$this->assertSame( array( 'slack', 'whatsapp' ), array_keys( $channels ) );
 		$this->assertInstanceOf( Slack_Channel::class, $channels['slack'] );
+		$this->assertInstanceOf( WhatsApp_Channel::class, $channels['whatsapp'] );
 	}
 
 	public function test_channels_can_be_added_through_the_filter() {
@@ -31,7 +33,7 @@ class Alert_Channel_Registry_Tests extends WP_UnitTestCase {
 
 		$registry = new Alert_Channel_Registry();
 
-		$this->assertSame( array( 'slack', 'teams' ), array_keys( $registry->get_all() ) );
+		$this->assertSame( array( 'slack', 'whatsapp', 'teams' ), array_keys( $registry->get_all() ) );
 		$this->assertSame( $fake, $registry->get( 'teams' ) );
 	}
 
@@ -51,7 +53,7 @@ class Alert_Channel_Registry_Tests extends WP_UnitTestCase {
 
 		$channels = ( new Alert_Channel_Registry() )->get_all();
 
-		$this->assertSame( array( 'slack' ), array_keys( $channels ) );
+		$this->assertSame( array( 'slack', 'whatsapp' ), array_keys( $channels ) );
 		$this->assertInstanceOf( Slack_Channel::class, $channels['slack'] );
 	}
 
