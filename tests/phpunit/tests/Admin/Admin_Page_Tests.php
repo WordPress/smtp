@@ -653,6 +653,56 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'value="smtp_save_connection"', $html );
 	}
 
+	public function test_the_settings_tab_warns_when_the_requested_connection_is_incomplete() {
+		$connections = $this->use_connections_tab();
+		$input       = array(
+			'host'     => 'smtp.example.com',
+			'auth'     => '1',
+			'username' => 'user@example.com',
+			'password' => 'secret',
+		);
+		$warning     = 'its emails go through the default connection';
+
+		$connections->save( 'sponsors', 'Sponsors team', $input );
+		$_GET['connection'] = 'sponsors';
+		$complete           = $this->render( 'settings' );
+
+		unset( $input['password'] );
+		$connections->save( 'sponsors', 'Sponsors team', $input + array( 'remove_secrets' => array( 'password' => '1' ) ) );
+		$incomplete = $this->render( 'settings' );
+
+		$_GET['connection'] = 'new';
+		$new                = $this->render( 'settings' );
+		unset( $_GET['connection'] );
+		$default = $this->render( 'settings' );
+
+		$this->assertStringNotContainsString( $warning, $complete );
+		$this->assertStringContainsString( $warning, $incomplete );
+		$this->assertStringNotContainsString( $warning, $new );
+		$this->assertStringNotContainsString( $warning, $default );
+	}
+
+	public function test_no_incomplete_connection_warning_when_another_plugin_replaces_wp_mail() {
+		$registry    = new Provider_Registry();
+		$credentials = new Credentials();
+		$settings    = new Settings( $registry, $credentials );
+		$connections = new Connections( $registry, $credentials, $settings );
+		$tracker     = new class( $settings ) extends Delivery_Tracker {
+			public function get_wp_mail_owner(): string {
+				return 'FluentSMTP';
+			}
+		};
+
+		$this->admin_page = new Admin_Page( $settings, $registry, new Log_Repository(), WP_SMTP_MAIN_FILE, $tracker, null, new Connections_Tab( $connections, $registry, $credentials ) );
+		$connections->save( 'sponsors', 'Sponsors team', array() );
+		$_GET['connection'] = 'sponsors';
+
+		$html = $this->render( 'settings' );
+		unset( $_GET['connection'] );
+
+		$this->assertStringNotContainsString( 'its emails go through the default connection', $html );
+	}
+
 	public function test_the_connections_tab_is_unknown() {
 		$this->use_connections_tab();
 

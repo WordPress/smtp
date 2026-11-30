@@ -380,7 +380,18 @@ class Admin_Page {
 
 		// The default connection is the one of the Settings API form below. The others have their own form.
 		if ( $this->connections_tab && Connections::DEFAULT_ID !== $requested ) {
-			$this->connections_tab->render_form( Connections_Tab::NEW_CONNECTION === $requested ? Connections_Tab::NEW_SETTINGS_ID : $requested );
+			$is_new = Connections_Tab::NEW_CONNECTION === $requested;
+
+			// Same check as Connections::resolve(), which falls back to the default connection.
+			if ( ! $is_new && ! $this->connections_tab->get_connections()->get_settings( $requested )->is_configured() && '' === $this->tracker->get_wp_mail_owner() ) {
+				?>
+				<div class="notice notice-warning inline">
+					<p><?php esc_html_e( 'This connection is not fully configured, so its emails go through the default connection. Fill in the required fields to use it.', 'smtp' ); ?></p>
+				</div>
+				<?php
+			}
+
+			$this->connections_tab->render_form( $is_new ? Connections_Tab::NEW_SETTINGS_ID : $requested );
 
 			return;
 		}
