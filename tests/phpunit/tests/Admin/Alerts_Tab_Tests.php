@@ -165,7 +165,7 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		$html = $this->render();
 
 		$this->assertStringContainsString( 'name="smtp_alert_settings[channels][slack][remove_secrets][webhook_url]"', $html );
-		$this->assertStringContainsString( 'Remove the saved value', $html );
+		$this->assertStringContainsString( 'Remove', $html );
 	}
 
 	public function test_a_selected_unconfigured_channel_shows_a_warning() {

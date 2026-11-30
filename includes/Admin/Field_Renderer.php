@@ -106,7 +106,7 @@ class Field_Renderer {
 					<p>
 						<label for="<?php echo esc_attr( $remove_id ); ?>">
 							<input type="checkbox" id="<?php echo esc_attr( $remove_id ); ?>" name="<?php echo esc_attr( Settings::OPTION . '[remove_secrets][' . $key . ']' ); ?>" value="1" />
-							<?php esc_html_e( 'Remove the saved password', 'smtp' ); ?>
+							<?php esc_html_e( 'Remove', 'smtp' ); ?>
 						</label>
 					</p>
 					<?php

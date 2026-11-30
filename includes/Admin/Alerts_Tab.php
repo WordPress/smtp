@@ -332,7 +332,7 @@ class Alerts_Tab {
 								<p>
 									<label for="<?php echo esc_attr( $field_id . '-remove' ); ?>">
 										<input type="checkbox" id="<?php echo esc_attr( $field_id . '-remove' ); ?>" name="<?php echo esc_attr( $name . '[remove_secrets][' . $key . ']' ); ?>" value="1" />
-										<?php esc_html_e( 'Remove the saved value', 'smtp' ); ?>
+										<?php esc_html_e( 'Remove', 'smtp' ); ?>
 									</label>
 								</p>
 								<?php
