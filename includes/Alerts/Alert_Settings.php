@@ -138,9 +138,10 @@ class Alert_Settings {
 	 * Sanitizes the submitted alert settings.
 	 *
 	 * The fields of every channel are kept, so switching channels does not lose them.
-	 * An empty secret keeps the saved one.
+	 * An empty secret keeps the saved one, unless it is listed in the `remove_secrets` of its channel.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Accepts `remove_secrets`.
 	 *
 	 * @param mixed $input Submitted settings.
 	 * @return array Sanitized settings.
@@ -172,6 +173,8 @@ class Alert_Settings {
 				if ( 'password' === ( $field['type'] ?? '' ) ) {
 					if ( '' !== $value ) {
 						Settings::report_secret_error( $this->credentials->set( self::get_secret_key( $id, $key ), $value ), $field['label'] ?? $key );
+					} elseif ( ! empty( $raw['remove_secrets'][ $key ] ) ) {
+						Settings::report_secret_error( $this->credentials->delete( self::get_secret_key( $id, $key ) ), $field['label'] ?? $key, true );
 					}
 					continue;
 				}

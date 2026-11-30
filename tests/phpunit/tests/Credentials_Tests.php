@@ -67,6 +67,150 @@ class Credentials_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'secret', $this->credentials->get( 'password' ) );
 	}
 
+	public function test_delete_removes_only_the_given_secret() {
+		$this->credentials->set( 'password', 'one' );
+		$this->credentials->set( 'api_key', 'two' );
+
+		$this->credentials->delete( 'password' );
+
+		$this->assertSame( '', $this->credentials->get( 'password' ) );
+		$this->assertSame( 'two', $this->credentials->get( 'api_key' ) );
+		$this->assertArrayNotHasKey( 'password', get_option( Credentials::OPTION ) );
+	}
+
+	public function test_delete_ignores_a_missing_secret_and_a_corrupted_option() {
+		$this->credentials->delete( 'password' );
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+
+		update_option( Credentials::OPTION, 'not-an-array' );
+		$this->credentials->delete( 'password' );
+		$this->assertSame( 'not-an-array', get_option( Credentials::OPTION ) );
+	}
+
+	public function test_deleting_the_last_secret_removes_the_option() {
+		$this->credentials->set( 'password', 'one' );
+
+		$this->credentials->delete( 'password' );
+
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+	}
+
+	public function test_delete_removes_a_secret_stored_with_the_api() {
+		$this->api->available = true;
+		$this->credentials->set( 'password', 'one' );
+		$this->credentials->set( 'connection:a:password', 'two' );
+
+		$this->assertTrue( $this->credentials->delete( 'connection:a:password' ) );
+
+		$this->assertSame( array( 'smtp/password' => 'one' ), $this->api->secrets );
+		$this->assertSame( array( 'password' ), get_option( Credentials::KEYS_OPTION ) );
+		$this->assertSame( '', $this->credentials->get( 'connection:a:password' ) );
+		$this->assertFalse( $this->credentials->has_unreadable() );
+	}
+
+	public function test_delete_removes_an_unlisted_copy_kept_by_the_api() {
+		$this->credentials->set( 'password', 'from-option' );
+		$this->api->available = true;
+		$this->api->secrets   = array( 'smtp/password' => 'copy' );
+
+		$this->assertTrue( $this->credentials->delete( 'password' ) );
+
+		$this->assertSame( array(), $this->api->secrets );
+		$this->assertSame( '', $this->credentials->get( 'password' ) );
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+	}
+
+	public function test_delete_removes_a_secret_that_can_not_be_decrypted() {
+		$this->api->available = true;
+		$this->credentials->set( 'password', 'secret' );
+		$this->api->unreadable = array( 'smtp/password' );
+		$this->assertTrue( $this->credentials->has_unreadable() );
+
+		$this->assertTrue( $this->credentials->delete( 'password' ) );
+
+		$this->assertSame( array(), $this->api->secrets );
+		$this->assertSame( array(), get_option( Credentials::KEYS_OPTION ) );
+		$this->assertFalse( $this->credentials->has_unreadable() );
+	}
+
+	public function test_delete_fails_with_a_read_only_provider() {
+		$this->api->available = true;
+		$this->credentials->set( 'password', 'secret' );
+		$this->api->writable = false;
+
+		$result = $this->credentials->delete( 'password' );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'smtp_secret_not_removed', $result->get_error_code() );
+		$this->assertSame( array( 'password' ), get_option( Credentials::KEYS_OPTION ) );
+		$this->assertSame( 'secret', $this->credentials->get( 'password' ) );
+	}
+
+	public function test_delete_fails_for_a_secret_of_the_host_it_can_not_remove() {
+		$this->api->available = true;
+		$this->api->writable  = false;
+		$this->api->secrets   = array( 'smtp/password' => 'from-host' );
+
+		$this->assertWPError( $this->credentials->delete( 'password' ) );
+		$this->assertSame( array( 'smtp/password' => 'from-host' ), $this->api->secrets );
+	}
+
+	public function test_delete_keeps_the_key_listed_without_the_api() {
+		$this->api->available = true;
+		$this->credentials->set( 'password', 'secret' );
+		$this->api->available = false;
+
+		$this->assertWPError( $this->credentials->delete( 'password' ) );
+
+		// Still listed, so uninstall deletes it and it is never saved in plain text.
+		$this->assertSame( array( 'password' ), get_option( Credentials::KEYS_OPTION ) );
+		$this->assertSame( '', $this->credentials->get( 'password' ) );
+	}
+
+	public function test_delete_returns_the_error_of_the_api() {
+		$this->api->available = true;
+		$this->credentials->set( 'password', 'secret' );
+		$this->api->delete_error = new WP_Error( 'secret_store_failed', 'Store is down.' );
+
+		$result = $this->credentials->delete( 'password' );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'smtp_secret_not_removed', $result->get_error_code() );
+		$this->assertSame( 'Store is down.', $result->get_error_message() );
+		$this->assertSame( array( 'password' ), get_option( Credentials::KEYS_OPTION ) );
+	}
+
+	public function test_delete_unlists_a_secret_that_is_already_gone() {
+		$this->api->available = true;
+		$this->credentials->set( 'password', 'secret' );
+		$this->api->secrets  = array();
+		$this->api->writable = false;
+
+		$this->assertTrue( $this->credentials->delete( 'password' ) );
+
+		$this->assertSame( array(), get_option( Credentials::KEYS_OPTION ) );
+		$this->assertFalse( $this->credentials->has_unreadable() );
+	}
+
+	public function test_delete_removes_an_option_value_with_a_read_only_provider() {
+		$this->api->available = true;
+		$this->api->writable  = false;
+		$this->credentials->set( 'password', 'secret' );
+
+		$this->assertTrue( $this->credentials->delete( 'password' ) );
+
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+	}
+
+	public function test_secrets_are_not_autoloaded_after_a_delete() {
+		$this->credentials->set( 'password', 'one' );
+		$this->credentials->set( 'api_key', 'two' );
+
+		$this->credentials->delete( 'password' );
+
+		$this->assertArrayNotHasKey( Credentials::OPTION, wp_load_alloptions( true ) );
+	}
+
 	public function test_secrets_are_not_autoloaded() {
 		$this->credentials->set( 'password', 'secret' );
 
@@ -85,6 +229,15 @@ class Credentials_Tests extends WP_UnitTestCase {
 		$this->assertSame( '', $this->credentials->get( 'connection:a:token' ) );
 		$this->assertSame( 'three', $this->credentials->get( 'connection:ab:password' ) );
 		$this->assertSame( 'four', $this->credentials->get( 'password' ) );
+	}
+
+	public function test_delete_prefixed_deletes_the_option_once_it_is_empty() {
+		$credentials = new Credentials();
+		$credentials->set( 'connection:a:password', 'one' );
+
+		$credentials->delete_prefixed( 'connection:a:' );
+
+		$this->assertFalse( get_option( Credentials::OPTION ) );
 	}
 
 	public function test_delete_prefixed_with_an_empty_prefix_deletes_nothing() {
@@ -113,6 +266,28 @@ class Credentials_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( Credentials::get_secret_name( 'connection:ab:password' ) => 'two' ), $this->api->secrets );
 		$this->assertSame( '', $this->credentials->get( 'connection:a:password' ) );
 		$this->assertSame( 'two', $this->credentials->get( 'connection:ab:password' ) );
+	}
+
+	public function test_delete_prefixed_removes_unlisted_copies_kept_by_the_api() {
+		$this->credentials->set( 'connection:a:password', 'one' );
+		$this->api->available = true;
+		$this->api->secrets   = array( Credentials::get_secret_name( 'connection:a:password' ) => 'copy' );
+
+		$this->credentials->delete_prefixed( 'connection:a:' );
+
+		$this->assertSame( array(), $this->api->secrets );
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+	}
+
+	public function test_delete_prefixed_keeps_listed_secrets_it_can_not_remove() {
+		$this->api->available = true;
+		$this->credentials->set( 'connection:a:password', 'one' );
+		$this->api->writable = false;
+
+		$this->credentials->delete_prefixed( 'connection:a:' );
+
+		$this->assertSame( array( 'connection:a:password' ), get_option( Credentials::KEYS_OPTION ) );
+		$this->assertCount( 1, $this->api->secrets );
 	}
 
 	public function test_secret_names_are_valid_for_the_api_and_unique() {

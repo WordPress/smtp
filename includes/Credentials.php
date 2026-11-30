@@ -383,6 +383,46 @@ class Credentials {
 	}
 
 	/**
+	 * Removes a stored secret from the option and from the Secrets API. The option is deleted once it
+	 * holds no secret.
+	 *
+	 * The Secrets API is also checked for a key that is not listed, since get() reads it too. When the
+	 * secret can not be removed from it, the key stays listed, so it is never saved in plain text and
+	 * uninstalling still deletes it.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $key Secret key.
+	 * @return true|\WP_Error True when the secret is removed, or why it could not be removed.
+	 */
+	public function delete( string $key ) {
+		$this->remove_from_option( array( $key ) );
+
+		if ( ! $this->secrets->is_available() ) {
+			return in_array( $key, $this->get_migrated_keys(), true )
+				? new \WP_Error( 'smtp_secret_not_removed', __( 'The WordPress Secrets API is not available.', 'smtp' ) )
+				: true;
+		}
+
+		$name = self::get_secret_name( $key );
+
+		if ( null !== $this->secrets->get( $name ) ) {
+			if ( ! $this->secrets->is_writable() ) {
+				return new \WP_Error( 'smtp_secret_not_removed', __( 'The WordPress Secrets API is read-only.', 'smtp' ) );
+			}
+
+			$result = $this->secrets->delete( $name );
+			if ( is_wp_error( $result ) ) {
+				return new \WP_Error( 'smtp_secret_not_removed', $result->get_error_message() );
+			}
+		}
+
+		$this->set_migrated( $key, false );
+
+		return true;
+	}
+
+	/**
 	 * Deletes every secret whose key starts with a prefix, in both storages.
 	 *
 	 * @since 1.3.0
@@ -394,19 +434,13 @@ class Credentials {
 			return;
 		}
 
-		$matches = static function ( $key ) use ( $prefix ) {
-			return 0 === strpos( (string) $key, $prefix );
-		};
+		$keys = array_unique( array_merge( $this->get_migrated_keys(), array_keys( $this->get_option() ) ) );
 
-		$migrated = array_filter( $this->get_migrated_keys(), $matches );
-		if ( $migrated && $this->secrets->is_writable() ) {
-			foreach ( $migrated as $key ) {
-				$this->secrets->delete( self::get_secret_name( $key ) );
-				$this->set_migrated( $key, false );
+		foreach ( $keys as $key ) {
+			if ( 0 === strpos( (string) $key, $prefix ) ) {
+				$this->delete( (string) $key );
 			}
 		}
-
-		$this->remove_from_option( array_filter( array_keys( $this->get_option() ), $matches ) );
 	}
 
 	/**

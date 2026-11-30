@@ -113,12 +113,71 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 		$this->assertFalse( get_option( Credentials::OPTION ) );
 	}
 
+	public function test_sanitize_reports_a_secret_that_could_not_be_removed() {
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+		global $wp_settings_errors;
+		$wp_settings_errors = array();
+
+		$api         = new Fake_Secrets_API();
+		$credentials = new Credentials( $api );
+		$credentials->set( 'alert_fake_token', 'saved-token' );
+		$api->writable = false;
+		$settings      = new Alert_Settings( new Alert_Channel_Registry(), $credentials );
+
+		$settings->sanitize(
+			array(
+				'channels' => array(
+					'fake' => array( 'remove_secrets' => array( 'token' => '1' ) ),
+				),
+			)
+		);
+
+		$errors = get_settings_errors( Settings::OPTION );
+
+		$this->assertStringStartsWith( 'Token was not removed: ', end( $errors )['message'] );
+	}
+
 	public function test_an_empty_secret_keeps_the_saved_one() {
 		$this->credentials->set( 'alert_fake_token', 'saved-token' );
 
 		$this->settings->sanitize( array( 'channels' => array( 'fake' => array( 'token' => '' ) ) ) );
 
 		$this->assertSame( 'saved-token', $this->credentials->get( 'alert_fake_token' ) );
+	}
+
+	public function test_a_secret_is_removed_when_asked() {
+		$this->credentials->set( 'alert_fake_token', 'saved-token' );
+
+		$clean = $this->settings->sanitize(
+			array(
+				'channels' => array(
+					'fake' => array(
+						'token'          => '',
+						'remove_secrets' => array( 'token' => '1' ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( '', $this->credentials->get( 'alert_fake_token' ) );
+		$this->assertArrayNotHasKey( 'remove_secrets', $clean['channels']['fake'] );
+	}
+
+	public function test_a_new_secret_wins_over_its_removal() {
+		$this->credentials->set( 'alert_fake_token', 'saved-token' );
+
+		$this->settings->sanitize(
+			array(
+				'channels' => array(
+					'fake' => array(
+						'token'          => 'new-token',
+						'remove_secrets' => array( 'token' => '1' ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'new-token', $this->credentials->get( 'alert_fake_token' ) );
 	}
 
 	public function test_sanitize_ignores_unknown_channels_and_malformed_input() {

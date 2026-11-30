@@ -551,6 +551,96 @@ class Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'current', $this->credentials->get( 'password' ) );
 	}
 
+	public function test_sanitize_removes_the_password_when_asked() {
+		$this->credentials->set( 'password', 'current' );
+
+		$this->settings->sanitize(
+			array(
+				'provider'       => 'smtp',
+				'password'       => '',
+				'remove_secrets' => array( 'password' => '1' ),
+			)
+		);
+
+		$this->assertSame( '', $this->credentials->get( 'password' ) );
+		$this->assertSame( 'default', $this->settings->get_source( 'password' ) );
+	}
+
+	public function test_sanitize_removes_only_the_password_of_its_connection() {
+		$this->credentials->set( 'password', 'default-secret' );
+		$this->credentials->set( 'connection:sponsors:password', 'sponsors-secret' );
+
+		( new Settings( new Provider_Registry(), $this->credentials, 'sponsors' ) )->sanitize(
+			array(
+				'provider'       => 'smtp',
+				'password'       => '',
+				'remove_secrets' => array( 'password' => '1' ),
+			)
+		);
+
+		$this->assertSame( '', $this->credentials->get( 'connection:sponsors:password' ) );
+		$this->assertSame( 'default-secret', $this->credentials->get( 'password' ) );
+	}
+
+	public function test_sanitize_prefers_a_new_password_over_its_removal() {
+		$this->credentials->set( 'password', 'current' );
+
+		$this->settings->sanitize(
+			array(
+				'provider'       => 'smtp',
+				'password'       => 'new',
+				'remove_secrets' => array( 'password' => '1' ),
+			)
+		);
+
+		$this->assertSame( 'new', $this->credentials->get( 'password' ) );
+	}
+
+	public function test_sanitize_ignores_malformed_removal_requests() {
+		$this->credentials->set( 'password', 'current' );
+
+		$clean = $this->settings->sanitize(
+			array(
+				'provider'       => 'smtp',
+				'remove_secrets' => 'password',
+			)
+		);
+		$this->settings->sanitize(
+			array(
+				'provider'       => 'smtp',
+				'remove_secrets' => array( 'host' => '1' ),
+			)
+		);
+
+		$this->assertSame( 'current', $this->credentials->get( 'password' ) );
+		$this->assertArrayNotHasKey( 'remove_secrets', $clean );
+	}
+
+	public function test_sanitize_does_not_remove_a_secret_locked_by_a_constant() {
+		if ( ! defined( 'SMTP_TESTS_LOCKED_SECRET' ) ) {
+			define( 'SMTP_TESTS_LOCKED_SECRET', 'from-constant' );
+		}
+
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['smtp']['fields']['password']['constant'] = 'SMTP_TESTS_LOCKED_SECRET';
+
+				return $providers;
+			}
+		);
+		$this->credentials->set( 'password', 'saved' );
+
+		$this->settings->sanitize(
+			array(
+				'provider'       => 'smtp',
+				'remove_secrets' => array( 'password' => '1' ),
+			)
+		);
+
+		$this->assertSame( 'saved', $this->credentials->get( 'password' ) );
+	}
+
 	public function test_sanitize_skips_fields_locked_by_a_constant() {
 		$this->add_locked_provider();
 
@@ -685,6 +775,35 @@ class Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'smtp_secret_not_saved', $error['code'] );
 		$this->assertSame( 'Password was not saved: The key is missing.', $error['message'] );
 		$this->assertFalse( get_option( Credentials::OPTION ) );
+	}
+
+	public function test_sanitize_reports_a_password_that_could_not_be_removed() {
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+		global $wp_settings_errors;
+		$wp_settings_errors = array();
+
+		$api      = new Fake_Secrets_API();
+		$settings = new Settings( new Provider_Registry(), new Credentials( $api ) );
+		$settings->sanitize(
+			array(
+				'provider' => 'smtp',
+				'password' => 'secret',
+			)
+		);
+		$api->writable = false;
+
+		$settings->sanitize(
+			array(
+				'provider'       => 'smtp',
+				'remove_secrets' => array( 'password' => '1' ),
+			)
+		);
+
+		$errors = get_settings_errors( Settings::OPTION );
+		$error  = end( $errors );
+
+		$this->assertSame( 'smtp_secret_not_removed', $error['code'] );
+		$this->assertStringStartsWith( 'Password was not removed: ', $error['message'] );
 	}
 
 	public function test_is_configured_is_false_when_the_password_can_not_be_read() {

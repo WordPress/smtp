@@ -95,8 +95,19 @@ class Secrets_API {
 	 * @since 1.3.0
 	 *
 	 * @param string $name Secret name, `plugin-slug/secret-name`.
+	 * @return true|\WP_Error True on success, or the reason it failed.
 	 */
 	public function delete( string $name ) {
-		wp_delete_secret( $name );
+		$result = wp_delete_secret( $name );
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		if ( ! $result ) {
+			return new \WP_Error( 'smtp_secret_not_removed', __( 'The Secrets API could not delete the value.', 'smtp' ) );
+		}
+
+		return true;
 	}
 }

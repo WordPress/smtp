@@ -49,6 +49,13 @@ class Fake_Secrets_API extends Secrets_API {
 	 */
 	public $set_error;
 
+	/**
+	 * Error returned by delete(), if any.
+	 *
+	 * @var \WP_Error|null
+	 */
+	public $delete_error;
+
 	public function is_available(): bool {
 		return $this->available;
 	}
@@ -76,6 +83,12 @@ class Fake_Secrets_API extends Secrets_API {
 	}
 
 	public function delete( string $name ) {
+		if ( $this->delete_error ) {
+			return $this->delete_error;
+		}
+
 		unset( $this->secrets[ $name ] );
+
+		return true;
 	}
 }

@@ -116,11 +116,47 @@ class Settings {
 			$slug = $this->get_provider_slug();
 		}
 
+		return array_merge( $this->get_provider_fields( $slug ), self::normalize_fields( $this->get_general_fields() ) );
+	}
+
+	/**
+	 * Returns the normalized fields of a provider, without the general fields.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $slug Provider slug.
+	 * @return array[] Fields keyed by field key, empty for an unknown provider.
+	 */
+	public function get_provider_fields( string $slug ): array {
 		$provider = $this->registry->get( $slug );
-		$fields   = $provider ? $provider['fields'] : array();
 
-		$fields = array_merge( $fields, $this->get_general_fields() );
+		return self::normalize_fields( $provider ? $provider['fields'] : array() );
+	}
 
+	/**
+	 * Returns the resolved value of a field of any provider, also one that is not the active one.
+	 *
+	 * Values of another provider are not saved, so only constants and stored secrets are found.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $key   Field key.
+	 * @param array  $field Normalized field.
+	 * @return string|int|bool Field value.
+	 */
+	public function get_field_value( string $key, array $field ) {
+		return $this->resolve( $key, $field );
+	}
+
+	/**
+	 * Fills the missing keys of field definitions.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $fields Fields keyed by field key.
+	 * @return array[] Normalized fields.
+	 */
+	private static function normalize_fields( array $fields ): array {
 		foreach ( $fields as $key => $field ) {
 			$fields[ $key ] = wp_parse_args(
 				is_array( $field ) ? $field : array(),
@@ -227,8 +263,10 @@ class Settings {
 	 * Sanitizes the submitted settings.
 	 *
 	 * Secrets are never written to the settings option, they go to the credentials storage.
+	 * A secret listed in `remove_secrets` is deleted when no new value is submitted.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Accepts `remove_secrets`.
 	 *
 	 * @param mixed $input Submitted settings.
 	 * @return array Sanitized settings.
@@ -257,7 +295,7 @@ class Settings {
 					break;
 
 				case 'password':
-					// An empty submission keeps the current secret.
+					// An empty submission keeps the current secret, unless its removal was asked.
 					if ( is_string( $raw ) && '' !== $raw ) {
 						$result = $this->credentials->set( $this->get_secret_key( $key ), $raw );
 						self::report_secret_error( $result, $field['label'] ?? $key );
@@ -267,6 +305,8 @@ class Settings {
 						} else {
 							unset( $this->secret_errors[ $key ] );
 						}
+					} elseif ( ! empty( $input['remove_secrets'][ $key ] ) ) {
+						self::report_secret_error( $this->credentials->delete( $this->get_secret_key( $key ) ), $field['label'] ?? $key, true );
 					}
 					break;
 
@@ -324,26 +364,32 @@ class Settings {
 	}
 
 	/**
-	 * Shows a settings error when a secret could not be saved.
+	 * Shows a settings error when a secret could not be saved or removed.
 	 *
 	 * @since 1.3.0
 	 *
-	 * @param true|\WP_Error $result Result of Credentials::set().
-	 * @param string         $label  Label of the field.
+	 * @param true|\WP_Error $result   Result of Credentials::set() or Credentials::delete().
+	 * @param string         $label    Label of the field.
+	 * @param bool           $removing Whether the secret was being removed. Default false.
 	 */
-	public static function report_secret_error( $result, string $label ) {
+	public static function report_secret_error( $result, string $label, bool $removing = false ) {
 		// add_settings_error() is only loaded in the admin.
 		if ( ! is_wp_error( $result ) || ! function_exists( 'add_settings_error' ) ) {
 			return;
 		}
 
+		$message = $removing
+			/* translators: 1: field label, 2: error message */
+			? __( '%1$s was not removed: %2$s', 'smtp' )
+			/* translators: 1: field label, 2: error message */
+			: __( '%1$s was not saved: %2$s', 'smtp' );
+
 		add_settings_error(
 			self::OPTION,
-			'smtp_secret_not_saved',
+			$removing ? 'smtp_secret_not_removed' : 'smtp_secret_not_saved',
 			esc_html(
 				sprintf(
-					/* translators: 1: field label, 2: error message */
-					__( '%1$s was not saved: %2$s', 'smtp' ),
+					$message,
 					$label,
 					$result->get_error_message()
 				)
