@@ -86,6 +86,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
 * New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
+* A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * Alerts tab: get notified on WhatsApp through the Meta WhatsApp Cloud API when an email fails to send.
 
 = 1.2.0 =
