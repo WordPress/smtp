@@ -19,7 +19,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Google (Gmail API):** send through a Google Workspace or Gmail account over the Gmail API with OAuth 2.0, without SMTP passwords.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM_EMAIL` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
+* **Alerts:** get a Slack or Telegram message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -51,6 +51,20 @@ No. When this version loads for the first time it imports your host, port, encry
 
 Gmail sends from the account of the refresh token. Another From address only works when it is one of the verified _Send mail as_ addresses of that account. Refresh tokens of OAuth clients in _Testing_ publishing status expire after 7 days.
 
+= How do I get alerts on Telegram? =
+
+Alerts are sent through the Telegram Bot API, with no other service in between.
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather), create a bot with `/newbot` and copy its token.
+2. Open a chat with the bot and press _Start_, or add the bot to your group. For a channel, add the bot as an administrator that can post messages.
+3. Find the chat ID. A public channel or group can use its `@name`. For other chats, send a message in the chat (in a group, send `/start@your_bot_name`, as a bot does not see every group message), then open `https://api.telegram.org/bot<token>/getUpdates` (put your token in place of `<token>`) and copy the `id` of the `chat`. Do not share this address, as it contains the token.
+4. Under _Tools > SMTP > Alerts_, pick _Telegram_ and enter the bot token and the chat ID.
+5. Save, then send a test alert.
+
+A bot can not write to a person who has not started it. When a group is upgraded to a supergroup, its chat ID changes and must be updated.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Telegram. See the [Telegram Bot Platform terms](https://telegram.org/tos/bot-developers) and the [Telegram Privacy Policy](https://telegram.org/privacy).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
 Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP and Google (Gmail API). See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -69,6 +83,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
+* Alerts tab: get a Telegram message from your own bot when an email fails to send.
 
 = 1.2.0 =
 
