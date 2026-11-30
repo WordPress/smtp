@@ -7,6 +7,7 @@
 
 namespace WordPress\SMTP\Admin;
 
+use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Error_Hints;
 use WordPress\SMTP\Log_Repository;
@@ -76,24 +77,34 @@ class Admin_Page {
 	private $alerts_tab;
 
 	/**
+	 * Connections, or null when they are not available.
+	 *
+	 * @since 1.3.0
+	 * @var Connections_Tab|null
+	 */
+	private $connections_tab;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
 	 *
-	 * @param Settings          $settings   Settings.
-	 * @param Provider_Registry $registry   Provider registry.
-	 * @param Log_Repository    $repository Log repository.
-	 * @param string            $main_file  Absolute path to the main plugin file.
-	 * @param Delivery_Tracker  $tracker    Delivery tracker.
-	 * @param Alerts_Tab|null   $alerts_tab Optional. Alerts tab. Default null, which hides the tab.
+	 * @param Settings             $settings        Settings of the default connection.
+	 * @param Provider_Registry    $registry        Provider registry.
+	 * @param Log_Repository       $repository      Log repository.
+	 * @param string               $main_file       Absolute path to the main plugin file.
+	 * @param Delivery_Tracker     $tracker         Delivery tracker.
+	 * @param Alerts_Tab|null      $alerts_tab      Optional. Alerts tab. Default null, which hides the tab.
+	 * @param Connections_Tab|null $connections_tab Optional. Connections of the Settings tab. Default null, which hides them.
 	 */
-	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null ) {
-		$this->settings   = $settings;
-		$this->registry   = $registry;
-		$this->repository = $repository;
-		$this->main_file  = $main_file;
-		$this->tracker    = $tracker;
-		$this->alerts_tab = $alerts_tab;
+	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null, ?Connections_Tab $connections_tab = null ) {
+		$this->settings        = $settings;
+		$this->registry        = $registry;
+		$this->repository      = $repository;
+		$this->main_file       = $main_file;
+		$this->tracker         = $tracker;
+		$this->alerts_tab      = $alerts_tab;
+		$this->connections_tab = $connections_tab;
 	}
 
 	/**
@@ -104,6 +115,7 @@ class Admin_Page {
 	public function add_hooks() {
 		add_action( 'admin_menu', array( $this, 'add_menu' ) );
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_script' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( $this->main_file ), array( $this, 'add_action_link' ) );
 	}
 
@@ -167,6 +179,7 @@ class Admin_Page {
 		);
 
 		add_settings_section( 'smtp_main', '', '__return_empty_string', self::PAGE_SLUG );
+		add_settings_section( 'smtp_limits', __( 'Sending limits', 'smtp' ), array( $this, 'render_limits_section' ), self::PAGE_SLUG );
 
 		add_settings_field(
 			'provider',
@@ -177,13 +190,35 @@ class Admin_Page {
 			array( 'label_for' => 'smtp-provider' )
 		);
 
-		foreach ( $this->settings->get_fields() as $key => $field ) {
+		// The fields of every provider, so changing the provider shows its fields without saving.
+		foreach ( Field_Renderer::get_provider_field_rows( $this->settings, $this->registry ) as $row ) {
+			add_settings_field(
+				// The key, unless another provider already uses it.
+				'smtp-' . $row['key'] === $row['id'] ? $row['key'] : $row['id'],
+				$row['field']['label'],
+				array( $this, 'render_field' ),
+				self::PAGE_SLUG,
+				'smtp_main',
+				array(
+					'key'       => $row['key'],
+					'field'     => $row['field'],
+					'label_for' => $row['id'],
+					'id'        => $row['id'],
+					'provider'  => $row['provider'],
+					'inactive'  => $row['inactive'],
+					// Shown by assets/js/provider-fields.js when its provider is selected.
+					'class'     => $row['inactive'] ? 'hidden' : '',
+				)
+			);
+		}
+
+		foreach ( Field_Renderer::get_general_fields( $this->settings ) as $key => $field ) {
 			add_settings_field(
 				$key,
 				$field['label'],
 				array( $this, 'render_field' ),
 				self::PAGE_SLUG,
-				'smtp_main',
+				0 === strpos( $key, 'rate_limit_' ) ? 'smtp_limits' : 'smtp_main',
 				array(
 					'key'       => $key,
 					'field'     => $field,
@@ -191,6 +226,31 @@ class Admin_Page {
 				)
 			);
 		}
+	}
+
+	/**
+	 * Adds the script that shows the sending limits when they are customized.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $hook_suffix Current admin page.
+	 */
+	public function enqueue_script( $hook_suffix ) {
+		if ( 'tools_page_' . self::PAGE_SLUG !== $hook_suffix ) {
+			return;
+		}
+
+		wp_enqueue_script( 'smtp-limits', plugins_url( 'assets/js/limits.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
+		wp_enqueue_script( 'smtp-provider-fields', plugins_url( 'assets/js/provider-fields.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
+	}
+
+	/**
+	 * Renders the checkbox that reveals the fields of the sending limits section.
+	 *
+	 * @since 1.2.0
+	 */
+	public function render_limits_section() {
+		Field_Renderer::render_limits_toggle( $this->settings );
 	}
 
 	/**
@@ -279,16 +339,13 @@ class Admin_Page {
 	public function render_provider_field() {
 		$current = $this->settings->get_provider_slug();
 		?>
-		<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]" aria-describedby="smtp-provider-description">
+		<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]">
 			<?php foreach ( $this->registry->get_all() as $slug => $provider ) : ?>
 				<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
 					<?php echo esc_html( $provider['label'] ); ?>
 				</option>
 			<?php endforeach; ?>
 		</select>
-		<p class="description" id="smtp-provider-description">
-			<?php esc_html_e( 'After changing the provider, save the settings to see its fields.', 'smtp' ); ?>
-		</p>
 		<?php
 	}
 
@@ -297,109 +354,17 @@ class Admin_Page {
 	 *
 	 * @since 1.2.0
 	 *
-	 * @param array $args Field arguments: `key` and `field`.
+	 * @param array $args Field arguments: `key` and `field`, plus `id`, `provider` and `inactive` for the
+	 *                    fields of a provider.
 	 */
 	public function render_field( array $args ) {
-		$key    = $args['key'];
-		$field  = $args['field'];
-		$id     = 'smtp-' . $key;
-		$name   = Settings::OPTION . '[' . $key . ']';
-		$locked = $this->settings->is_locked( $field );
-		$value  = $this->settings->get( $key );
-
-		if ( 'checkbox' === $field['type'] ) {
-			// The description is printed inside the label of a checkbox.
-			$has_description = $locked;
-		} elseif ( 'password' === $field['type'] && '' !== $value && ! $locked ) {
-			$field['description'] = trim( $field['description'] . ' ' . __( 'A password is saved. Leave empty to keep it.', 'smtp' ) );
-			$has_description      = true;
-		} else {
-			$has_description = $locked || '' !== $field['description'];
-		}
-
-		$description_id = $id . '-description';
-		$describedby    = $has_description ? ' aria-describedby="' . esc_attr( $description_id ) . '"' : '';
-
-		switch ( $field['type'] ) {
-			case 'checkbox':
-				?>
-				<label for="<?php echo esc_attr( $id ); ?>">
-					<input type="checkbox" id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" value="1" <?php checked( (bool) $value ); ?> <?php disabled( $locked ); ?><?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?> />
-					<?php echo esc_html( $field['description'] ); ?>
-				</label>
-				<?php
-				$field['description'] = '';
-				break;
-
-			case 'select':
-				?>
-				<select id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>" <?php disabled( $locked ); ?><?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?>>
-					<?php foreach ( $field['options'] as $option_value => $option_label ) : ?>
-						<option value="<?php echo esc_attr( $option_value ); ?>" <?php selected( $value, (string) $option_value ); ?>>
-							<?php echo esc_html( $option_label ); ?>
-						</option>
-					<?php endforeach; ?>
-				</select>
-				<?php
-				break;
-
-			case 'password':
-				// The saved secret is never printed back into the page.
-				?>
-				<input
-					type="password"
-					class="regular-text"
-					id="<?php echo esc_attr( $id ); ?>"
-					name="<?php echo esc_attr( $name ); ?>"
-					value=""
-					autocomplete="new-password"
-					<?php disabled( $locked ); ?>
-					<?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?>
-				/>
-				<?php
-				break;
-
-			default:
-				$type = in_array( $field['type'], array( 'number', 'email' ), true ) ? $field['type'] : 'text';
-				?>
-				<input
-					type="<?php echo esc_attr( $type ); ?>"
-					class="regular-text"
-					id="<?php echo esc_attr( $id ); ?>"
-					name="<?php echo esc_attr( $name ); ?>"
-					value="<?php echo esc_attr( (string) $value ); ?>"
-					<?php if ( 'number' === $type ) : ?>
-						min="1"
-						<?php if ( (int) $field['max'] > 0 ) : ?>
-							max="<?php echo esc_attr( (string) (int) $field['max'] ); ?>"
-						<?php endif; ?>
-					<?php endif; ?>
-					<?php disabled( $locked ); ?>
-					<?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?>
-				/>
-				<?php
-		}
-
-		if ( $locked ) {
-			?>
-			<p class="description" id="<?php echo esc_attr( $description_id ); ?>">
-				<?php
-				echo wp_kses(
-					sprintf(
-						/* translators: %s: PHP constant name */
-						__( 'Defined by the %s constant.', 'smtp' ),
-						'<code>' . esc_html( $field['constant'] ) . '</code>'
-					),
-					array( 'code' => array() )
-				);
-				?>
-			</p>
-			<?php
-		} elseif ( $has_description ) {
-			?>
-			<p class="description" id="<?php echo esc_attr( $description_id ); ?>"><?php echo esc_html( $field['description'] ); ?></p>
-			<?php
-		}
+		Field_Renderer::render(
+			$args['key'],
+			$args['field'],
+			$this->settings,
+			Settings::OPTION . '[' . $args['key'] . ']',
+			array_intersect_key( $args, array_flip( array( 'id', 'provider', 'inactive' ) ) )
+		);
 	}
 
 	/**
@@ -408,7 +373,29 @@ class Admin_Page {
 	 * @since 1.2.0
 	 */
 	private function render_settings_tab() {
+		$requested = $this->connections_tab ? $this->connections_tab->get_requested() : Connections::DEFAULT_ID;
+
+		if ( $this->connections_tab ) {
+			$this->connections_tab->render_navigation( $requested );
+		}
+
+		// The default connection is the one of the Settings API form below. The others have their own form.
+		if ( $this->connections_tab && Connections::DEFAULT_ID !== $requested ) {
+			$this->connections_tab->render_form( Connections_Tab::NEW_CONNECTION === $requested ? Connections_Tab::NEW_SETTINGS_ID : $requested );
+
+			return;
+		}
+
 		$this->render_other_mailer_notice();
+
+		// Saved but incomplete settings, for example after removing a required password.
+		if ( false !== get_option( Settings::OPTION, false ) && ! $this->settings->is_configured() && '' === $this->tracker->get_wp_mail_owner() ) {
+			?>
+			<div class="notice notice-warning inline">
+				<p><?php esc_html_e( 'SMTP is not fully configured, so emails are sent with the default WordPress mailer. Fill in the required fields to use SMTP.', 'smtp' ); ?></p>
+			</div>
+			<?php
+		}
 		?>
 		<form action="options.php" method="post">
 			<?php
@@ -432,7 +419,7 @@ class Admin_Page {
 	private function render_log_tab() {
 		require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
 
-		$table = new Log_List_Table( $this->repository, $this->registry );
+		$table = new Log_List_Table( $this->repository, $this->registry, $this->connections_tab ? $this->connections_tab->get_connections() : null );
 		$table->prepare_items();
 		?>
 		<p>
@@ -523,6 +510,21 @@ class Admin_Page {
 			<input type="hidden" name="action" value="<?php echo esc_attr( Test_Email::ACTION ); ?>" />
 			<?php wp_nonce_field( Test_Email::ACTION ); ?>
 			<table class="form-table" role="presentation">
+				<?php if ( $this->connections_tab && $this->connections_tab->get_connections()->has_extra() ) : ?>
+					<?php $connections = $this->connections_tab->get_connections(); ?>
+					<tr>
+						<th scope="row"><label for="smtp-test-connection"><?php esc_html_e( 'Connection', 'smtp' ); ?></label></th>
+						<td>
+							<select id="smtp-test-connection" name="connection">
+								<?php foreach ( $connections->get_ids() as $connection_id ) : ?>
+									<option value="<?php echo esc_attr( $connection_id ); ?>" <?php selected( $result['connection_id'] ?? Connections::DEFAULT_ID, $connection_id ); ?>>
+										<?php echo esc_html( $connections->get_label( $connection_id ) ); ?>
+									</option>
+								<?php endforeach; ?>
+							</select>
+						</td>
+					</tr>
+				<?php endif; ?>
 				<tr>
 					<th scope="row"><label for="smtp-test-to"><?php esc_html_e( 'Send to', 'smtp' ); ?></label></th>
 					<td>

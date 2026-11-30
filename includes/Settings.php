@@ -12,6 +12,10 @@ namespace WordPress\SMTP;
  *
  * Values defined through constants always win over saved values.
  *
+ * An instance reads either the settings of the default connection, or the ones of another connection
+ * when it is built with its ID. Constants only apply to the default connection, and the secrets of the
+ * other connections are stored under their own keys.
+ *
  * @since 1.2.0
  */
 class Settings {
@@ -40,16 +44,37 @@ class Settings {
 	private $credentials;
 
 	/**
+	 * ID of the connection these settings belong to, or an empty string for the default connection.
+	 *
+	 * @since 1.3.0
+	 * @var string
+	 */
+	private $connection;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
 	 *
 	 * @param Provider_Registry $registry    Provider registry.
 	 * @param Credentials       $credentials Credentials storage.
+	 * @param string            $connection  Optional. Connection ID. Default empty, the default connection.
 	 */
-	public function __construct( Provider_Registry $registry, Credentials $credentials ) {
+	public function __construct( Provider_Registry $registry, Credentials $credentials, string $connection = '' ) {
 		$this->registry    = $registry;
 		$this->credentials = $credentials;
+		$this->connection  = Connections::DEFAULT_ID === $connection ? '' : $connection;
+	}
+
+	/**
+	 * Returns the ID of the connection these settings belong to.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string Connection ID, `default` for the default connection.
+	 */
+	public function get_connection_id(): string {
+		return '' === $this->connection ? Connections::DEFAULT_ID : $this->connection;
 	}
 
 	/**
@@ -83,11 +108,47 @@ class Settings {
 			$slug = $this->get_provider_slug();
 		}
 
+		return array_merge( $this->get_provider_fields( $slug ), self::normalize_fields( $this->get_general_fields() ) );
+	}
+
+	/**
+	 * Returns the normalized fields of a provider, without the general fields.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $slug Provider slug.
+	 * @return array[] Fields keyed by field key, empty for an unknown provider.
+	 */
+	public function get_provider_fields( string $slug ): array {
 		$provider = $this->registry->get( $slug );
-		$fields   = $provider ? $provider['fields'] : array();
 
-		$fields = array_merge( $fields, $this->get_general_fields() );
+		return self::normalize_fields( $provider ? $provider['fields'] : array() );
+	}
 
+	/**
+	 * Returns the resolved value of a field of any provider, also one that is not the active one.
+	 *
+	 * Values of another provider are not saved, so only constants and stored secrets are found.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $key   Field key.
+	 * @param array  $field Normalized field.
+	 * @return string|int|bool Field value.
+	 */
+	public function get_field_value( string $key, array $field ) {
+		return $this->resolve( $key, $field );
+	}
+
+	/**
+	 * Fills the missing keys of field definitions.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $fields Fields keyed by field key.
+	 * @return array[] Normalized fields.
+	 */
+	private static function normalize_fields( array $fields ): array {
 		foreach ( $fields as $key => $field ) {
 			$fields[ $key ] = wp_parse_args(
 				is_array( $field ) ? $field : array(),
@@ -186,15 +247,18 @@ class Settings {
 	 * @return bool True when locked by a constant.
 	 */
 	public function is_locked( array $field ): bool {
-		return '' !== $field['constant'] && defined( $field['constant'] );
+		// Constants configure the default connection only, they would override every other one.
+		return '' === $this->connection && '' !== $field['constant'] && defined( $field['constant'] );
 	}
 
 	/**
 	 * Sanitizes the submitted settings.
 	 *
 	 * Secrets are never written to the settings option, they go to the credentials storage.
+	 * A secret listed in `remove_secrets` is deleted when no new value is submitted.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Accepts `remove_secrets`.
 	 *
 	 * @param mixed $input Submitted settings.
 	 * @return array Sanitized settings.
@@ -223,9 +287,11 @@ class Settings {
 					break;
 
 				case 'password':
-					// An empty submission keeps the current secret.
+					// An empty submission keeps the current secret, unless its removal was asked.
 					if ( is_string( $raw ) && '' !== $raw ) {
-						$this->credentials->set( $key, $raw );
+						$this->credentials->set( $this->get_secret_key( $key ), $raw );
+					} elseif ( ! empty( $input['remove_secrets'][ $key ] ) ) {
+						$this->credentials->delete( $this->get_secret_key( $key ) );
 					}
 					break;
 
@@ -280,7 +346,7 @@ class Settings {
 			}
 		}
 
-		update_option( self::OPTION, $this->sanitize( array_merge( $current, $values ) ) );
+		$this->store( $this->sanitize( array_merge( $current, $values ) ) );
 	}
 
 	/**
@@ -303,7 +369,7 @@ class Settings {
 		}
 
 		if ( 'password' === $fields[ $key ]['type'] ) {
-			return '' !== $this->credentials->get( $key ) ? 'database' : 'default';
+			return '' !== $this->credentials->get( $this->get_secret_key( $key ) ) ? 'database' : 'default';
 		}
 
 		return array_key_exists( $key, $this->get_saved_options() ) ? 'database' : 'default';
@@ -317,7 +383,7 @@ class Settings {
 	 * @return array[] Fields keyed by field key.
 	 */
 	private function get_general_fields(): array {
-		return array(
+		$fields = array(
 			'from_email' => array(
 				'label'       => __( 'From email', 'smtp' ),
 				'type'        => 'email',
@@ -335,6 +401,8 @@ class Settings {
 				'description' => __( 'Always use the From email and name above, even when another plugin sets its own.', 'smtp' ),
 			),
 		);
+
+		return array_merge( $fields, Rate_Limits::get_override_fields() );
 	}
 
 	/**
@@ -352,7 +420,7 @@ class Settings {
 		}
 
 		if ( 'password' === $field['type'] ) {
-			return $this->credentials->get( $key );
+			return $this->credentials->get( $this->get_secret_key( $key ) );
 		}
 
 		$options = $this->get_saved_options();
@@ -423,8 +491,40 @@ class Settings {
 	 * @return array Saved settings.
 	 */
 	private function get_saved_options(): array {
+		if ( '' !== $this->connection ) {
+			return Connections::get_stored_settings( $this->connection );
+		}
+
 		$options = get_option( self::OPTION, array() );
 
 		return is_array( $options ) ? $options : array();
+	}
+
+	/**
+	 * Saves sanitized settings.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $clean Sanitized settings.
+	 */
+	private function store( array $clean ) {
+		if ( '' !== $this->connection ) {
+			Connections::store_settings( $this->connection, $clean );
+			return;
+		}
+
+		update_option( self::OPTION, $clean );
+	}
+
+	/**
+	 * Returns the key a secret is stored under.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $key Field key.
+	 * @return string Secret key.
+	 */
+	private function get_secret_key( string $key ): string {
+		return '' === $this->connection ? $key : Connections::get_secret_prefix( $this->connection ) . $key;
 	}
 }

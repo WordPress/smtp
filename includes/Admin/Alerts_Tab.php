@@ -314,7 +314,7 @@ class Alerts_Tab {
 				$value       = $values[ $key ] ?? '';
 				$description = (string) ( $field['description'] ?? '' );
 				if ( 'password' === $type && '' !== $value ) {
-					$description = trim( $description . ' ' . __( 'A value is already saved. Leave the field empty to keep it.', 'smtp' ) );
+					$description = trim( $description . ' ' . __( 'A value is already saved. Leave the field empty to keep it, or check the box above to remove it.', 'smtp' ) );
 				}
 				$description_id = $field_id . '-description';
 				$describedby    = '' !== $description ? ' aria-describedby="' . esc_attr( $description_id ) . '"' : '';
@@ -333,6 +333,14 @@ class Alerts_Tab {
 								autocomplete="new-password"
 								<?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?>
 							/>
+							<?php if ( '' !== $value ) : ?>
+								<p>
+									<label for="<?php echo esc_attr( $field_id . '-remove' ); ?>">
+										<input type="checkbox" id="<?php echo esc_attr( $field_id . '-remove' ); ?>" name="<?php echo esc_attr( $name . '[remove_secrets][' . $key . ']' ); ?>" value="1" />
+										<?php esc_html_e( 'Remove', 'smtp' ); ?>
+									</label>
+								</p>
+							<?php endif; ?>
 						<?php else : ?>
 							<input
 								type="<?php echo esc_attr( $type ); ?>"

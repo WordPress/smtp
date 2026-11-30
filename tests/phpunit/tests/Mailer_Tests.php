@@ -5,11 +5,13 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Mailer;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Transport_PHPMailer;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 use WordPress\SMTP\Test_Utils\Traits\With_PHPMailer;
 
@@ -60,6 +62,7 @@ class Mailer_Tests extends WP_UnitTestCase {
 		$mailer = $this->mailer;
 		$mailer->add_hooks();
 
+		$this->assertSame( PHP_INT_MAX, has_filter( 'wp_mail', array( $mailer, 'use_transport' ) ) );
 		$this->assertSame( 10, has_action( 'phpmailer_init', array( $mailer, 'configure' ) ) );
 		$this->assertSame( PHP_INT_MAX, has_filter( 'wp_mail_from', array( $mailer, 'filter_from_email' ) ) );
 		$this->assertSame( PHP_INT_MAX, has_filter( 'wp_mail_from_name', array( $mailer, 'filter_from_name' ) ) );
@@ -194,6 +197,153 @@ class Mailer_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'api_user' => 'abc' ), $received );
 	}
 
+	private function configure_api_provider( bool $with_key = true ) {
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['api'] = array(
+					'label'    => 'API',
+					'required' => array( 'api_key' ),
+					'fields'   => array(
+						'api_key' => array(
+							'label' => 'API key',
+							'type'  => 'password',
+						),
+					),
+					'send'     => '__return_true',
+				);
+
+				return $providers;
+			}
+		);
+		update_option( Settings::OPTION, array( 'provider' => 'api' ) );
+
+		if ( $with_key ) {
+			( new Credentials() )->set( 'api_key', 'key-123' );
+		}
+	}
+
+	public function test_use_transport_puts_the_transport_mailer_in_place() {
+		$this->configure_api_provider();
+		$GLOBALS['phpmailer'] = null;
+
+		$atts = array( 'to' => 'to@example.org' );
+
+		$this->assertSame( $atts, $this->mailer->use_transport( $atts ) );
+		$this->assertInstanceOf( Transport_PHPMailer::class, $GLOBALS['phpmailer'] );
+	}
+
+	public function test_use_transport_replaces_the_default_phpmailer() {
+		$this->configure_api_provider();
+		$GLOBALS['phpmailer'] = $this->get_phpmailer();
+
+		$this->mailer->use_transport( array() );
+
+		$this->assertInstanceOf( Transport_PHPMailer::class, $GLOBALS['phpmailer'] );
+	}
+
+	public function test_use_transport_keeps_a_phpmailer_set_by_another_plugin() {
+		$this->configure_api_provider();
+		$this->get_phpmailer();
+		$GLOBALS['phpmailer'] = new class( true ) extends \PHPMailer\PHPMailer\PHPMailer {};
+
+		$this->mailer->use_transport( array() );
+
+		$this->assertNotInstanceOf( Transport_PHPMailer::class, $GLOBALS['phpmailer'] );
+	}
+
+	public function test_use_transport_does_nothing_for_smtp_providers() {
+		$this->configure();
+		$GLOBALS['phpmailer'] = null;
+
+		$this->mailer->use_transport( array() );
+
+		$this->assertNull( $GLOBALS['phpmailer'] );
+	}
+
+	public function test_an_unconfigured_provider_sends_like_phpmailer() {
+		$this->configure_api_provider( false );
+		$GLOBALS['phpmailer'] = null;
+
+		$this->mailer->use_transport( array() );
+		$this->mailer->configure( $GLOBALS['phpmailer'] );
+
+		$transport = new ReflectionProperty( Transport_PHPMailer::class, 'transport' );
+		$transport->setAccessible( true );
+		$this->assertNull( $transport->getValue( $GLOBALS['phpmailer'] ), 'Another wp_mail callback may still pick a configured provider.' );
+		$this->assertSame( 'mail', $GLOBALS['phpmailer']->Mailer );
+	}
+
+	public function test_configure_sets_the_transport_and_tells_the_tracker() {
+		$this->configure_api_provider();
+		$this->get_phpmailer();
+
+		$phpmailer = new Transport_PHPMailer( true );
+		$phpmailer->setFrom( 'wordpress@example.org' );
+		$phpmailer->addAddress( 'to@example.org' );
+		$phpmailer->Body = 'Body';
+
+		$this->mailer->configure( $phpmailer );
+		$this->tracker->inspect( $phpmailer );
+
+		$this->assertSame( 'mail', $phpmailer->Mailer, 'An API provider must not switch PHPMailer to SMTP.' );
+		$this->assertSame( 'api', $this->tracker->get_provider() );
+		$this->assertTrue( $phpmailer->send() );
+	}
+
+	public function test_use_transport_replaces_phpmailer_while_an_smtp_provider_is_active() {
+		$this->configure_api_provider();
+		$this->configure();
+		$GLOBALS['phpmailer'] = null;
+
+		$this->mailer->use_transport( array() );
+
+		$this->assertInstanceOf( Transport_PHPMailer::class, $GLOBALS['phpmailer'], 'Another wp_mail callback may still pick the API provider.' );
+	}
+
+	public function test_use_transport_keeps_phpmailer_when_no_connection_uses_the_google_provider() {
+		$this->configure();
+		$GLOBALS['phpmailer'] = null;
+
+		$this->mailer->use_transport( array() );
+
+		$this->assertNull( $GLOBALS['phpmailer'], 'Sites that only send through SMTP must keep the PHPMailer of WordPress.' );
+	}
+
+	public function test_use_transport_replaces_phpmailer_when_a_connection_uses_the_google_provider() {
+		$this->configure();
+		( new Connections( new Provider_Registry(), new Credentials(), new Settings( new Provider_Registry(), new Credentials() ) ) )->save(
+			'newsletter',
+			'Newsletter',
+			array( 'provider' => 'google' )
+		);
+		$GLOBALS['phpmailer'] = null;
+
+		$this->mailer_with_connections()->use_transport( array() );
+
+		$this->assertInstanceOf( Transport_PHPMailer::class, $GLOBALS['phpmailer'], 'Another wp_mail callback may still pick the Google connection.' );
+	}
+
+	public function test_use_transport_replaces_phpmailer_when_the_default_connection_uses_google() {
+		$this->configure( array( 'provider' => 'google' ) );
+		$GLOBALS['phpmailer'] = null;
+
+		$this->mailer->use_transport( array() );
+
+		$this->assertInstanceOf( Transport_PHPMailer::class, $GLOBALS['phpmailer'] );
+	}
+
+	public function test_use_transport_validates_addresses_with_is_email() {
+		$this->configure_api_provider();
+		$GLOBALS['phpmailer'] = null;
+
+		add_filter( 'is_email', '__return_false' );
+		$this->mailer->use_transport( array() );
+
+		$validator = $GLOBALS['phpmailer']::$validator;
+		$this->assertFalse( $validator( 'to@example.org' ) );
+	}
+
 	public function test_from_email_is_untouched_when_not_configured() {
 		update_option( Settings::OPTION, array( 'from_email' => 'team@example.com' ) );
 
@@ -293,5 +443,188 @@ class Mailer_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'smtp.example.com', $mailer->Host );
 		$this->assertSame( 'team@example.com', $mailer->From );
 		$this->assertSame( 'Team', $mailer->FromName );
+	}
+
+	private function add_connection( string $id = 'sponsors' ) {
+		( new Connections( new Provider_Registry(), new Credentials(), new Settings( new Provider_Registry(), new Credentials() ) ) )->save(
+			$id,
+			'Sponsors',
+			array(
+				'provider'   => 'smtp',
+				'host'       => 'smtp.sponsors.example',
+				'port'       => 2525,
+				'auth'       => '1',
+				'username'   => 'sponsors-user',
+				'password'   => 'sponsors-secret',
+				'from_email' => 'sponsors@example.org',
+				'from_name'  => 'Sponsors team',
+			)
+		);
+	}
+
+	private function mailer_with_connections(): Mailer {
+		$registry    = new Provider_Registry();
+		$credentials = new Credentials();
+		$settings    = new Settings( $registry, $credentials );
+		$mailer      = new Mailer( $settings, $registry, $this->tracker, new Connections( $registry, $credentials, $settings ) );
+		$mailer->add_hooks();
+
+		return $mailer;
+	}
+
+	public function test_add_hooks_registers_the_connection_hooks() {
+		$mailer = $this->mailer;
+		$mailer->add_hooks();
+
+		$this->assertSame( PHP_INT_MAX, has_filter( 'wp_mail', array( $mailer, 'select_connection' ) ) );
+		$this->assertSame( PHP_INT_MAX, has_action( 'wp_mail_succeeded', array( $mailer, 'reset_connection' ) ) );
+		$this->assertSame( PHP_INT_MAX, has_action( 'wp_mail_failed', array( $mailer, 'reset_connection' ) ) );
+	}
+
+	public function test_select_connection_returns_the_email_data_unchanged() {
+		$args = array( 'to' => 'a@example.org' );
+
+		$this->assertSame( $args, $this->mailer->select_connection( $args ) );
+	}
+
+	public function test_without_connections_the_default_settings_are_used() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+
+		$this->mailer->select_connection( array() );
+		$phpmailer = $this->get_phpmailer();
+		$this->mailer->configure( $phpmailer );
+
+		$this->assertSame( 'smtp.example.com', $phpmailer->Host );
+	}
+
+	public function test_a_selected_connection_configures_phpmailer_and_the_sender() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+		$this->add_connection();
+		add_filter(
+			'smtp_connection_for_email',
+			static function () {
+				return 'sponsors';
+			}
+		);
+		$this->mailer_with_connections();
+
+		wp_mail( 'to@example.org', 'Subject', 'Message' );
+
+		$phpmailer = tests_retrieve_phpmailer_instance();
+		$this->assertSame( 'smtp.sponsors.example', $phpmailer->Host );
+		$this->assertSame( 2525, $phpmailer->Port );
+		$this->assertSame( 'sponsors-user', $phpmailer->Username );
+		$this->assertSame( 'sponsors-secret', $phpmailer->Password );
+		$this->assertSame( 'sponsors@example.org', $phpmailer->From );
+		$this->assertSame( 'Sponsors team', $phpmailer->FromName );
+	}
+
+	public function test_the_default_connection_is_used_when_none_is_selected() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+		$this->add_connection();
+		$this->mailer_with_connections();
+
+		wp_mail( 'to@example.org', 'Subject', 'Message' );
+
+		$this->assertSame( 'smtp.example.com', tests_retrieve_phpmailer_instance()->Host );
+	}
+
+	public function test_the_connection_is_not_kept_for_the_next_email() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+		$this->add_connection();
+		$select = static function () {
+			return 'sponsors';
+		};
+		add_filter( 'smtp_connection_for_email', $select );
+		$this->mailer_with_connections();
+
+		wp_mail( 'to@example.org', 'Subject', 'Message' );
+		remove_filter( 'smtp_connection_for_email', $select );
+		reset_phpmailer_instance();
+		wp_mail( 'to@example.org', 'Subject', 'Message' );
+
+		$this->assertSame( 'smtp.example.com', tests_retrieve_phpmailer_instance()->Host );
+	}
+
+	public function test_an_unknown_connection_falls_back_to_the_default_one() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+		add_filter(
+			'smtp_connection_for_email',
+			static function () {
+				return 'missing';
+			}
+		);
+		$this->mailer_with_connections();
+
+		wp_mail( 'to@example.org', 'Subject', 'Message' );
+
+		$this->assertSame( 'smtp.example.com', tests_retrieve_phpmailer_instance()->Host );
+	}
+
+	public function test_the_log_credits_the_connection_that_sent_the_email() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+		$this->add_connection();
+		add_filter(
+			'smtp_connection_for_email',
+			static function () {
+				return 'sponsors';
+			}
+		);
+
+		wp_mail( 'to@example.org', 'Subject', 'Message' );
+
+		$entries = $this->get_logged_entries();
+		$this->assertCount( 1, $entries );
+		$this->assertSame( 'smtp', $entries[0]['provider'] );
+		$this->assertSame( 'sponsors', $entries[0]['connection_id'] );
+	}
+
+	public function test_wp_smtp_mail_sends_through_the_given_connection() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+		$this->add_connection();
+		$this->mailer_with_connections();
+
+		$sent = wp_smtp_mail( 'sponsors', 'to@example.org', 'Subject', 'Message' );
+
+		$this->assertTrue( $sent );
+		$this->assertSame( 'smtp.sponsors.example', tests_retrieve_phpmailer_instance()->Host );
+	}
+
+	public function test_wp_smtp_mail_does_not_change_the_connection_of_later_emails() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+		$this->add_connection();
+		$this->mailer_with_connections();
+
+		wp_smtp_mail( 'sponsors', 'to@example.org', 'Subject', 'Message' );
+		reset_phpmailer_instance();
+		wp_mail( 'to@example.org', 'Subject', 'Message' );
+
+		$this->assertFalse( has_filter( 'smtp_connection_for_email' ) );
+		$this->assertSame( 'smtp.example.com', tests_retrieve_phpmailer_instance()->Host );
+	}
+
+	public function test_wp_smtp_mail_wins_over_the_filter_of_other_code() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+		$this->add_connection( 'sponsors' );
+		$this->add_connection( 'volunteers' );
+		add_filter(
+			'smtp_connection_for_email',
+			static function () {
+				return 'volunteers';
+			}
+		);
+		$this->mailer_with_connections();
+
+		wp_smtp_mail( 'sponsors', 'to@example.org', 'Subject', 'Message' );
+
+		$this->assertSame( 'smtp.sponsors.example', tests_retrieve_phpmailer_instance()->Host );
+	}
+
+	public function test_wp_smtp_mail_with_an_unknown_connection_uses_the_default_one() {
+		$this->configure( array( 'from_email' => 'team@example.com' ) );
+		$this->mailer_with_connections();
+
+		$this->assertTrue( wp_smtp_mail( 'missing', 'to@example.org', 'Subject', 'Message' ) );
+		$this->assertSame( 'smtp.example.com', tests_retrieve_phpmailer_instance()->Host );
 	}
 }
