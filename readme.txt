@@ -67,6 +67,8 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
 * New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
+* The suggested privacy policy text names the service that alerts are sent to.
+* Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
 
 = 1.2.0 =
 
