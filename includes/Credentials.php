@@ -85,6 +85,13 @@ class Credentials {
 			}
 		}
 
+		// Like delete(): the option is deleted once it holds no secret.
+		if ( empty( $secrets ) ) {
+			delete_option( self::OPTION );
+
+			return;
+		}
+
 		update_option( self::OPTION, $secrets, false );
 	}
 

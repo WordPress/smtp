@@ -117,6 +117,15 @@ class Credentials_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'four', $credentials->get( 'password' ) );
 	}
 
+	public function test_delete_prefixed_deletes_the_option_once_it_is_empty() {
+		$credentials = new Credentials();
+		$credentials->set( 'connection:a:password', 'one' );
+
+		$credentials->delete_prefixed( 'connection:a:' );
+
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+	}
+
 	public function test_delete_prefixed_with_an_empty_prefix_deletes_nothing() {
 		$credentials = new Credentials();
 		$credentials->set( 'password', 'secret' );

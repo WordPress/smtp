@@ -269,8 +269,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$html = $this->render( 'settings' );
 
-		$this->assertStringContainsString( 'name="smtp_settings[remove_secrets][password]"', $html );
-		$this->assertStringContainsString( 'Remove', $html );
+		$this->assertMatchesRegularExpression( '#name="smtp_settings\[remove_secrets\]\[password\]" value="1" />\s*Remove\s*</label>#', $html );
 	}
 
 	public function test_the_remove_checkbox_is_hidden_without_a_saved_password() {
