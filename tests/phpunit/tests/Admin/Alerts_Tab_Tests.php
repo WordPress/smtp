@@ -72,6 +72,17 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		( new Credentials() )->set( Alert_Settings::get_secret_key( 'slack', 'webhook_url' ), self::WEBHOOK );
 	}
 
+	private function add_fake_channel() {
+		add_filter(
+			'smtp_alert_channels',
+			static function ( $channels ) {
+				$channels[] = new Fake_Channel();
+
+				return $channels;
+			}
+		);
+	}
+
 	private function as_admin() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 	}
@@ -177,11 +188,52 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'Send test alert', $html );
 	}
 
-	public function test_the_test_button_is_hidden_when_no_channel_is_selected() {
+	public function test_a_configured_channel_that_is_not_selected_has_a_test_button() {
 		$this->as_admin();
 		$this->configure_slack( false );
 
-		$this->assertStringNotContainsString( 'Send test alert', $this->render() );
+		$html = $this->render();
+
+		$this->assertSame( 1, substr_count( $html, 'Send test alert to Slack' ) );
+		$this->assertStringContainsString( 'form="smtp_send_test_alert" name="channel" value="slack"', $html );
+		$this->assertStringContainsString( 'The test uses the saved settings.', $html );
+	}
+
+	public function test_each_configured_channel_has_a_test_button_in_its_own_group() {
+		$this->as_admin();
+		$this->add_fake_channel();
+		$this->configure_slack( false );
+		( new Credentials() )->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'token' );
+
+		$html = $this->render();
+
+		foreach ( array( 'slack', 'fake' ) as $id ) {
+			preg_match( '#<tbody data-smtp-alert-channel="' . $id . '".*?</tbody>#s', $html, $group );
+
+			$this->assertSame( 1, substr_count( $group[0], '<button type="submit"' ) );
+			$this->assertStringContainsString( 'name="channel" value="' . $id . '"', $group[0] );
+		}
+	}
+
+	public function test_an_unconfigured_channel_has_no_test_button() {
+		$this->as_admin();
+		$this->add_fake_channel();
+		$this->configure_slack( false );
+
+		$this->assertStringNotContainsString( 'name="channel" value="fake"', $this->render() );
+	}
+
+	public function test_the_test_buttons_submit_a_form_outside_the_settings_form() {
+		$this->as_admin();
+		$this->configure_slack();
+
+		$html = $this->render();
+
+		// Forms can not be nested, so the settings form has to be closed first.
+		$this->assertMatchesRegularExpression( '#</form>\s*<form id="smtp_send_test_alert" action="[^"]*admin-post\.php" method="post">#', $html );
+		$test_form = substr( $html, strpos( $html, '<form id="smtp_send_test_alert"' ) );
+		$this->assertStringContainsString( 'name="action" value="smtp_send_test_alert"', $test_form );
+		$this->assertStringContainsString( 'name="_wpnonce"', $test_form );
 	}
 
 	public function test_the_last_delivery_error_is_shown_escaped() {
@@ -262,14 +314,7 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 
 	public function test_render_lists_channels_added_through_the_filter() {
 		$this->as_admin();
-		add_filter(
-			'smtp_alert_channels',
-			static function ( $channels ) {
-				$channels[] = new Fake_Channel();
-
-				return $channels;
-			}
-		);
+		$this->add_fake_channel();
 
 		$html = $this->render();
 
