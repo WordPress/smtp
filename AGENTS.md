@@ -11,7 +11,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - A test email tab that shows the connection log with credentials redacted.
-- An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS) when an email fails, extensible through the `smtp_alert_channels` filter.
+- An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS, a generic webhook) when an email fails, extensible through the `smtp_alert_channels` filter.
 
 Existing users of the legacy SMTP plugin keep their settings through an automatic import (see "Legacy plugin migration").
 
@@ -50,7 +50,8 @@ smtp/
 │   │   ├── Http_Channel.php           # Base class of channels that POST to an HTTP API
 │   │   ├── Slack_Channel.php          # Slack Incoming Webhook channel
 │   │   ├── WhatsApp_Channel.php       # Meta WhatsApp Cloud API channel, template messages only
-│   │   └── Twilio_Channel.php         # SMS through the Twilio Messaging API
+│   │   ├── Twilio_Channel.php         # SMS through the Twilio Messaging API
+│   │   └── Webhook_Channel.php        # Versioned JSON payload posted to any https URL
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
@@ -152,7 +153,8 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 ### Alerts
 
 - A channel implements `Alerts\Alert_Channel` and is registered through the `smtp_alert_channels` filter. Channels only format and deliver an `Alert`; the dispatcher decides when.
-- A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. Pass a secret that a header only holds encoded (HTTP Basic) as the last argument of `post_form()`. **Never send a channel request any other way.**
+- A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. Pass extra secrets, such as a value a header only holds encoded or a token in the URL, as the last argument of either method. **Never send a channel request any other way.**
+- The JSON of `Webhook_Channel::build_payload()` is a public contract, documented in `readme.md`. Adding a key keeps `PAYLOAD_VERSION`; removing or changing one raises it.
 - Channels read the texts of an alert from `Alerts\Alert_Message` and only add their own markup and escaping. The title has a `%s` placeholder for the site.
 - `Privacy::get_policy_text()` names the enabled and configured channel with its `get_label()`.
 - **A channel must never use `wp_mail()`**: alerts exist because email may be broken. A static guard in `Alert_Dispatcher` stops a failure raised while dispatching from triggering another alert.
