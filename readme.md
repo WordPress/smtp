@@ -145,6 +145,19 @@ Slug `google`. Fields and constants:
 
 The refresh token needs the `https://www.googleapis.com/auth/gmail.send` scope. Access tokens are cached per client ID and refresh token in `smtp_google_token_*` transients, until a minute before they expire, and dropped when Gmail answers 401. Gmail sends from the account of the refresh token, or from one of its verified _Send mail as_ addresses.
 
+### Where secrets are stored
+
+Secrets (passwords and the Slack webhook URL) are stored with the [WordPress Secrets API](https://make.wordpress.org/core/2026/11/11/the-secrets-api-in-wordpress-7-2/) when it is available and writable, as `smtp/<key>` (for example `smtp/password`). The API needs WordPress 7.2 (or the feature plugin) and `WP_SECRETS_KEY` in `wp-config.php`. Otherwise they are stored in the `smtp_credentials` option, which is not autoloaded.
+
+- When the API becomes available, an admin page load moves each value from the option to the API, reads it back to check it, then removes it from the option.
+- When a secret can not be read any more, for example after `WP_SECRETS_KEY` changed or the feature plugin was deactivated, the plugin never falls back to an old plain text value. The provider is treated as not configured and an admin notice asks to check the key or enter the password again.
+- When a write to the API fails, nothing is saved and the error is shown. The value is never stored in plain text instead.
+- A secret that was stored with the API is never saved in plain text later, even when the API is not available or writable any more. Saving it shows an error until the API works again, or the password can be defined with a constant.
+- When some secrets can not be moved to the API, the plugin waits an hour before it tries again.
+- Removing a secret deletes it from the API and from the option. When the API can not delete it, because it is not available or read-only, an error is shown and the key stays in `smtp_secret_keys`.
+- Constants keep overriding both storages.
+- The storage in use is shown under the settings form and in `wp smtp status` (`secret_storage`).
+
 ## Multiple connections
 
 A connection is a provider with its own settings, credentials, From address and sending limits. The settings saved under _Tools > SMTP > Settings_ are the **default connection**, so existing sites keep working unchanged. Add the others from the same _Settings_ tab with **Add connection**: the ID used in code (such as `sponsors`) is generated from the name.
