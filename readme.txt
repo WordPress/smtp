@@ -70,6 +70,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
+* Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
 
 = 1.2.0 =
 
