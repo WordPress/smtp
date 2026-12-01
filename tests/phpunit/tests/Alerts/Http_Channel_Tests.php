@@ -228,6 +228,10 @@ class Http_Channel_Tests extends WP_UnitTestCase {
 			'letters only path'    => array( 'https://example.org/hook/AbCdEfGhIjKl/send', 'invalid token AbCdEfGhIjKl', 'AbCdEfGhIjKl' ),
 			'very short query'     => array( 'https://example.org/hook?key=Ab9Qx', 'invalid key Ab9Qx.', 'Ab9Qx' ),
 			'plus as a space'      => array( 'https://example.org/hook?sig=AbCdEfGh+IjKlMnOp', 'bad signature AbCdEfGh IjKlMnOp', 'IjKlMnOp' ),
+			'quote in json'        => array( 'https://example.org/hook?sig=AbCdEfGh%22IjKlMnOp', '{"errors":["AbCdEfGh\\"IjKlMnOp"]}', 'IjKlMnOp' ),
+			'backslash in json'    => array( 'https://example.org/hook?sig=AbCdEfGh%5CIjKlMnOp', '{"errors":["AbCdEfGh\\\\IjKlMnOp"]}', 'IjKlMnOp' ),
+			'quote in a json key'  => array( 'https://example.org/hook?sig=AbCdEfGh%22IjKlMnOp', '{"AbCdEfGh\\"IjKlMnOp":1}', 'IjKlMnOp' ),
+			'escaped slash'        => array( 'https://example.org/hook?sig=AbCdEfGh%22%5C%2FIjKlMnOp', '{"errors":["AbCdEfGh\\"\\\\/IjKlMnOp"]}', 'IjKlMnOp' ),
 		);
 	}
 

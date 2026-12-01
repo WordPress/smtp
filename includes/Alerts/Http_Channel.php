@@ -226,8 +226,16 @@ abstract class Http_Channel implements Alert_Channel {
 			$secrets[] = (string) substr( (string) strstr( $value, ' ' ), 1 );
 		}
 
+		$secrets = array_map( 'rawurldecode', array_map( 'strval', $secrets ) );
+
+		// read_error() encodes an unknown JSON error again, which escapes quotes and backslashes.
+		foreach ( $secrets as $secret ) {
+			$encoded   = substr( (string) wp_json_encode( $secret, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 1, -1 );
+			$secrets[] = str_replace( '\/', '/', $encoded );
+		}
+
 		$secrets = array_filter(
-			array_map( 'rawurldecode', array_map( 'strval', $secrets ) ),
+			$secrets,
 			static function ( string $secret ): bool {
 				return '' !== trim( $secret, '/' );
 			}
