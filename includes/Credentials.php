@@ -61,4 +61,62 @@ class Credentials {
 		// Not autoloaded: secrets are only needed when sending mail or saving settings.
 		update_option( self::OPTION, $secrets, false );
 	}
+
+	/**
+	 * Deletes every secret whose key starts with a prefix.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $prefix Key prefix. An empty prefix deletes nothing.
+	 */
+	public function delete_prefixed( string $prefix ) {
+		if ( '' === $prefix ) {
+			return;
+		}
+
+		$secrets = get_option( self::OPTION, array() );
+		if ( ! is_array( $secrets ) ) {
+			return;
+		}
+
+		foreach ( array_keys( $secrets ) as $key ) {
+			if ( 0 === strpos( (string) $key, $prefix ) ) {
+				unset( $secrets[ $key ] );
+			}
+		}
+
+		// Like delete(): the option is deleted once it holds no secret.
+		if ( empty( $secrets ) ) {
+			delete_option( self::OPTION );
+
+			return;
+		}
+
+		update_option( self::OPTION, $secrets, false );
+	}
+
+	/**
+	 * Removes a stored secret. The option is deleted once it holds no secret.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $key Secret key.
+	 */
+	public function delete( string $key ) {
+		$secrets = get_option( self::OPTION, array() );
+
+		if ( ! is_array( $secrets ) || ! array_key_exists( $key, $secrets ) ) {
+			return;
+		}
+
+		unset( $secrets[ $key ] );
+
+		if ( empty( $secrets ) ) {
+			delete_option( self::OPTION );
+
+			return;
+		}
+
+		update_option( self::OPTION, $secrets, false );
+	}
 }

@@ -11,8 +11,10 @@ use WordPress\SMTP\Alerts\Alert_Dispatcher;
 use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Test_Utils\Alerts\Fake_Channel;
+use WordPress\SMTP\Test_Utils\Traits\With_Described_Fields;
 
 class Alerts_Tab_Tests extends WP_UnitTestCase {
+	use With_Described_Fields;
 
 	const WEBHOOK = 'https://hooks.slack.com/services/T000/B000/SECRETPART';
 
@@ -166,7 +168,18 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/id="smtp-alert-slack-webhook_url-description"[^>]*>[^<]*A value is already saved\./', $html );
 		$this->assertDoesNotMatchRegularExpression( '/id="smtp-alert-slack-webhook_url"[^>]*placeholder=/s', $html );
 		$this->assertMatchesRegularExpression( '/id="smtp-alert-channel"[^>]*aria-describedby="smtp-alert-channel-description"/', $html );
-		$this->assertStringContainsString( 'id="smtp-alert-channel-description"', $html );
+		$this->assert_descriptions_resolve( $html );
+	}
+
+	public function test_a_saved_webhook_url_can_be_removed() {
+		$this->as_admin();
+
+		$this->assertStringNotContainsString( 'remove_secrets', $this->render() );
+
+		$this->configure_slack();
+		$html = $this->render();
+
+		$this->assertMatchesRegularExpression( '#name="smtp_alert_settings\[channels\]\[slack\]\[remove_secrets\]\[webhook_url\]" value="1" />\s*Remove\s*</label>#', $html );
 	}
 
 	public function test_a_selected_unconfigured_channel_shows_a_warning() {

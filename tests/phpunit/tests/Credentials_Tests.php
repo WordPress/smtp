@@ -59,9 +59,87 @@ class Credentials_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'secret', $this->credentials->get( 'password' ) );
 	}
 
+	public function test_delete_removes_only_the_given_secret() {
+		$this->credentials->set( 'password', 'one' );
+		$this->credentials->set( 'api_key', 'two' );
+
+		$this->credentials->delete( 'password' );
+
+		$this->assertSame( '', $this->credentials->get( 'password' ) );
+		$this->assertSame( 'two', $this->credentials->get( 'api_key' ) );
+		$this->assertArrayNotHasKey( 'password', get_option( Credentials::OPTION ) );
+	}
+
+	public function test_delete_ignores_a_missing_secret_and_a_corrupted_option() {
+		$this->credentials->delete( 'password' );
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+
+		update_option( Credentials::OPTION, 'not-an-array' );
+		$this->credentials->delete( 'password' );
+		$this->assertSame( 'not-an-array', get_option( Credentials::OPTION ) );
+	}
+
+	public function test_deleting_the_last_secret_removes_the_option() {
+		$this->credentials->set( 'password', 'one' );
+
+		$this->credentials->delete( 'password' );
+
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+	}
+
+	public function test_secrets_are_not_autoloaded_after_a_delete() {
+		$this->credentials->set( 'password', 'one' );
+		$this->credentials->set( 'api_key', 'two' );
+
+		$this->credentials->delete( 'password' );
+
+		$this->assertArrayNotHasKey( Credentials::OPTION, wp_load_alloptions( true ) );
+	}
+
 	public function test_secrets_are_not_autoloaded() {
 		$this->credentials->set( 'password', 'secret' );
 
 		$this->assertArrayNotHasKey( Credentials::OPTION, wp_load_alloptions( true ) );
+	}
+
+	public function test_delete_prefixed_removes_only_the_matching_secrets() {
+		$credentials = new Credentials();
+		$credentials->set( 'connection:a:password', 'one' );
+		$credentials->set( 'connection:a:token', 'two' );
+		$credentials->set( 'connection:ab:password', 'three' );
+		$credentials->set( 'password', 'four' );
+
+		$credentials->delete_prefixed( 'connection:a:' );
+
+		$this->assertSame( '', $credentials->get( 'connection:a:password' ) );
+		$this->assertSame( '', $credentials->get( 'connection:a:token' ) );
+		$this->assertSame( 'three', $credentials->get( 'connection:ab:password' ) );
+		$this->assertSame( 'four', $credentials->get( 'password' ) );
+	}
+
+	public function test_delete_prefixed_deletes_the_option_once_it_is_empty() {
+		$credentials = new Credentials();
+		$credentials->set( 'connection:a:password', 'one' );
+
+		$credentials->delete_prefixed( 'connection:a:' );
+
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+	}
+
+	public function test_delete_prefixed_with_an_empty_prefix_deletes_nothing() {
+		$credentials = new Credentials();
+		$credentials->set( 'password', 'secret' );
+
+		$credentials->delete_prefixed( '' );
+
+		$this->assertSame( 'secret', $credentials->get( 'password' ) );
+	}
+
+	public function test_delete_prefixed_survives_a_corrupted_option() {
+		update_option( Credentials::OPTION, 'nope' );
+
+		( new Credentials() )->delete_prefixed( 'connection:a:' );
+
+		$this->assertSame( 'nope', get_option( Credentials::OPTION ) );
 	}
 }
