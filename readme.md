@@ -259,6 +259,7 @@ Passwords cannot be passed as arguments, since those end up in the shell history
 | `smtp_timeout` | Seconds to wait for the SMTP server to connect and to answer each command. Default `15`. A value of `0` or less keeps the PHPMailer default of 300 seconds. |
 | `smtp_alert_channels` | Add alert channels. Receives an array of `WordPress\SMTP\Alerts\Alert_Channel` instances. |
 | `smtp_alert_enabled` | Return `false` to skip the alert for a failed email. Receives `$enabled` and the `Alert`. |
+| `smtp_alert_background` | Return `false` to send the alert right away instead of through WP-Cron. Receives `$background` and the channel ID. |
 | `smtp_alert_throttle` | Minimum number of seconds between two alerts on the same channel. Default `900`. Receives `$seconds` and the channel ID. `0` sends an alert for every failure. |
 
 ## Migration from the legacy plugin
@@ -289,6 +290,8 @@ The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, b
 - Pick the channel in _Send failure alerts via_ (`None` by default). Only the fields of the selected channel are shown, and alerts are sent once it is configured. The fields of the other channels are kept.
 - The Slack webhook URL is stored as a secret through `Credentials` and never printed back.
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
+- Alerts are sent in the background through WP-Cron (the `smtp_send_alert` event), so a slow channel does not delay the request where the email failed. On a site with few visits an alert can arrive late. The test alert is sent right away.
+- With `DISABLE_WP_CRON` set, a server cron job must run the due events, otherwise alerts are not sent. Return `false` from `smtp_alert_background` to send them right away instead.
 - When an alert cannot be delivered, the error is shown in the tab. It never triggers another alert.
 - The message contains the error, the recipients and the subject (the same metadata as the email log), and a link to the failed entries of the log.
 
