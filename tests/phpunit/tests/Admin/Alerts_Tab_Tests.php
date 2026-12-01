@@ -103,6 +103,58 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		return '';
 	}
 
+	private function register_locked_channel(): Fake_Channel {
+		defined( 'SMTP_TESTS_ALERT_TAB_ROOM' ) || define( 'SMTP_TESTS_ALERT_TAB_ROOM', '#from-constant' );
+		defined( 'SMTP_TESTS_ALERT_TAB_TOKEN' ) || define( 'SMTP_TESTS_ALERT_TAB_TOKEN', 'CONSTANTSECRET' );
+
+		$channel = new Fake_Channel(
+			'fake',
+			array(
+				'room'  => 'SMTP_TESTS_ALERT_TAB_ROOM',
+				'token' => 'SMTP_TESTS_ALERT_TAB_TOKEN',
+			)
+		);
+		add_filter(
+			'smtp_alert_channels',
+			static function () use ( $channel ) {
+				return array( $channel );
+			}
+		);
+
+		return $channel;
+	}
+
+	public function test_a_field_defined_by_a_constant_is_locked() {
+		$this->as_admin();
+		$this->register_locked_channel();
+		( new Credentials() )->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'saved-token' );
+
+		$html = $this->render();
+
+		$this->assertMatchesRegularExpression( '#<input[^>]*id="smtp-alert-fake-room"[^>]*value="\#from-constant"[^>]*disabled=\'disabled\'#', $html );
+		$this->assertMatchesRegularExpression( '#<input[^>]*id="smtp-alert-fake-token"[^>]*value=""[^>]*disabled=\'disabled\'#', $html );
+		$this->assertStringContainsString( 'Defined by the <code>SMTP_TESTS_ALERT_TAB_ROOM</code> constant.', $html );
+		$this->assertStringContainsString( 'Defined by the <code>SMTP_TESTS_ALERT_TAB_TOKEN</code> constant.', $html );
+		$this->assertStringNotContainsString( 'CONSTANTSECRET', $html );
+		$this->assertStringNotContainsString( 'remove_secrets', $html );
+		$this->assertStringNotContainsString( 'A value is already saved.', $html );
+	}
+
+	public function test_an_editable_field_is_not_disabled() {
+		$this->as_admin();
+
+		$this->assertStringNotContainsString( "disabled='disabled'", $this->render() );
+	}
+
+	public function test_handle_test_uses_the_value_of_a_constant() {
+		$this->as_admin();
+		$channel = $this->register_locked_channel();
+
+		$this->run_test_handler( 'fake' );
+
+		$this->assertSame( 'CONSTANTSECRET', $channel->sent[0]['values']['token'] );
+	}
+
 	public function test_add_hooks_registers_the_settings_and_the_test_action() {
 		$this->tab->add_hooks();
 

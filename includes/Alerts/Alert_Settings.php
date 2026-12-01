@@ -91,9 +91,25 @@ class Alert_Settings {
 	}
 
 	/**
-	 * Returns the saved values of a channel, secrets included.
+	 * Whether the value of a channel field is defined by a constant.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param mixed $field Channel field, as the channel declares it.
+	 * @return bool True when locked by a constant.
+	 */
+	public function is_locked( $field ): bool {
+		// Channels come from a filter, and a fatal error here would break the request that sends email.
+		return is_array( $field ) && ! empty( $field['constant'] ) && is_string( $field['constant'] ) && defined( $field['constant'] );
+	}
+
+	/**
+	 * Returns the values of a channel, secrets included.
+	 *
+	 * A defined constant wins over the saved value.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Fields can be defined by a constant.
 	 *
 	 * @param Alert_Channel $channel Channel.
 	 * @return string[] Values keyed by field key.
@@ -104,7 +120,10 @@ class Alert_Settings {
 		$values  = array();
 
 		foreach ( $channel->get_fields() as $key => $field ) {
-			if ( 'password' === ( $field['type'] ?? '' ) ) {
+			if ( $this->is_locked( $field ) ) {
+				$constant       = constant( $field['constant'] );
+				$values[ $key ] = is_scalar( $constant ) ? (string) $constant : '';
+			} elseif ( 'password' === ( $field['type'] ?? '' ) ) {
 				$values[ $key ] = $this->credentials->get( self::get_secret_key( $channel->get_id(), $key ) );
 			} else {
 				$values[ $key ] = isset( $saved[ $key ] ) && is_scalar( $saved[ $key ] ) ? (string) $saved[ $key ] : '';
@@ -138,9 +157,10 @@ class Alert_Settings {
 	 *
 	 * The fields of every channel are kept, so switching channels does not lose them.
 	 * An empty secret keeps the saved one, unless it is listed in the `remove_secrets` of its channel.
+	 * Fields defined by a constant are not saved, and their saved secrets are left alone.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Accepts `remove_secrets`.
+	 * @since 1.3.0 Accepts `remove_secrets` and skips fields defined by a constant.
 	 *
 	 * @param mixed $input Submitted settings.
 	 * @return array Sanitized settings.
@@ -167,6 +187,10 @@ class Alert_Settings {
 			$clean['channels'][ $id ] = array();
 
 			foreach ( $channel->get_fields() as $key => $field ) {
+				if ( $this->is_locked( $field ) ) {
+					continue;
+				}
+
 				$value = isset( $values[ $key ] ) && is_string( $values[ $key ] ) ? $values[ $key ] : '';
 
 				if ( 'password' === ( $field['type'] ?? '' ) ) {

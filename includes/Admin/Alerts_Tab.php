@@ -313,6 +313,7 @@ class Alerts_Tab {
 				$type        = in_array( $field['type'] ?? '', array( 'url', 'password' ), true ) ? $field['type'] : 'text';
 				$value       = $values[ $key ] ?? '';
 				$description = (string) ( $field['description'] ?? '' );
+				$locked      = $this->settings->is_locked( $field );
 				?>
 				<tr>
 					<th scope="row"><label for="<?php echo esc_attr( $field_id ); ?>"><?php echo esc_html( (string) ( $field['label'] ?? $key ) ); ?></label></th>
@@ -327,8 +328,9 @@ class Alerts_Tab {
 								value=""
 								autocomplete="new-password"
 								placeholder="<?php echo '' !== $value ? esc_attr( str_repeat( '•', 8 ) ) : ''; ?>"
+								<?php disabled( $locked ); ?>
 							/>
-							<?php if ( '' !== $value ) : ?>
+							<?php if ( '' !== $value && ! $locked ) : ?>
 								<p>
 									<label for="<?php echo esc_attr( $field_id . '-remove' ); ?>">
 										<input type="checkbox" id="<?php echo esc_attr( $field_id . '-remove' ); ?>" name="<?php echo esc_attr( $name . '[remove_secrets][' . $key . ']' ); ?>" value="1" />
@@ -346,9 +348,23 @@ class Alerts_Tab {
 								id="<?php echo esc_attr( $field_id ); ?>"
 								name="<?php echo esc_attr( $name . '[' . $key . ']' ); ?>"
 								value="<?php echo esc_attr( $value ); ?>"
+								<?php disabled( $locked ); ?>
 							/>
 						<?php endif; ?>
-						<?php if ( '' !== $description ) : ?>
+						<?php if ( $locked ) : ?>
+							<p class="description">
+								<?php
+								echo wp_kses(
+									sprintf(
+										/* translators: %s: PHP constant name */
+										__( 'Defined by the %s constant.', 'smtp' ),
+										'<code>' . esc_html( $field['constant'] ) . '</code>'
+									),
+									array( 'code' => array() )
+								);
+								?>
+							</p>
+						<?php elseif ( '' !== $description ) : ?>
 							<p class="description"><?php echo esc_html( $description ); ?></p>
 						<?php endif; ?>
 					</td>
