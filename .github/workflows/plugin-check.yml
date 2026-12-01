@@ -70,3 +70,9 @@ jobs:
         with:
           build-dir: build/smtp
           wp-version: 'latest'
+          # This is the official plugin published by WordPress.org, so two repository checks don't apply:
+          # - plugin_header_unsupported_plugin_name: "SMTP" is the intended name; the slug is reserved, not generated from it.
+          # - readme_reserved_contributors: "wordpressdotorg" is the account that owns the plugin.
+          ignore-codes: |
+            plugin_header_unsupported_plugin_name
+            readme_reserved_contributors

@@ -9,7 +9,7 @@ namespace WordPress\SMTP;
 
 // The email log lives in its own table, so direct queries are expected here. The table name is
 // built from the trusted `$wpdb->prefix` and every dynamic value goes through `$wpdb->prepare()`.
-// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 /**
  * Stores and queries the email log.
