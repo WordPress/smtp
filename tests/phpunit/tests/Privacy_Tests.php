@@ -199,7 +199,8 @@ class Privacy_Tests extends WP_UnitTestCase {
 
 		$text = $this->privacy->get_policy_text();
 
-		$this->assertStringContainsString( 'sent to this external service: Fake.', $text );
+		$this->assertStringContainsString( 'the error message, the recipient addresses and the subject is sent to this external service: Fake.', $text );
+		$this->assertStringContainsString( 'The alert can also include the site name, the site URL and a link to the email log.', $text );
 		$this->assertStringNotContainsString( 'secret-token', $text );
 	}
 

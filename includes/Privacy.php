@@ -230,6 +230,7 @@ class Privacy {
 				_n( 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to this external service: %s.', 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to these external services: %s.', count( $services ), 'smtp' ),
 				implode( wp_get_list_item_separator(), $services )
 			);
+			$text .= "\n\n" . __( 'The alert can also include the site name, the site URL and a link to the email log.', 'smtp' );
 		}
 
 		return $text;
