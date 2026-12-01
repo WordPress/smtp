@@ -19,7 +19,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Google (Gmail API):** send through a Google Workspace or Gmail account over the Gmail API with OAuth 2.0, without SMTP passwords.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack or WhatsApp message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
+* **Alerts:** get a Slack or WhatsApp message when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL and the WhatsApp access token can be defined with constants. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -63,7 +63,7 @@ Recipients: {{3}}
 Subject: {{4}}
 Failures since the previous alert: {{5}}
 Open {{6}} to see the email log.`
-3. Under _Tools > SMTP > Alerts_, pick _WhatsApp_ and enter the access token, the phone number ID, up to 3 recipient numbers, the template name and its language code.
+3. Under _Tools > SMTP > Alerts_, pick _WhatsApp_ and enter the access token (or define `SMTP_WHATSAPP_ACCESS_TOKEN` in `wp-config.php`), the phone number ID, up to 3 recipient numbers, the template name and its language code.
 4. Save, then send a test alert.
 
 The body of the template needs exactly these six variables: site name, error, recipients of the failed email, its subject, number of failures and link to the email log. Meta limits the length of the whole message, so keep your own text short. A successful test means WhatsApp accepted the message; delivery problems are shown in WhatsApp Manager.
@@ -92,6 +92,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Alerts tab: get notified on WhatsApp through the Meta WhatsApp Cloud API when an email fails to send.
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
+* The Slack webhook URL and the WhatsApp access token can be defined with the `SMTP_SLACK_WEBHOOK_URL` and `SMTP_WHATSAPP_ACCESS_TOKEN` constants in `wp-config.php`. Developers can offer constants for the fields of their own alert channels.
 
 = 1.2.0 =
 

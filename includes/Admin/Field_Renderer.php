@@ -332,7 +332,7 @@ class Field_Renderer {
 	 * @param array  $field Normalized field.
 	 * @param string $id    ID of the note, which the input refers to with `aria-describedby`.
 	 */
-	private static function render_constant_notice( array $field, string $id ) {
+	public static function render_constant_notice( array $field, string $id ) {
 		?>
 		<p class="description" style="max-width: 600px;" id="<?php echo esc_attr( $id ); ?>">
 			<?php
