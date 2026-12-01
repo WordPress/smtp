@@ -19,7 +19,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Google (Gmail API):** send through a Google Workspace or Gmail account over the Gmail API with OAuth 2.0, without SMTP passwords.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM_EMAIL` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
+* **Alerts:** get a Slack message or a webhook request when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -51,6 +51,18 @@ No. When this version loads for the first time it imports your host, port, encry
 
 Gmail sends from the account of the refresh token. Another From address only works when it is one of the verified _Send mail as_ addresses of that account. Refresh tokens of OAuth clients in _Testing_ publishing status expire after 7 days.
 
+= Can alerts go to Zapier, n8n, Make or my own service? =
+
+Yes, through the _Webhook_ channel. It sends each alert as a JSON `POST` request to the URL you give it.
+
+1. Create a webhook trigger in your tool and copy its URL.
+2. Under _Tools > SMTP > Alerts_, pick _Webhook_ and enter the URL.
+3. Save, then send a test alert. It has the same keys as a real alert, with `event` set to `test` and empty email values.
+
+The URL must start with `https://`, point to a public address on port 443, 80 or 8080, and answer without a redirect.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to the service behind your URL. Read its terms and privacy policy. The payload is described on [GitHub](https://github.com/wordpress/smtp).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
 Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP and Google (Gmail API). See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -68,9 +80,10 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
 * New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
+* Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
-* Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
+* Alerts tab: send failure alerts as JSON to any webhook, for tools like Zapier, n8n and Make. The channel ID `webhook` is now built in, so a custom channel must use another ID.
 
 = 1.2.0 =
 
