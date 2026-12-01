@@ -227,26 +227,11 @@ class Alerts_Tab {
 			</table>
 			<?php submit_button(); ?>
 		</form>
+		<form id="<?php echo esc_attr( self::TEST_ACTION ); ?>" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
+			<input type="hidden" name="action" value="<?php echo esc_attr( self::TEST_ACTION ); ?>" />
+			<?php wp_nonce_field( self::TEST_ACTION ); ?>
+		</form>
 		<?php
-		if ( '' !== $selected && $channels[ $selected ]->is_configured( $this->settings->get_channel_values( $channels[ $selected ] ) ) ) {
-			$channel = $channels[ $selected ];
-			?>
-			<form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
-				<input type="hidden" name="action" value="<?php echo esc_attr( self::TEST_ACTION ); ?>" />
-				<input type="hidden" name="channel" value="<?php echo esc_attr( $channel->get_id() ); ?>" />
-				<?php wp_nonce_field( self::TEST_ACTION ); ?>
-				<?php
-				submit_button(
-					/* translators: %s: channel name */
-					sprintf( __( 'Send test alert to %s', 'smtp' ), $channel->get_label() ),
-					'secondary',
-					'submit',
-					false
-				);
-				?>
-			</form>
-			<?php
-		}
 	}
 
 	/**
@@ -297,6 +282,7 @@ class Alerts_Tab {
 	 * Renders the settings rows of a channel, hidden unless it is the selected one.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Adds a test button when the channel is configured.
 	 *
 	 * @param Alert_Channel $channel  Channel.
 	 * @param bool          $selected Whether the channel is selected.
@@ -351,6 +337,24 @@ class Alerts_Tab {
 						<?php if ( '' !== $description ) : ?>
 							<p class="description"><?php echo esc_html( $description ); ?></p>
 						<?php endif; ?>
+					</td>
+				</tr>
+				<?php
+			}
+
+			if ( $channel->is_configured( $values ) ) {
+				?>
+				<tr>
+					<td></td>
+					<td>
+						<?php // Forms can not be nested, so the button belongs to the test form printed after the settings form. ?>
+						<button type="submit" class="button button-secondary" form="<?php echo esc_attr( self::TEST_ACTION ); ?>" name="channel" value="<?php echo esc_attr( $id ); ?>">
+							<?php
+							/* translators: %s: channel name */
+							echo esc_html( sprintf( __( 'Send test alert to %s', 'smtp' ), $channel->get_label() ) );
+							?>
+						</button>
+						<p class="description"><?php esc_html_e( 'The test uses the saved settings.', 'smtp' ); ?></p>
 					</td>
 				</tr>
 				<?php
