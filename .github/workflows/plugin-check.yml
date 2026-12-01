@@ -70,9 +70,11 @@ jobs:
         with:
           build-dir: build/smtp
           wp-version: 'latest'
-          # This is the official plugin published by WordPress.org, so two repository checks don't apply:
+          # This is the official plugin published by WordPress.org, so these checks don't apply:
           # - plugin_header_unsupported_plugin_name: "SMTP" is the intended name; the slug is reserved, not generated from it.
           # - readme_reserved_contributors: "wordpressdotorg" is the account that owns the plugin.
+          # - library_core_files: false positive on includes/Transport_PHPMailer.php, our own PHPMailer subclass, not a bundled copy of the library.
           ignore-codes: |
             plugin_header_unsupported_plugin_name
             readme_reserved_contributors
+            library_core_files
