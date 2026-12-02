@@ -10,6 +10,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 - Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`). A constant overrides the saved value and locks the field.
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
+- On multisite, a read-only network log (Settings > SMTP Log in the network admin, `manage_network_options`) lists the log of every site. It reads each site's table with one `UNION ALL` query (`Log_Repository::get_network_*`), skips sites without a table and looks at the first 100 active sites.
 - A test email tab that shows the connection log with credentials redacted.
 - An Alerts tab that notifies external channels (Slack first) when an email fails, extensible through the `smtp_alert_channels` filter.
 
@@ -56,6 +57,8 @@ smtp/
 │       ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
 │       ├── Alerts_Tab.php    # Alerts tab (channel select, fields shown per channel), admin-post handler for the test alert
 │       ├── Log_List_Table.php
+│       ├── Network_Log_List_Table.php # Log of every site, network admin
+│       ├── Network_Log_Page.php # Settings > SMTP Log in the network admin
 │       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
 │       └── Test_Email.php    # admin-post handler for the test email
 ├── tests/

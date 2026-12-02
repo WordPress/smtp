@@ -11,6 +11,7 @@ use WordPress\SMTP\Admin\Admin_Page;
 use WordPress\SMTP\Admin\Alerts_Tab;
 use WordPress\SMTP\Admin\Connections_Tab;
 use WordPress\SMTP\Admin\Failure_Notice;
+use WordPress\SMTP\Admin\Network_Log_Page;
 use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Dispatcher;
@@ -103,6 +104,10 @@ class Plugin_Main {
 
 			$failure_notice = new Failure_Notice( $repository );
 			$failure_notice->add_hooks();
+
+			if ( is_multisite() ) {
+				( new Network_Log_Page( $repository, $registry ) )->add_hooks();
+			}
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
