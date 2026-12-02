@@ -20,7 +20,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Brevo:** send through the Brevo API with an API key, also where SMTP ports are blocked.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack, WhatsApp or Twilio SMS message when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token and the Twilio secret can be defined with constants. Developers can add more channels.
+* **Alerts:** get a Slack, WhatsApp, Twilio SMS or Discord message when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret and the Discord webhook URL can be defined with constants. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -92,6 +92,17 @@ A message has at most 306 characters, usually two SMS parts. It can take more pa
 
 When an alert is sent, the site name, the error, the recipients and subject of the failed email and the recipient numbers of the alert are sent to Twilio. See the [Twilio Terms of Service](https://www.twilio.com/en-us/legal/tos) and the [Twilio Privacy Notice](https://www.twilio.com/en-us/legal/privacy).
 
+= How do I get alerts on Discord? =
+
+1. In Discord, open the settings of the channel, go to _Integrations_ > _Webhooks_ and create a webhook.
+2. Copy the webhook URL. It starts with `https://discord.com/api/webhooks/`.
+3. Under _Tools > SMTP > Alerts_, pick _Discord_ and paste the URL, or define `SMTP_DISCORD_WEBHOOK_URL` in `wp-config.php`.
+4. Save, then send a test alert.
+
+Anyone who has the URL can post in the channel, so keep it private. The alert never mentions people or roles. Webhooks of forum channels are not supported.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Discord. See the [Discord Privacy Policy](https://discord.com/privacy).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
 Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API) and Brevo. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -116,7 +127,8 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
 * Alerts tab: get a text message through Twilio when an email fails to send.
 * New Brevo provider: send through the Brevo API with an API key.
-* The Slack webhook URL, the WhatsApp access token and the Twilio secret can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN` and `SMTP_TWILIO_SECRET` constants in `wp-config.php`. Developers can offer constants for the fields of their own alert channels.
+* The Slack webhook URL, the WhatsApp access token, the Twilio secret and the Discord webhook URL can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET` and `SMTP_DISCORD_WEBHOOK_URL` constants in `wp-config.php`. Developers can offer constants for the fields of their own alert channels.
+* Alerts tab: get a Discord message when an email fails to send.
 
 = 1.2.0 =
 
