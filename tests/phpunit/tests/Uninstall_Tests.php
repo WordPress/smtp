@@ -33,7 +33,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		update_option( Settings::OPTION, array( 'host' => 'smtp.example.com' ) );
 		( new Credentials() )->set( 'password', 'secret' );
 		( new Credentials() )->set( Alert_Settings::get_secret_key( 'slack', 'webhook_url' ), 'https://hooks.slack.com/services/secret' );
-		update_option( Alert_Settings::OPTION, array( 'channel' => 'slack' ) );
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'slack' => array( 'enabled' => '1' ) ) ) );
 		update_option( Alert_Dispatcher::STATE_OPTION, array( 'slack' => array( 'last_sent' => time() ) ) );
 		update_option( Migration::LEGACY_OPTION, array( 'host' => 'smtp.example.com' ) );
 		update_option( Migration::DONE_OPTION, '1' );
@@ -94,7 +94,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 			$this->create_log_table();
 			update_option( Settings::OPTION, array( 'host' => 'smtp.example.com' ) );
 			( new Credentials() )->set( 'password', 'secret' );
-			update_option( Alert_Settings::OPTION, array( 'channel' => 'slack' ) );
+			update_option( Alert_Settings::OPTION, array( 'channels' => array( 'slack' => array( 'enabled' => '1' ) ) ) );
 			update_option( Migration::LEGACY_OPTION, array( 'host' => 'smtp.example.com' ) );
 			set_transient( Log_Repository::UPGRADE_LOCK, '1', HOUR_IN_SECONDS );
 			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Plugin_Main::PURGE_HOOK );

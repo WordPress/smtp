@@ -54,7 +54,7 @@ smtp/
 │       ├── Admin_Page.php    # Tabs (the Email log tab comes first once configured), Settings API registration, field rendering
 │       ├── Connections_Tab.php # Settings tab connections: switch, add, edit and delete connections
 │       ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
-│       ├── Alerts_Tab.php    # Alerts tab (channel select, fields shown per channel), admin-post handler for the test alert
+│       ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
 │       ├── Log_List_Table.php
 │       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
 │       └── Test_Email.php    # admin-post handler for the test email
@@ -141,7 +141,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 - A channel implements `Alerts\Alert_Channel` and is registered through the `smtp_alert_channels` filter. Channels only format and deliver an `Alert`; the dispatcher decides when.
 - **A channel must never use `wp_mail()`**: alerts exist because email may be broken. A static guard in `Alert_Dispatcher` stops a failure raised while dispatching from triggering another alert.
-- Options: `smtp_alert_settings` (`channel`: the selected channel ID or `''` for none, and `channels`: the non-secret fields of every channel) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert_{channel}_{field}`.
+- Options: `smtp_alert_settings` (`channels`: the non-secret fields of every channel, with its `enabled` switch, `'1'` or `'0'`; each channel that is switched on and configured receives the alert. The `channel` key of 1.2.0, a single selected channel ID, still counts as that channel's switch until the settings are saved again) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert_{channel}_{field}`.
 - Alerts are throttled per channel (15 minutes by default); failures in between are reported in the next alert.
 - Alert messages contain the same metadata as the log (error, recipients, subject), never the body.
 

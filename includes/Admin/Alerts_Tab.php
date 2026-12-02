@@ -73,7 +73,7 @@ class Alerts_Tab {
 	}
 
 	/**
-	 * Adds the script that shows the fields of the selected channel only.
+	 * Adds the script that shows the fields of the channels that are switched on only.
 	 *
 	 * @since 1.2.0
 	 *
@@ -170,7 +170,6 @@ class Alerts_Tab {
 	public function render() {
 		$result   = self::pull_result( get_current_user_id() );
 		$channels = $this->settings->get_registry()->get_all();
-		$selected = $this->settings->get_selected_channel_id();
 
 		if ( $result ) {
 			?>
@@ -190,8 +189,10 @@ class Alerts_Tab {
 			<?php
 		}
 
-		if ( '' !== $selected ) {
-			$this->render_status( $channels[ $selected ] );
+		foreach ( $channels as $id => $channel ) {
+			if ( $this->settings->is_channel_enabled( $id ) ) {
+				$this->render_status( $channel );
+			}
 		}
 		?>
 		<p>
@@ -203,25 +204,17 @@ class Alerts_Tab {
 			<table class="form-table" role="presentation">
 				<tbody>
 					<tr>
-						<th scope="row"><label for="smtp-alert-channel"><?php esc_html_e( 'Send failure alerts via', 'smtp' ); ?></label></th>
+						<th scope="row"><?php esc_html_e( 'Alert channels', 'smtp' ); ?></th>
 						<td>
-							<select id="smtp-alert-channel" name="<?php echo esc_attr( Alert_Settings::OPTION ); ?>[channel]">
-								<option value="" <?php selected( $selected, '' ); ?>><?php esc_html_e( 'None', 'smtp' ); ?></option>
-								<?php foreach ( $channels as $id => $channel ) : ?>
-									<option value="<?php echo esc_attr( $id ); ?>" <?php selected( $selected, $id ); ?>>
-										<?php echo esc_html( $channel->get_label() ); ?>
-									</option>
-								<?php endforeach; ?>
-							</select>
 							<p class="description">
-								<?php esc_html_e( 'To avoid flooding the channel, at most one alert is sent every 15 minutes. Failures in between are counted in the next alert.', 'smtp' ); ?>
+								<?php esc_html_e( 'Switch on every channel that should receive failure alerts. To avoid flooding a channel, at most one alert is sent to it every 15 minutes. Failures in between are counted in the next alert.', 'smtp' ); ?>
 							</p>
 						</td>
 					</tr>
 				</tbody>
 				<?php
 				foreach ( $channels as $id => $channel ) {
-					$this->render_channel_fields( $channel, $id === $selected );
+					$this->render_channel_fields( $channel, $this->settings->is_channel_enabled( $id ) );
 				}
 				?>
 			</table>
@@ -235,11 +228,11 @@ class Alerts_Tab {
 	}
 
 	/**
-	 * Renders the notices about the selected channel: missing settings and last delivery error.
+	 * Renders the notices about a channel that is switched on: missing settings and last delivery error.
 	 *
 	 * @since 1.2.0
 	 *
-	 * @param Alert_Channel $channel Selected channel.
+	 * @param Alert_Channel $channel Channel.
 	 */
 	private function render_status( Alert_Channel $channel ) {
 		$state = $this->dispatcher->get_state( $channel->get_id() );
@@ -250,7 +243,7 @@ class Alerts_Tab {
 				<p>
 					<?php
 					/* translators: %s: channel name */
-					echo esc_html( sprintf( __( '%s is selected but not fully configured, so no alerts will be sent.', 'smtp' ), $channel->get_label() ) );
+					echo esc_html( sprintf( __( '%s is switched on but not fully configured, so no alerts will be sent.', 'smtp' ), $channel->get_label() ) );
 					?>
 				</p>
 			</div>
@@ -279,20 +272,34 @@ class Alerts_Tab {
 	}
 
 	/**
-	 * Renders the settings rows of a channel, hidden unless it is the selected one.
+	 * Renders the switch and the settings rows of a channel, the rows are hidden unless it is switched on.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Adds a test button when the channel is configured.
+	 * @since 1.3.0 Adds a switch and a test button when the channel is configured.
 	 *
-	 * @param Alert_Channel $channel  Channel.
-	 * @param bool          $selected Whether the channel is selected.
+	 * @param Alert_Channel $channel Channel.
+	 * @param bool          $enabled Whether the channel is switched on.
 	 */
-	private function render_channel_fields( Alert_Channel $channel, bool $selected ) {
+	private function render_channel_fields( Alert_Channel $channel, bool $enabled ) {
 		$id     = $channel->get_id();
 		$name   = Alert_Settings::OPTION . '[channels][' . $id . ']';
 		$values = $this->settings->get_channel_values( $channel );
 		?>
-		<tbody data-smtp-alert-channel="<?php echo esc_attr( $id ); ?>" <?php echo $selected ? '' : 'hidden'; ?>>
+		<tbody>
+			<tr>
+				<th scope="row"><?php echo esc_html( $channel->get_label() ); ?></th>
+				<td>
+					<label for="smtp-alert-<?php echo esc_attr( $id ); ?>-enabled">
+						<input type="checkbox" id="smtp-alert-<?php echo esc_attr( $id ); ?>-enabled" data-smtp-alert-switch="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name . '[enabled]' ); ?>" value="1" <?php checked( $enabled ); ?> />
+						<?php
+						/* translators: %s: channel name */
+						echo esc_html( sprintf( __( 'Send failure alerts via %s', 'smtp' ), $channel->get_label() ) );
+						?>
+					</label>
+				</td>
+			</tr>
+		</tbody>
+		<tbody data-smtp-alert-channel="<?php echo esc_attr( $id ); ?>" <?php echo $enabled ? '' : 'hidden'; ?>>
 			<?php
 			foreach ( $channel->get_fields() as $key => $field ) {
 				$field_id    = 'smtp-alert-' . $id . '-' . $key;

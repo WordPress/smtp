@@ -68,7 +68,7 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 	}
 
 	private function configure_slack( bool $selected = true ) {
-		update_option( Alert_Settings::OPTION, array( 'channel' => $selected ? 'slack' : '' ) );
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'slack' => array( 'enabled' => $selected ? '1' : '0' ) ) ) );
 		( new Credentials() )->set( Alert_Settings::get_secret_key( 'slack', 'webhook_url' ), self::WEBHOOK );
 	}
 
@@ -141,13 +141,13 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( $this->settings, 'sanitize' ), $registered[ Alert_Settings::OPTION ]['sanitize_callback'] );
 	}
 
-	public function test_render_shows_the_channel_select_with_none_selected_by_default() {
+	public function test_render_shows_a_switch_for_every_channel_all_off_by_default() {
 		$this->as_admin();
 		$html = $this->render();
 
-		$this->assertStringContainsString( 'name="smtp_alert_settings[channel]"', $html );
-		$this->assertMatchesRegularExpression( '/<option value=""\s+selected=\'selected\'>None<\/option>/', $html );
-		$this->assertStringContainsString( '<option value="slack"', $html );
+		$this->assertStringNotContainsString( '<select', $html );
+		$this->assertMatchesRegularExpression( '/name="smtp_alert_settings\[channels\]\[slack\]\[enabled\]" value="1"\s+\/>/', $html );
+		$this->assertStringContainsString( 'Send failure alerts via Slack', $html );
 		$this->assertMatchesRegularExpression( '/data-smtp-alert-channel="slack"\s+hidden>/', $html );
 		$this->assertStringContainsString( 'name="smtp_alert_settings[channels][slack][webhook_url]"', $html );
 		$this->assertStringContainsString( "name='option_page' value='" . Alerts_Tab::OPTION_GROUP . "'", $html );
@@ -178,17 +178,17 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '#name="smtp_alert_settings\[channels\]\[slack\]\[remove_secrets\]\[webhook_url\]" value="1" />\s*Remove\s*</label>#', $html );
 	}
 
-	public function test_a_selected_unconfigured_channel_shows_a_warning() {
+	public function test_a_switched_on_unconfigured_channel_shows_a_warning() {
 		$this->as_admin();
-		update_option( Alert_Settings::OPTION, array( 'channel' => 'slack' ) );
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'slack' => array( 'enabled' => '1' ) ) ) );
 
 		$html = $this->render();
 
-		$this->assertStringContainsString( 'selected but not fully configured', $html );
+		$this->assertStringContainsString( 'switched on but not fully configured', $html );
 		$this->assertStringNotContainsString( 'Send test alert', $html );
 	}
 
-	public function test_a_configured_channel_that_is_not_selected_has_a_test_button() {
+	public function test_a_configured_channel_that_is_switched_off_has_a_test_button() {
 		$this->as_admin();
 		$this->configure_slack( false );
 
@@ -318,8 +318,29 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 
 		$html = $this->render();
 
-		$this->assertStringContainsString( '<option value="fake"', $html );
+		$this->assertStringContainsString( 'name="smtp_alert_settings[channels][fake][enabled]"', $html );
 		$this->assertStringContainsString( 'name="smtp_alert_settings[channels][fake][room]"', $html );
 		$this->assertStringContainsString( 'name="smtp_alert_settings[channels][fake][token]"', $html );
+	}
+
+	public function test_several_channels_can_be_switched_on_at_once() {
+		$this->as_admin();
+		$this->add_fake_channel();
+		update_option(
+			Alert_Settings::OPTION,
+			array(
+				'channels' => array(
+					'slack' => array( 'enabled' => '1' ),
+					'fake'  => array( 'enabled' => '1' ),
+				),
+			)
+		);
+
+		$html = $this->render();
+
+		$this->assertSame( 2, preg_match_all( '/data-smtp-alert-switch="[a-z]+"[^>]*checked=\'checked\'/', $html ) );
+		$this->assertSame( 2, preg_match_all( '/<tbody data-smtp-alert-channel="[a-z]+"\s+>/', $html ) );
+		$this->assertStringContainsString( 'Slack is switched on but not fully configured', $html );
+		$this->assertStringContainsString( 'Fake is switched on but not fully configured', $html );
 	}
 }
