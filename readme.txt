@@ -19,7 +19,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Google (Gmail API):** send through a Google Workspace or Gmail account over the Gmail API with OAuth 2.0, without SMTP passwords.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM_EMAIL` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
+* **Alerts:** get a Slack or Discord message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -51,6 +51,17 @@ No. When this version loads for the first time it imports your host, port, encry
 
 Gmail sends from the account of the refresh token. Another From address only works when it is one of the verified _Send mail as_ addresses of that account. Refresh tokens of OAuth clients in _Testing_ publishing status expire after 7 days.
 
+= How do I get alerts on Discord? =
+
+1. In Discord, open the settings of the channel, go to _Integrations_ > _Webhooks_ and create a webhook.
+2. Copy the webhook URL. It starts with `https://discord.com/api/webhooks/`.
+3. Under _Tools > SMTP > Alerts_, pick _Discord_ and paste the URL.
+4. Save, then send a test alert.
+
+Anyone who has the URL can post in the channel, so keep it private. The alert never mentions people or roles. Webhooks of forum channels are not supported.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Discord. See the [Discord Privacy Policy](https://discord.com/privacy).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
 Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP and Google (Gmail API). See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -71,6 +82,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
+* Alerts tab: get a Discord message when an email fails to send.
 
 = 1.2.0 =
 
