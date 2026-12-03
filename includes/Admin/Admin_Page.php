@@ -275,11 +275,12 @@ class Admin_Page {
 		<div class="wrap">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
 
-			<nav class="nav-tab-wrapper">
+			<nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e( 'Secondary menu', 'smtp' ); ?>">
 				<?php foreach ( $tabs as $slug => $label ) : ?>
 					<a
 						href="<?php echo esc_url( self::get_url( $slug ) ); ?>"
 						class="nav-tab<?php echo $slug === $current ? ' nav-tab-active' : ''; ?>"
+						<?php echo $slug === $current ? 'aria-current="page"' : ''; ?>
 					>
 						<?php echo esc_html( $label ); ?>
 					</a>
@@ -534,8 +535,9 @@ class Admin_Page {
 							name="to"
 							value="<?php echo esc_attr( $result ? $result['to'] : $user->user_email ); ?>"
 							required
+							aria-describedby="smtp-test-to-description"
 						/>
-						<p class="description"><?php esc_html_e( 'The address that will receive the test email.', 'smtp' ); ?></p>
+						<p class="description" id="smtp-test-to-description"><?php esc_html_e( 'The address that will receive the test email.', 'smtp' ); ?></p>
 					</td>
 				</tr>
 			</table>

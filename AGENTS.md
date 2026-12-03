@@ -109,7 +109,7 @@ When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mai
 - A field value resolves in this order: constant, secret (for `password` fields) or saved option, field default. See `Settings::resolve()`.
 - Options: `smtp_settings` (everything except secrets) and `smtp_credentials` (secrets, not autoloaded).
 - **Never read or write secrets outside `Credentials`.** WordPress 7.2 is expected to add a credentials encryption API, and `Credentials` is the single place that will change.
-- **Never print a saved secret into HTML.** Password fields render empty with a placeholder, and an empty submission keeps the current secret.
+- **Never print a saved secret into HTML.** Password fields render empty, the description says when one is saved, and an empty submission keeps the current secret.
 - The plugin must do nothing until the active provider has its `required` and `required_if` fields (`Settings::is_configured()`), so activating it never breaks a site's email.
 
 ### Legacy plugin migration

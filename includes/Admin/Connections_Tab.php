@@ -313,8 +313,9 @@ class Connections_Tab {
 							name="connection_label"
 							value="<?php echo esc_attr( $is_new ? '' : $this->connections->get_label( $id ) ); ?>"
 							required
+							aria-describedby="smtp-connection-label-description"
 						/>
-						<p class="description">
+						<p class="description" id="smtp-connection-label-description">
 							<?php
 							echo $is_new
 								? esc_html__( 'The ID used in code to pick this connection is generated from the name, for example "sponsors".', 'smtp' )

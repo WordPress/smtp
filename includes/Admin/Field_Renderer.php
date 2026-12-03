@@ -38,10 +38,10 @@ class Field_Renderer {
 
 		?>
 		<label for="smtp-customize-limits">
-			<input type="checkbox" id="smtp-customize-limits" value="1" <?php checked( $customized ); ?> />
+			<input type="checkbox" id="smtp-customize-limits" value="1" <?php checked( $customized ); ?> aria-describedby="smtp-customize-limits-description" />
 			<?php esc_html_e( 'Customize sending limits', 'smtp' ); ?>
 		</label>
-		<p class="description">
+		<p class="description" id="smtp-customize-limits-description">
 			<?php esc_html_e( 'The limits of your provider or plan. Leave a field empty to use the default of the provider, if it has one. The plugin does not queue or throttle emails: other plugins can read these limits to schedule them.', 'smtp' ); ?>
 		</p>
 		<?php
@@ -50,7 +50,7 @@ class Field_Renderer {
 	/**
 	 * Renders a settings field.
 	 *
-	 * Secrets are never printed: password fields render empty, with a placeholder when one is saved.
+	 * Secrets are never printed: password fields render empty, and the description says when one is saved.
 	 *
 	 * @since 1.3.0
 	 *
@@ -89,6 +89,18 @@ class Field_Renderer {
 			$locked ? ' data-smtp-locked="1"' : ''
 		);
 
+		$has_saved_secret = 'password' === $field['type'] && '' !== $value && ! $locked;
+		if ( $has_saved_secret ) {
+			$field['description'] = trim( $field['description'] . ' ' . __( 'A password is saved. Leave empty to keep it, or check the box above to remove it.', 'smtp' ) );
+		}
+
+		// The description of a checkbox is inside its label, so only the constant note needs to be linked.
+		$has_description = $locked || ( 'checkbox' !== $field['type'] && '' !== $field['description'] );
+		$description_id  = $id . '-description';
+		if ( $has_description ) {
+			$data .= sprintf( ' aria-describedby="%s"', esc_attr( $description_id ) );
+		}
+
 		switch ( $field['type'] ) {
 			case 'checkbox':
 				?>
@@ -97,7 +109,6 @@ class Field_Renderer {
 					<?php echo esc_html( $field['description'] ); ?>
 				</label>
 				<?php
-				$field['description'] = '';
 				break;
 
 			case 'select':
@@ -122,11 +133,10 @@ class Field_Renderer {
 					name="<?php echo esc_attr( $name ); ?>"
 					value=""
 					autocomplete="new-password"
-					placeholder="<?php echo '' !== $value ? esc_attr( str_repeat( '•', 8 ) ) : ''; ?>"
 					<?php disabled( $disabled ); ?><?php echo $data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped when built. ?>
 				/>
 				<?php
-				if ( '' !== $value && ! $locked ) {
+				if ( $has_saved_secret ) {
 					$remove_id = $id . '-remove';
 					?>
 					<p>
@@ -136,7 +146,6 @@ class Field_Renderer {
 						</label>
 					</p>
 					<?php
-					$field['description'] = __( 'A password is saved. Leave empty to keep it, or check the box above to remove it.', 'smtp' );
 				}
 				break;
 
@@ -162,7 +171,7 @@ class Field_Renderer {
 
 		if ( $locked ) {
 			?>
-			<p class="description">
+			<p class="description" id="<?php echo esc_attr( $description_id ); ?>">
 				<?php
 				echo wp_kses(
 					sprintf(
@@ -175,9 +184,9 @@ class Field_Renderer {
 				?>
 			</p>
 			<?php
-		} elseif ( '' !== $field['description'] ) {
+		} elseif ( $has_description ) {
 			?>
-			<p class="description"><?php echo esc_html( $field['description'] ); ?></p>
+			<p class="description" id="<?php echo esc_attr( $description_id ); ?>"><?php echo esc_html( $field['description'] ); ?></p>
 			<?php
 		}
 	}
