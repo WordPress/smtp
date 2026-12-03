@@ -156,5 +156,7 @@ class Plugin_Main {
 	 */
 	public static function deactivate() {
 		wp_clear_scheduled_hook( self::PURGE_HOOK );
+		// Every pending alert has its own arguments.
+		wp_unschedule_hook( Alert_Dispatcher::CRON_HOOK );
 	}
 }

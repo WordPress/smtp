@@ -150,6 +150,14 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		$this->assertSame( Log_Repository::DB_VERSION, get_option( 'smtp_db_version' ) );
 	}
 
+	public function test_deactivate_removes_the_pending_alerts() {
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) );
+
+		Plugin_Main::deactivate();
+
+		$this->assertFalse( wp_next_scheduled( Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) ) );
+	}
+
 	public function test_deactivate_clears_the_scheduled_purge() {
 		Plugin_Main::activate();
 		Plugin_Main::deactivate();

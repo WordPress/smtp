@@ -49,6 +49,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 			)
 		);
 		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Plugin_Main::PURGE_HOOK );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) );
 		$user_id = self::factory()->user->create();
 		update_user_meta( $user_id, 'smtp_failures_dismissed', '2026-01-01 00:00:00' );
 
@@ -74,6 +75,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		$this->assertFalse( get_option( Migration::NOTICE_OPTION ) );
 		$this->assertFalse( get_transient( Log_Repository::UPGRADE_LOCK ) );
 		$this->assertFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
+		$this->assertFalse( wp_next_scheduled( Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) ) );
 		$this->assertSame( '', get_user_meta( $user_id, 'smtp_failures_dismissed', true ) );
 
 		$this->assertNotEmpty(
