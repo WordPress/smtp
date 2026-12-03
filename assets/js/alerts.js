@@ -1,16 +1,16 @@
 /**
- * Shows the fields of the selected alert channel and hides the others.
+ * Shows the fields of the alert channels that are switched on and hides the others.
  */
 ( function () {
-	var select = document.getElementById( 'smtp-alert-channel' );
-	if ( ! select ) {
-		return;
-	}
-	var toggle = function () {
-		document.querySelectorAll( '[data-smtp-alert-channel]' ).forEach( function ( group ) {
-			group.hidden = group.getAttribute( 'data-smtp-alert-channel' ) !== select.value;
-		} );
-	};
-	select.addEventListener( 'change', toggle );
-	toggle();
+	document.querySelectorAll( '[data-smtp-alert-switch]' ).forEach( function ( box ) {
+		var group = document.querySelector( '[data-smtp-alert-channel="' + box.getAttribute( 'data-smtp-alert-switch' ) + '"]' );
+		if ( ! group ) {
+			return;
+		}
+		var toggle = function () {
+			group.hidden = ! box.checked;
+		};
+		box.addEventListener( 'change', toggle );
+		toggle();
+	} );
 } )();

@@ -44,32 +44,51 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 
 	public function test_alerts_are_disabled_by_default() {
 		$this->assertFalse( $this->settings->is_enabled() );
-		$this->assertSame( '', $this->settings->get_selected_channel_id() );
+		$this->assertFalse( $this->settings->is_channel_enabled( 'fake' ) );
 		$this->assertSame( array(), $this->settings->get_active_channels() );
 	}
 
-	public function test_selecting_a_channel_enables_alerts() {
-		update_option( Alert_Settings::OPTION, array( 'channel' => 'fake' ) );
+	public function test_switching_a_channel_on_enables_alerts() {
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'fake' => array( 'enabled' => '1' ) ) ) );
 
 		$this->assertTrue( $this->settings->is_enabled() );
-		$this->assertSame( 'fake', $this->settings->get_selected_channel_id() );
+		$this->assertTrue( $this->settings->is_channel_enabled( 'fake' ) );
 	}
 
 	public function test_a_channel_that_no_longer_exists_disables_alerts() {
-		update_option( Alert_Settings::OPTION, array( 'channel' => 'removed' ) );
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'removed' => array( 'enabled' => '1' ) ) ) );
 
 		$this->assertFalse( $this->settings->is_enabled() );
-		$this->assertSame( '', $this->settings->get_selected_channel_id() );
+		$this->assertFalse( $this->settings->is_channel_enabled( 'removed' ) );
+	}
+
+	public function test_the_legacy_single_channel_counts_as_switched_on() {
+		update_option( Alert_Settings::OPTION, array( 'channel' => 'fake' ) );
+
+		$this->assertTrue( $this->settings->is_enabled() );
+		$this->assertTrue( $this->settings->is_channel_enabled( 'fake' ) );
+	}
+
+	public function test_a_saved_switch_wins_over_the_legacy_channel() {
+		update_option(
+			Alert_Settings::OPTION,
+			array(
+				'channel'  => 'fake',
+				'channels' => array( 'fake' => array( 'enabled' => '0' ) ),
+			)
+		);
+
+		$this->assertFalse( $this->settings->is_channel_enabled( 'fake' ) );
 	}
 
 	public function test_sanitize_stores_secrets_in_the_credentials() {
 		$clean = $this->settings->sanitize(
 			array(
-				'channel'  => 'fake',
 				'channels' => array(
 					'fake' => array(
-						'room'  => ' #alerts ',
-						'token' => 'secret-token',
+						'enabled' => '1',
+						'room'    => ' #alerts ',
+						'token'   => 'secret-token',
 					),
 				),
 			)
@@ -77,10 +96,10 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 
 		$this->assertSame(
 			array(
-				'channel'  => 'fake',
 				'channels' => array(
 					'fake' => array(
-						'room' => '#alerts',
+						'enabled' => '1',
+						'room'    => '#alerts',
 					),
 				),
 			),
@@ -135,16 +154,15 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 	public function test_sanitize_ignores_unknown_channels_and_malformed_input() {
 		$this->assertSame(
 			array(
-				'channel'  => '',
 				'channels' => array(
 					'fake' => array(
-						'room' => '',
+						'enabled' => '0',
+						'room'    => '',
 					),
 				),
 			),
 			$this->settings->sanitize(
 				array(
-					'channel'  => 'unknown',
 					'channels' => array(
 						'unknown' => array( 'enabled' => '1' ),
 						'fake'    => array( 'room' => array( 'not', 'a', 'string' ) ),
@@ -153,7 +171,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertSame( array( 'channel', 'channels' ), array_keys( $this->settings->sanitize( 'not an array' ) ) );
+		$this->assertSame( array( 'channels' ), array_keys( $this->settings->sanitize( 'not an array' ) ) );
 	}
 
 	public function test_get_channel_values_resolves_secrets() {
@@ -178,25 +196,57 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'secret-token', maybe_serialize( get_option( Alert_Settings::OPTION ) ) );
 	}
 
-	public function test_the_active_channel_must_be_selected_and_configured() {
-		update_option( Alert_Settings::OPTION, array( 'channel' => 'fake' ) );
+	public function test_an_active_channel_must_be_switched_on_and_configured() {
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'fake' => array( 'enabled' => '1' ) ) ) );
 		$this->assertSame( array(), $this->settings->get_active_channels() );
 
 		$this->credentials->set( 'alert_fake_token', 'secret-token' );
 		$this->assertSame( array( 'fake' => $this->fake ), $this->settings->get_active_channels() );
 
-		update_option( Alert_Settings::OPTION, array( 'channel' => '' ) );
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'fake' => array( 'enabled' => '0' ) ) ) );
 		$this->assertSame( array(), $this->settings->get_active_channels() );
 	}
 
-	public function test_switching_to_none_keeps_the_channel_fields() {
+	public function test_several_channels_can_be_active_at_once() {
+		$other = new Fake_Channel( 'other' );
+		add_filter(
+			'smtp_alert_channels',
+			function ( $channels ) use ( $other ) {
+				$channels[] = $other;
+				return $channels;
+			}
+		);
+		$this->credentials->set( 'alert_fake_token', 'secret-token' );
+		$this->credentials->set( 'alert_other_token', 'other-token' );
+
 		$clean = $this->settings->sanitize(
 			array(
-				'channel'  => '',
+				'channels' => array(
+					'fake'  => array( 'enabled' => '1' ),
+					'other' => array( 'enabled' => '1' ),
+				),
+			)
+		);
+		update_option( Alert_Settings::OPTION, $clean );
+
+		$this->assertSame( array( 'fake', 'other' ), array_keys( $this->settings->get_active_channels() ) );
+	}
+
+	public function test_sanitize_drops_the_legacy_channel_and_saves_a_switch_for_every_channel() {
+		$clean = $this->settings->sanitize( array( 'channel' => 'fake' ) );
+
+		$this->assertArrayNotHasKey( 'channel', $clean );
+		$this->assertSame( '0', $clean['channels']['fake']['enabled'] );
+	}
+
+	public function test_switching_a_channel_off_keeps_its_fields() {
+		$clean = $this->settings->sanitize(
+			array(
 				'channels' => array( 'fake' => array( 'room' => '#alerts' ) ),
 			)
 		);
 
 		$this->assertSame( '#alerts', $clean['channels']['fake']['room'] );
+		$this->assertSame( '0', $clean['channels']['fake']['enabled'] );
 	}
 }
