@@ -296,11 +296,12 @@ class Admin_Page {
 		<div class="wrap">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
 
-			<nav class="nav-tab-wrapper">
+			<nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e( 'Secondary menu', 'smtp' ); ?>">
 				<?php foreach ( $tabs as $slug => $label ) : ?>
 					<a
 						href="<?php echo esc_url( self::get_url( $slug ) ); ?>"
 						class="nav-tab<?php echo $slug === $current ? ' nav-tab-active' : ''; ?>"
+						<?php echo $slug === $current ? 'aria-current="page"' : ''; ?>
 					>
 						<?php echo esc_html( $label ); ?>
 					</a>
@@ -407,6 +408,15 @@ class Admin_Page {
 		}
 
 		$this->render_other_mailer_notice();
+
+		// Saved but incomplete settings, for example after removing a required password.
+		if ( false !== get_option( Settings::OPTION, false ) && ! $this->settings->is_configured() && '' === $this->tracker->get_wp_mail_owner() ) {
+			?>
+			<div class="notice notice-warning inline">
+				<p><?php esc_html_e( 'SMTP is not fully configured, so emails are sent with the default WordPress mailer. Fill in the required fields to use SMTP.', 'smtp' ); ?></p>
+			</div>
+			<?php
+		}
 		?>
 		<form action="options.php" method="post">
 			<?php
@@ -565,8 +575,9 @@ class Admin_Page {
 							name="to"
 							value="<?php echo esc_attr( $result ? $result['to'] : $user->user_email ); ?>"
 							required
+							aria-describedby="smtp-test-to-description"
 						/>
-						<p class="description"><?php esc_html_e( 'The address that will receive the test email.', 'smtp' ); ?></p>
+						<p class="description" id="smtp-test-to-description"><?php esc_html_e( 'The address that will receive the test email.', 'smtp' ); ?></p>
 					</td>
 				</tr>
 			</table>

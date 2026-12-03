@@ -17,9 +17,11 @@ use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Test_Utils\Traits\With_Described_Fields;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
 class Admin_Page_Tests extends WP_UnitTestCase {
+	use With_Described_Fields;
 	use With_Log_Table;
 
 	/**
@@ -250,7 +252,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render( 'settings' );
 
 		$this->assertStringNotContainsString( 'google-refresh-secret', $html );
-		$this->assertMatchesRegularExpression( '/id="smtp-google_refresh_token"[^>]*placeholder="(•)+"/su', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-google_refresh_token-description">[^<]*A password is saved\./', $html );
 	}
 
 	public function test_a_key_shared_by_two_providers_gets_unique_ids() {
@@ -408,7 +410,44 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render();
 
 		$this->assertStringNotContainsString( 'top-secret-password', $html );
-		$this->assertStringContainsString( 'A password is saved. Leave empty to keep it.', $html );
+		$this->assertStringContainsString( 'A password is saved. Leave empty to keep it, or check the box above to remove it.', $html );
+	}
+
+	public function test_a_saved_password_can_be_removed() {
+		( new Credentials() )->set( 'password', 'top-secret-password' );
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertMatchesRegularExpression( '#name="smtp_settings\[remove_secrets\]\[password\]" value="1" />\s*Remove\s*</label>#', $html );
+	}
+
+	public function test_the_remove_checkbox_is_hidden_without_a_saved_password() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertStringNotContainsString( 'remove_secrets', $html );
+	}
+
+	public function test_the_remove_checkbox_is_hidden_for_a_password_locked_by_a_constant() {
+		if ( ! defined( 'SMTP_TESTS_ADMIN_LOCKED_PASSWORD' ) ) {
+			define( 'SMTP_TESTS_ADMIN_LOCKED_PASSWORD', 'from-constant' );
+		}
+
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['smtp']['fields']['password']['constant'] = 'SMTP_TESTS_ADMIN_LOCKED_PASSWORD';
+
+				return $providers;
+			}
+		);
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertStringNotContainsString( 'remove_secrets', $html );
 	}
 
 	public function test_saved_values_are_escaped() {
@@ -439,6 +478,8 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'SMTP_TESTS_ADMIN_LOCKED', $html );
 		$this->assertMatchesRegularExpression( '/id="smtp-host"[^>]*disabled[^>]*data-smtp-constant="1"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-host"[^>]*aria-describedby="smtp-host-description"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-host-description"[^>]*>\s*Defined by the/s', $html );
 	}
 
 	public function test_only_fields_locked_by_a_constant_are_marked_as_constant() {
@@ -457,11 +498,64 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertContains( 'smtp-provider-fields', wp_scripts()->registered['smtp-fields']->deps );
 	}
 
+	public function test_the_saved_password_note_is_linked_to_the_field() {
+		( new Credentials() )->set( 'password', 'top-secret-password' );
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-password"[^>]*aria-describedby="smtp-password-description"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-password-description"[^>]*>A password is saved\./', $html );
+		$this->assertDoesNotMatchRegularExpression( '/id="smtp-password"[^>]*placeholder=/s', $html );
+	}
+
+	public function test_every_description_link_of_the_settings_tab_resolves() {
+		$this->admin_page->register_settings();
+
+		$this->assert_descriptions_resolve( $this->render( 'settings' ) );
+	}
+
+	public function test_a_field_without_a_description_is_not_described() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertDoesNotMatchRegularExpression( '/id="smtp-password"[^>]*aria-describedby/s', $html );
+		$this->assertStringNotContainsString( 'id="smtp-password-description"', $html );
+	}
+
+	public function test_only_the_current_tab_is_marked_as_the_current_page() {
+		$html = $this->render( 'test' );
+
+		$this->assertSame( 1, substr_count( $html, 'aria-current="page"' ) );
+		$this->assertMatchesRegularExpression( '/tab=test"\s+class="nav-tab nav-tab-active"\s+aria-current="page"/', $html );
+	}
+
 	public function test_render_page_shows_the_log_tab() {
 		$html = $this->render( 'log' );
 
 		$this->assertStringContainsString( 'No emails logged yet.', $html );
 		$this->assertStringContainsString( 'never stored', $html );
+	}
+
+	public function test_the_settings_tab_warns_when_saved_settings_are_incomplete() {
+		$this->admin_page->register_settings();
+		$this->assertStringNotContainsString( 'is not fully configured', $this->render( 'settings' ) );
+
+		update_option(
+			Settings::OPTION,
+			array(
+				'host'     => 'smtp.example.com',
+				'auth'     => true,
+				'username' => 'user@example.com',
+			)
+		);
+
+		$this->assertStringContainsString( 'is not fully configured', $this->render( 'settings' ) );
+
+		( new Credentials() )->set( 'password', 'secret' );
+
+		$this->assertStringNotContainsString( 'is not fully configured', $this->render( 'settings' ) );
 	}
 
 	public function test_render_page_shows_the_test_tab() {

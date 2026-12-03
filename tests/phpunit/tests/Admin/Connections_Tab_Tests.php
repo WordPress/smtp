@@ -10,8 +10,10 @@ use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Test_Utils\Traits\With_Described_Fields;
 
 class Connections_Tab_Tests extends WP_UnitTestCase {
+	use With_Described_Fields;
 
 	/**
 	 * @var Connections_Tab
@@ -210,6 +212,18 @@ class Connections_Tab_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'value="smtp.sponsors.example"', $html );
 		$this->assertStringNotContainsString( 'sponsors-secret', $html );
 		$this->assertStringNotContainsString( 'connection_is_new', $html );
+	}
+
+	public function test_the_fields_of_a_connection_are_linked_to_their_descriptions() {
+		$this->add_connection();
+		$_GET['connection'] = 'sponsors';
+
+		$html = $this->render();
+
+		$this->assertMatchesRegularExpression( '/id="smtp-connection-label"[^>]*aria-describedby="smtp-connection-label-description"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-password"[^>]*aria-describedby="smtp-password-description"/s', $html );
+		$this->assertDoesNotMatchRegularExpression( '/placeholder=/', $html );
+		$this->assert_descriptions_resolve( $html );
 	}
 
 	public function test_an_unknown_connection_shows_the_default_one() {

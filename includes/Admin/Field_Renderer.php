@@ -38,10 +38,10 @@ class Field_Renderer {
 
 		?>
 		<label for="smtp-customize-limits">
-			<input type="checkbox" id="smtp-customize-limits" value="1" <?php checked( $customized ); ?> />
+			<input type="checkbox" id="smtp-customize-limits" value="1" <?php checked( $customized ); ?> aria-describedby="smtp-customize-limits-description" />
 			<?php esc_html_e( 'Customize sending limits', 'smtp' ); ?>
 		</label>
-		<p class="description" style="max-width: 600px;">
+		<p class="description" style="max-width: 600px;" id="smtp-customize-limits-description">
 			<?php esc_html_e( 'The limits of your provider or plan. Leave a field empty to use the default of the provider, if it has one. The plugin does not queue or throttle emails: other plugins can read these limits to schedule them.', 'smtp' ); ?>
 		</p>
 		<?php
@@ -92,7 +92,7 @@ class Field_Renderer {
 	/**
 	 * Renders a settings field, followed by the checkboxes that have it as `parent`.
 	 *
-	 * Secrets are never printed: password fields render empty, with a placeholder when one is saved.
+	 * Secrets are never printed: password fields render empty, and the description says when one is saved.
 	 *
 	 * @since 1.3.0
 	 *
@@ -134,6 +134,20 @@ class Field_Renderer {
 		// Read by assets/js/fields.js, which never changes a field defined by a constant.
 		$data .= self::get_constant_attribute( $locked );
 
+		$has_saved_secret = 'password' === $field['type'] && '' !== $value && ! $locked;
+		if ( $has_saved_secret ) {
+			$field['description'] = trim( $field['description'] . ' ' . __( 'A password is saved. Leave empty to keep it, or check the box above to remove it.', 'smtp' ) );
+		}
+
+		// The description of a checkbox is the text of its label, unless the checkbox has its own label.
+		// Then the description is shown below it, like for the other fields.
+		$description     = 'checkbox' === $field['type'] && '' === $field['checkbox_label'] ? '' : $field['description'];
+		$has_description = $locked || '' !== $description;
+		$description_id  = $id . '-description';
+		if ( $has_description ) {
+			$data .= sprintf( ' aria-describedby="%s"', esc_attr( $description_id ) );
+		}
+
 		switch ( $field['type'] ) {
 			case 'checkbox':
 				?>
@@ -142,10 +156,6 @@ class Field_Renderer {
 					<?php self::render_checkbox( $id, $name, $field, (bool) $value, $disabled, $data ); ?>
 				</fieldset>
 				<?php
-				// The description is the text of the checkbox, unless the checkbox has its own.
-				if ( '' === $field['checkbox_label'] ) {
-					$field['description'] = '';
-				}
 				break;
 
 			case 'select':
@@ -170,13 +180,20 @@ class Field_Renderer {
 					name="<?php echo esc_attr( $name ); ?>"
 					value=""
 					autocomplete="new-password"
-					placeholder="<?php echo '' !== $value ? esc_attr( str_repeat( '•', 8 ) ) : ''; ?>"
 					<?php self::render_dependencies( $field ); ?>
 					<?php disabled( $disabled ); ?><?php echo $data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped when built. ?>
 				/>
 				<?php
-				if ( '' !== $value && ! $locked ) {
-					$field['description'] = __( 'A password is saved. Leave empty to keep it.', 'smtp' );
+				if ( $has_saved_secret ) {
+					$remove_id = $id . '-remove';
+					?>
+					<p>
+						<label for="<?php echo esc_attr( $remove_id ); ?>">
+							<input type="checkbox" id="<?php echo esc_attr( $remove_id ); ?>" name="<?php echo esc_attr( Settings::OPTION . '[remove_secrets][' . $key . ']' ); ?>" value="1" />
+							<?php esc_html_e( 'Remove', 'smtp' ); ?>
+						</label>
+					</p>
+					<?php
 				}
 				break;
 
@@ -202,10 +219,10 @@ class Field_Renderer {
 		}
 
 		if ( $locked ) {
-			self::render_constant_notice( $field );
-		} elseif ( '' !== $field['description'] ) {
+			self::render_constant_notice( $field, $description_id );
+		} elseif ( $has_description ) {
 			?>
-			<p class="description" style="max-width: 600px;"><?php echo esc_html( $field['description'] ); ?></p>
+			<p class="description" style="max-width: 600px;" id="<?php echo esc_attr( $description_id ); ?>"><?php echo esc_html( $description ); ?></p>
 			<?php
 		}
 
@@ -229,7 +246,12 @@ class Field_Renderer {
 			</legend>
 			<?php foreach ( $children as $child_key => $child ) : ?>
 				<?php
-				$child_locked = $settings->is_locked( $child );
+				$child_locked         = $settings->is_locked( $child );
+				$child_description_id = 'smtp-' . $child_key . '-description';
+				$child_data           = self::get_constant_attribute( $child_locked );
+				if ( $child_locked ) {
+					$child_data .= sprintf( ' aria-describedby="%s"', esc_attr( $child_description_id ) );
+				}
 				?>
 				<div>
 					<?php
@@ -239,11 +261,11 @@ class Field_Renderer {
 						$child,
 						(bool) $settings->get( $child_key ),
 						$child_locked,
-						self::get_constant_attribute( $child_locked )
+						$child_data
 					);
 
 					if ( $child_locked ) {
-						self::render_constant_notice( $child );
+						self::render_constant_notice( $child, $child_description_id );
 					}
 					?>
 				</div>
@@ -307,11 +329,12 @@ class Field_Renderer {
 	 *
 	 * @since 1.3.0
 	 *
-	 * @param array $field Normalized field.
+	 * @param array  $field Normalized field.
+	 * @param string $id    ID of the note, which the input refers to with `aria-describedby`.
 	 */
-	private static function render_constant_notice( array $field ) {
+	private static function render_constant_notice( array $field, string $id ) {
 		?>
-		<p class="description" style="max-width: 600px;">
+		<p class="description" style="max-width: 600px;" id="<?php echo esc_attr( $id ); ?>">
 			<?php
 			echo wp_kses(
 				sprintf(
