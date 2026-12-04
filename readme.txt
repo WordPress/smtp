@@ -19,7 +19,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Google (Gmail API):** send through a Google Workspace or Gmail account over the Gmail API with OAuth 2.0, without SMTP passwords.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
+* **Alerts:** get a Slack or Microsoft Teams message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -51,6 +51,17 @@ No. When this version loads for the first time it imports your host, port, encry
 
 Gmail sends from the account of the refresh token. Another From address only works when it is one of the verified _Send mail as_ addresses of that account. Refresh tokens of OAuth clients in _Testing_ publishing status expire after 7 days.
 
+= How do I get alerts in Microsoft Teams? =
+
+1. In Teams, open the channel, choose _More options_ > _Workflows_ and add the template _Send webhook alerts to a channel_.
+2. Copy the webhook URL of the workflow. It is on `logic.azure.com` or `api.powerplatform.com`. The URLs of the retired Office 365 connectors (`webhook.office.com`) do not work.
+3. Under _Tools > SMTP > Alerts_, pick _Microsoft Teams_ and paste the URL.
+4. Save, then send a test alert.
+
+Messages are posted by the Workflows bot, and Teams does not let you change its name or icon. Anyone who has the URL can post in the channel, so keep it private.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Microsoft. See the [Microsoft Privacy Statement](https://www.microsoft.com/en-us/privacy/privacystatement).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
 Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP and Google (Gmail API). See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -69,6 +80,9 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
+* The suggested privacy policy text names the service that alerts are sent to.
+* Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
+* Alerts tab: get a Microsoft Teams message when an email fails to send, through a Workflows webhook.
 
 = 1.2.0 =
 
