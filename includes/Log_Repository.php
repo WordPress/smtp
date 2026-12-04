@@ -170,12 +170,13 @@ class Log_Repository {
 	 *
 	 * @since 1.2.0
 	 *
+	 * @param string $table Optional. Table name. Default the log table of the current site.
 	 * @return bool Whether the table exists.
 	 */
-	private function table_exists(): bool {
+	private function table_exists( string $table = '' ): bool {
 		global $wpdb;
 
-		$table    = $this->get_table_name();
+		$table    = '' === $table ? $this->get_table_name() : $table;
 		$suppress = $wpdb->suppress_errors( true );
 		$columns  = $wpdb->get_results( "SHOW COLUMNS FROM {$table}" );
 		$wpdb->suppress_errors( $suppress );
@@ -238,6 +239,112 @@ class Log_Repository {
 		}
 
 		return (int) $wpdb->get_var( $query );
+	}
+
+	/**
+	 * Returns the log tables of the sites of the network that have one.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param int $site_id Optional. Only this site. Default 0 for every site.
+	 * @return string[] Table names keyed by site ID.
+	 */
+	public function get_network_tables( int $site_id = 0 ): array {
+		global $wpdb;
+
+		// shortcut: the first 100 active sites only, raise it when a network needs more.
+		$ids = $site_id > 0 ? array( $site_id ) : get_sites(
+			array(
+				'fields'     => 'ids',
+				'number'     => 100,
+				'network_id' => get_current_network_id(),
+				'archived'   => 0,
+				'deleted'    => 0,
+				'spam'       => 0,
+			)
+		);
+
+		$tables = array();
+		foreach ( $ids as $id ) {
+			$table = $wpdb->get_blog_prefix( (int) $id ) . 'smtp_logs';
+
+			if ( $this->table_exists( $table ) ) {
+				$tables[ (int) $id ] = $table;
+			}
+		}
+
+		return $tables;
+	}
+
+	/**
+	 * Returns a page of log entries of several sites, newest first.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string[] $tables   Table names keyed by site ID, from get_network_tables().
+	 * @param string   $status   Status to filter by, or an empty string for all.
+	 * @param int      $per_page Entries per page.
+	 * @param int      $offset   Offset.
+	 * @return array[] Entries, each with a `blog_id`.
+	 */
+	public function get_network_items( array $tables, string $status, int $per_page, int $offset ): array {
+		global $wpdb;
+
+		if ( array() === $tables ) {
+			return array();
+		}
+
+		$query = 'SELECT * FROM (' . $this->get_network_union( $tables, $status ) . ') AS network_logs ORDER BY created_at DESC, blog_id DESC, id DESC LIMIT ' . absint( $per_page ) . ' OFFSET ' . absint( $offset );
+		$items = $wpdb->get_results( $query, ARRAY_A );
+
+		return is_array( $items ) ? $items : array();
+	}
+
+	/**
+	 * Counts the log entries of several sites.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string[] $tables Table names keyed by site ID, from get_network_tables().
+	 * @param string   $status Status to filter by, or an empty string for all.
+	 * @return int Number of entries.
+	 */
+	public function count_network( array $tables, string $status = '' ): int {
+		global $wpdb;
+
+		if ( array() === $tables ) {
+			return 0;
+		}
+
+		return (int) $wpdb->get_var( 'SELECT COUNT(*) FROM (' . $this->get_network_union( $tables, $status ) . ') AS network_logs' );
+	}
+
+	/**
+	 * Builds the query that joins the log of several sites.
+	 *
+	 * The version 1 table has no `connection_id` column, so it is not selected.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string[] $tables Table names keyed by site ID.
+	 * @param string   $status Status to filter by, or an empty string for all.
+	 * @return string SQL.
+	 */
+	private function get_network_union( array $tables, string $status ): string {
+		global $wpdb;
+
+		$selects = array();
+		foreach ( $tables as $site_id => $table ) {
+			$select = $wpdb->prepare( "SELECT %d AS blog_id, id, created_at, recipient, subject, status, error, provider FROM {$table}", $site_id );
+
+			if ( '' !== $status ) {
+				$select .= $wpdb->prepare( ' WHERE status = %s', $status );
+			}
+
+			$selects[] = $select;
+		}
+
+		return implode( ' UNION ALL ', $selects );
 	}
 
 	/**

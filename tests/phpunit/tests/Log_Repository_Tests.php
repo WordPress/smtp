@@ -261,4 +261,81 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( 'After the drop', $this->get_logged_entries()[0]['subject'] );
 	}
+
+	private function add_site_entry( int $site_id, string $status, string $subject ) {
+		switch_to_blog( $site_id );
+		$this->create_log_table();
+		$this->repository->insert(
+			array(
+				'recipient' => 'to@example.org',
+				'subject'   => $subject,
+				'status'    => $status,
+				'error'     => '',
+				'provider'  => 'smtp',
+			)
+		);
+		restore_current_blog();
+	}
+
+	public function test_network_items_join_the_log_of_every_site() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$site = self::factory()->blog->create();
+		$this->add_site_entry( get_current_blog_id(), 'sent', 'Main site' );
+		$this->add_site_entry( $site, 'failed', 'Other site' );
+
+		$tables = $this->repository->get_network_tables();
+		$items  = $this->repository->get_network_items( $tables, '', 20, 0 );
+
+		$this->assertArrayHasKey( $site, $tables );
+		$this->assertSame( 2, $this->repository->count_network( $tables ) );
+		$this->assertEqualSets( array( 'Main site', 'Other site' ), wp_list_pluck( $items, 'subject' ) );
+		$this->assertEqualSets( array( get_current_blog_id(), $site ), array_map( 'intval', wp_list_pluck( $items, 'blog_id' ) ) );
+	}
+
+	public function test_network_items_filter_by_status_and_site() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$site = self::factory()->blog->create();
+		$this->add_site_entry( get_current_blog_id(), 'sent', 'Main site' );
+		$this->add_site_entry( $site, 'failed', 'Other site' );
+
+		$tables = $this->repository->get_network_tables();
+
+		$this->assertSame( 1, $this->repository->count_network( $tables, 'failed' ) );
+		$this->assertSame( 'Other site', $this->repository->get_network_items( $tables, 'failed', 20, 0 )[0]['subject'] );
+		$this->assertSame( array( $site ), array_keys( $this->repository->get_network_tables( $site ) ) );
+	}
+
+	public function test_network_items_paginate() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$site = self::factory()->blog->create();
+		$this->add_site_entry( get_current_blog_id(), 'sent', 'One' );
+		$this->add_site_entry( $site, 'sent', 'Two' );
+		$this->add_site_entry( $site, 'sent', 'Three' );
+
+		$tables = $this->repository->get_network_tables();
+
+		$this->assertCount( 2, $this->repository->get_network_items( $tables, '', 2, 0 ) );
+		$this->assertCount( 1, $this->repository->get_network_items( $tables, '', 2, 2 ) );
+	}
+
+	public function test_network_tables_skip_sites_without_a_log_table() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$site = self::factory()->blog->create();
+
+		$this->assertArrayNotHasKey( $site, $this->repository->get_network_tables() );
+		$this->assertSame( array(), $this->repository->get_network_items( array(), '', 20, 0 ) );
+		$this->assertSame( 0, $this->repository->count_network( array() ) );
+	}
 }
