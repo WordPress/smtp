@@ -11,7 +11,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - A test email tab that shows the connection log with credentials redacted.
-- An Alerts tab that notifies external channels (Slack first) when an email fails, extensible through the `smtp_alert_channels` filter.
+- An Alerts tab that notifies external channels (Slack, WhatsApp) when an email fails, extensible through the `smtp_alert_channels` filter.
 
 Existing users of the legacy SMTP plugin keep their settings through an automatic import (see "Legacy plugin migration").
 
@@ -46,7 +46,8 @@ smtp/
 │   │   ├── Alert_Channel_Registry.php # smtp_alert_channels filter
 │   │   ├── Alert_Settings.php         # smtp_alert_settings option, channel secrets through Credentials
 │   │   ├── Alert_Dispatcher.php       # wp_mail_failed listener, throttling, delivery state
-│   │   └── Slack_Channel.php          # Slack Incoming Webhook channel
+│   │   ├── Slack_Channel.php          # Slack Incoming Webhook channel
+│   │   └── WhatsApp_Channel.php       # Meta WhatsApp Cloud API channel, template messages only
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
