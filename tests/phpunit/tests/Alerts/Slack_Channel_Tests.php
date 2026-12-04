@@ -114,6 +114,20 @@ class Slack_Channel_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Test alert', $body['text'] );
 	}
 
+	public function test_send_uses_a_safe_request() {
+		$this->channel->send( new Alert( Alert::TYPE_TEST ), array( 'webhook_url' => self::WEBHOOK ) );
+
+		$this->assertTrue( $this->requests[0]['args']['reject_unsafe_urls'] );
+	}
+
+	public function test_send_does_not_repeat_the_webhook_url_in_an_error() {
+		$this->response = new WP_Error( 'http_request_failed', 'Could not reach ' . self::WEBHOOK );
+
+		$result = $this->channel->send( new Alert( Alert::TYPE_TEST ), array( 'webhook_url' => self::WEBHOOK ) );
+
+		$this->assertSame( 'Could not reach [redacted]', $result->get_error_message() );
+	}
+
 	public function test_send_does_nothing_without_a_webhook_url() {
 		$result = $this->channel->send( new Alert( Alert::TYPE_TEST ), array( 'webhook_url' => '' ) );
 
@@ -143,6 +157,45 @@ class Slack_Channel_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'smtp_slack_http_error', $result->get_error_code() );
 		$this->assertStringContainsString( '404', $result->get_error_message() );
 		$this->assertStringContainsString( 'no_service', $result->get_error_message() );
+	}
+
+	public function test_test_message_layout() {
+		update_option( 'blogname', 'Tom & Jerry' );
+
+		$this->assertSame(
+			':white_check_mark: Test alert from <' . home_url( '/' ) . '|Tom &amp; Jerry>. Alerts about failed emails will be posted here.',
+			$this->channel->build_message( new Alert( Alert::TYPE_TEST ) )
+		);
+	}
+
+	public function test_failure_message_layout() {
+		update_option( 'blogname', 'Tom & Jerry' );
+
+		$message = $this->channel->build_message(
+			new Alert( Alert::TYPE_FAILURE, 'Failed <now>.', array( 'a@example.org', 'b@example.org' ), 'Hi & bye', 2 )
+		);
+
+		$expected = array(
+			':warning: *An email failed to send on <' . home_url( '/' ) . '|Tom &amp; Jerry>*',
+			'*Error:* Failed &lt;now&gt;.',
+			'*To:* a@example.org, b@example.org',
+			'*Subject:* Hi &amp; bye',
+			'2 emails failed since the previous alert.',
+			'<' . admin_url( 'tools.php?page=smtp&tab=log&status=failed' ) . '|View failed emails>',
+		);
+
+		$this->assertSame( implode( "\n", $expected ), $message );
+	}
+
+	public function test_failure_message_leaves_out_empty_values() {
+		update_option( 'blogname', 'Site' );
+
+		$expected = array(
+			':warning: *An email failed to send on <' . home_url( '/' ) . '|Site>*',
+			'<' . admin_url( 'tools.php?page=smtp&tab=log&status=failed' ) . '|View failed emails>',
+		);
+
+		$this->assertSame( implode( "\n", $expected ), $this->channel->build_message( new Alert( Alert::TYPE_FAILURE ) ) );
 	}
 
 	public function test_failure_message_describes_the_failed_email() {
