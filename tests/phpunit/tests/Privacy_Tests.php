@@ -5,8 +5,12 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Alerts\Alert_Channel_Registry;
+use WordPress\SMTP\Alerts\Alert_Settings;
+use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Privacy;
+use WordPress\SMTP\Test_Utils\Alerts\Fake_Channel;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
 class Privacy_Tests extends WP_UnitTestCase {
@@ -28,7 +32,7 @@ class Privacy_Tests extends WP_UnitTestCase {
 		$this->create_log_table();
 
 		$this->repository = new Log_Repository();
-		$this->privacy    = new Privacy( $this->repository );
+		$this->privacy    = new Privacy( $this->repository, new Alert_Settings( new Alert_Channel_Registry(), new Credentials() ) );
 	}
 
 	private function log_to( string $recipient, string $subject = 'Subject' ) {
@@ -166,6 +170,45 @@ class Privacy_Tests extends WP_UnitTestCase {
 		add_filter( 'smtp_log_retention_days', '__return_zero' );
 
 		$this->assertStringContainsString( 'not deleted automatically', $this->privacy->get_policy_text() );
+	}
+
+	private function select_alert_channel( string $id, bool $configured = true ) {
+		add_filter(
+			'smtp_alert_channels',
+			static function () {
+				return array( new Fake_Channel() );
+			}
+		);
+		update_option( Alert_Settings::OPTION, array( 'channel' => $id ) );
+
+		if ( $configured ) {
+			( new Credentials() )->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'secret-token' );
+		}
+	}
+
+	public function test_policy_text_names_the_enabled_alert_channel() {
+		$this->select_alert_channel( 'fake' );
+
+		$text = $this->privacy->get_policy_text();
+
+		$this->assertStringContainsString( 'sent to this external service: Fake.', $text );
+		$this->assertStringNotContainsString( 'secret-token', $text );
+	}
+
+	/**
+	 * @dataProvider data_disabled_alerts
+	 */
+	public function test_policy_text_without_an_enabled_alert_channel( $id, $configured ) {
+		$this->select_alert_channel( $id, $configured );
+
+		$this->assertStringNotContainsString( 'external service', $this->privacy->get_policy_text() );
+	}
+
+	public function data_disabled_alerts() {
+		return array(
+			'no channel selected' => array( '', true ),
+			'not configured'      => array( 'fake', false ),
+		);
 	}
 
 	public function test_add_policy_content_adds_the_text_to_the_guide() {
