@@ -17,13 +17,18 @@ class Field_Renderer_Tests extends WP_UnitTestCase {
 	private function render( array $field, array $args = array(), string $key = 'sample' ): string {
 		$field = array_merge(
 			array(
-				'label'       => 'Sample',
-				'type'        => 'text',
-				'default'     => '',
-				'options'     => array(),
-				'description' => '',
-				'constant'    => '',
-				'max'         => 0,
+				'label'          => 'Sample',
+				'type'           => 'text',
+				'default'        => '',
+				'options'        => array(),
+				'description'    => '',
+				'constant'       => '',
+				'max'            => 0,
+				'section'        => 'connection',
+				'parent'         => '',
+				'enabled_by'     => '',
+				'disabled_by'    => '',
+				'checkbox_label' => '',
 			),
 			$field
 		);
