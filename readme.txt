@@ -69,6 +69,8 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
+* The suggested privacy policy text names the service that alerts are sent to.
+* Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
 
 = 1.2.0 =
 
