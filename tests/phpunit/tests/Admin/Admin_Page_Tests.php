@@ -17,9 +17,11 @@ use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Test_Utils\Traits\With_Described_Fields;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
 class Admin_Page_Tests extends WP_UnitTestCase {
+	use With_Described_Fields;
 	use With_Log_Table;
 
 	/**
@@ -97,12 +99,101 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$this->assertArrayHasKey( Settings::OPTION, get_registered_settings() );
 
-		$fields = array_keys( $GLOBALS['wp_settings_fields'][ Admin_Page::PAGE_SLUG ]['smtp_main'] );
+		$fields = $GLOBALS['wp_settings_fields'][ Admin_Page::PAGE_SLUG ];
 
-		$this->assertSame(
-			array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'from_email', 'from_name', 'force_from' ),
-			$fields
+		$this->assertSame( array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'google_client_id', 'google_client_secret', 'google_refresh_token' ), array_keys( $fields['smtp_connection'] ) );
+		$this->assertSame( array( 'from_email', 'from_name' ), array_keys( $fields['smtp_sender'] ) );
+		$this->assertSame( array( 'reply_to', 'return_path' ), array_keys( $fields['smtp_replies'] ) );
+	}
+
+	public function test_register_settings_adds_titled_sections_in_order() {
+		$this->admin_page->register_settings();
+
+		$sections = $GLOBALS['wp_settings_sections'][ Admin_Page::PAGE_SLUG ];
+
+		$this->assertSame( array( 'smtp_connection', 'smtp_sender', 'smtp_replies', 'smtp_limits' ), array_keys( $sections ) );
+		$this->assertSame( 'Connection', $sections['smtp_connection']['title'] );
+		$this->assertSame( 'Sender', $sections['smtp_sender']['title'] );
+		$this->assertSame( 'Replies and bounces', $sections['smtp_replies']['title'] );
+	}
+
+	public function test_a_field_of_an_unknown_section_goes_to_the_connection_section() {
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['smtp']['fields']['host']['section'] = 'unknown';
+
+				return $providers;
+			}
 		);
+		$this->admin_page->register_settings();
+
+		$this->assertArrayHasKey( 'host', $GLOBALS['wp_settings_fields'][ Admin_Page::PAGE_SLUG ]['smtp_connection'] );
+	}
+
+	public function test_checkbox_rows_have_no_row_label() {
+		$this->admin_page->register_settings();
+
+		$fields = $GLOBALS['wp_settings_fields'][ Admin_Page::PAGE_SLUG ];
+
+		$this->assertArrayNotHasKey( 'label_for', $fields['smtp_replies']['return_path']['args'] );
+		$this->assertArrayNotHasKey( 'label_for', $fields['smtp_connection']['auth']['args'] );
+		$this->assertSame( 'smtp-from_email', $fields['smtp_sender']['from_email']['args']['label_for'] );
+	}
+
+	public function test_force_checkboxes_are_rendered_once_inside_the_row_of_their_field() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		foreach ( array( 'force_from_email', 'force_from_name', 'force_reply_to', 'reply_to_sender' ) as $key ) {
+			$this->assertSame( 1, substr_count( $html, 'id="smtp-' . $key . '"' ), $key );
+		}
+		$this->assertMatchesRegularExpression( '/name="smtp_settings\[from_email\]".*?<fieldset>\s*<legend class="screen-reader-text">\s*From email options\s*<\/legend>.*?id="smtp-force_from_email"/s', $html );
+		$this->assertMatchesRegularExpression( '/name="smtp_settings\[reply_to\]".*?id="smtp-force_reply_to".*?id="smtp-reply_to_sender".*?name="smtp_settings\[return_path\]"/s', $html );
+		$this->assertStringContainsString( 'Also replace addresses set by other plugins', $html );
+	}
+
+	public function test_a_checkbox_row_is_a_fieldset_with_a_hidden_legend() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertMatchesRegularExpression( '/<fieldset>\s*<legend class="screen-reader-text">Return-Path<\/legend>\s*<label for="smtp-return_path">/', $html );
+		$this->assertStringContainsString( 'Bounces go to it and SPF checks match its domain.', $html );
+	}
+
+	public function test_fields_declare_what_they_depend_on() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-force_from_email"[^>]*data-smtp-enabled-by="smtp-from_email"/', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-reply_to_sender"[^>]*data-smtp-enabled-by="smtp-force_from_email"[^>]*data-smtp-disabled-by="smtp-force_reply_to"/', $html );
+		$this->assertMatchesRegularExpression( '/name="smtp_settings\[username\]"[^>]*data-smtp-enabled-by="smtp-auth"/s', $html );
+	}
+
+	public function test_a_force_checkbox_locked_by_a_constant_is_disabled() {
+		if ( ! defined( 'SMTP_TESTS_ADMIN_LOCKED_FORCE' ) ) {
+			define( 'SMTP_TESTS_ADMIN_LOCKED_FORCE', true );
+		}
+
+		$registry = new Provider_Registry();
+		$settings = $this->getMockBuilder( Settings::class )
+			->setConstructorArgs( array( $registry, new Credentials() ) )
+			->onlyMethods( array( 'get_fields' ) )
+			->getMock();
+		$fields   = ( new Settings( $registry, new Credentials() ) )->get_fields();
+
+		$fields['force_from_email']['constant'] = 'SMTP_TESTS_ADMIN_LOCKED_FORCE';
+		$settings->method( 'get_fields' )->willReturn( $fields );
+
+		ob_start();
+		\WordPress\SMTP\Admin\Field_Renderer::render( 'from_email', $fields['from_email'], $settings, 'smtp_settings[from_email]' );
+		$html = ob_get_clean();
+
+		$this->assertMatchesRegularExpression( '/id="smtp-force_from_email"[^>]*disabled[^>]*data-smtp-constant="1"/', $html );
+		$this->assertStringContainsString( 'SMTP_TESTS_ADMIN_LOCKED_FORCE', $html );
 	}
 
 	public function test_the_sending_limits_start_hidden_behind_a_checkbox() {
@@ -122,9 +213,68 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 	public function test_enqueue_script_only_loads_on_the_smtp_screen() {
 		$this->admin_page->enqueue_script( 'index.php' );
 		$this->assertFalse( wp_script_is( 'smtp-limits', 'enqueued' ) );
+		$this->assertFalse( wp_script_is( 'smtp-fields', 'enqueued' ) );
+		$this->assertFalse( wp_script_is( 'smtp-provider-fields', 'enqueued' ) );
 
 		$this->admin_page->enqueue_script( 'tools_page_smtp' );
 		$this->assertTrue( wp_script_is( 'smtp-limits', 'enqueued' ) );
+		$this->assertTrue( wp_script_is( 'smtp-fields', 'enqueued' ) );
+		$this->assertTrue( wp_script_is( 'smtp-provider-fields', 'enqueued' ) );
+	}
+
+	public function test_the_fields_of_the_other_providers_are_rendered_hidden_and_disabled() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertStringNotContainsString( 'save the settings to see its fields', $html );
+		$this->assertMatchesRegularExpression( '/<tr class="hidden"><th scope="row"><label for="smtp-google_client_id">/', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-google_client_id"[^>]*disabled=\'disabled\'[^>]*data-smtp-provider="google"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-host"[^>]*data-smtp-provider="smtp"/s', $html );
+		$this->assertDoesNotMatchRegularExpression( '/id="smtp-host"[^>]*disabled/s', $html );
+	}
+
+	public function test_the_fields_of_the_selected_provider_are_enabled() {
+		update_option( Settings::OPTION, array( 'provider' => 'google' ) );
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertDoesNotMatchRegularExpression( '/id="smtp-google_client_id"[^>]*disabled/s', $html );
+		$this->assertMatchesRegularExpression( '/<tr class="hidden"><th scope="row"><label for="smtp-host">/', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-host"[^>]*disabled=\'disabled\'/s', $html );
+	}
+
+	public function test_a_secret_of_another_provider_is_never_printed() {
+		( new Credentials() )->set( 'google_refresh_token', 'google-refresh-secret' );
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertStringNotContainsString( 'google-refresh-secret', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-google_refresh_token-description">[^<]*A password is saved\./', $html );
+	}
+
+	public function test_a_key_shared_by_two_providers_gets_unique_ids() {
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['other'] = array(
+					'label'     => 'Other',
+					'fields'    => array( 'host' => array( 'label' => 'Other host' ) ),
+					'configure' => '__return_null',
+				);
+
+				return $providers;
+			}
+		);
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertSame( 1, substr_count( $html, 'id="smtp-host"' ) );
+		$this->assertStringContainsString( 'id="smtp-other-host"', $html );
+		$this->assertStringContainsString( 'for="smtp-other-host"', $html );
 	}
 
 	public function test_register_settings_puts_the_rate_limits_in_their_own_section() {
@@ -260,7 +410,44 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render();
 
 		$this->assertStringNotContainsString( 'top-secret-password', $html );
-		$this->assertStringContainsString( 'A password is saved. Leave empty to keep it.', $html );
+		$this->assertStringContainsString( 'A password is saved. Leave empty to keep it, or check the box above to remove it.', $html );
+	}
+
+	public function test_a_saved_password_can_be_removed() {
+		( new Credentials() )->set( 'password', 'top-secret-password' );
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertMatchesRegularExpression( '#name="smtp_settings\[remove_secrets\]\[password\]" value="1" />\s*Remove\s*</label>#', $html );
+	}
+
+	public function test_the_remove_checkbox_is_hidden_without_a_saved_password() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertStringNotContainsString( 'remove_secrets', $html );
+	}
+
+	public function test_the_remove_checkbox_is_hidden_for_a_password_locked_by_a_constant() {
+		if ( ! defined( 'SMTP_TESTS_ADMIN_LOCKED_PASSWORD' ) ) {
+			define( 'SMTP_TESTS_ADMIN_LOCKED_PASSWORD', 'from-constant' );
+		}
+
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['smtp']['fields']['password']['constant'] = 'SMTP_TESTS_ADMIN_LOCKED_PASSWORD';
+
+				return $providers;
+			}
+		);
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertStringNotContainsString( 'remove_secrets', $html );
 	}
 
 	public function test_saved_values_are_escaped() {
@@ -290,7 +477,58 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render( 'settings' );
 
 		$this->assertStringContainsString( 'SMTP_TESTS_ADMIN_LOCKED', $html );
-		$this->assertMatchesRegularExpression( '/id="smtp-host"[^>]*disabled/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-host"[^>]*disabled[^>]*data-smtp-constant="1"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-host"[^>]*aria-describedby="smtp-host-description"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-host-description"[^>]*>\s*Defined by the/s', $html );
+	}
+
+	public function test_only_fields_locked_by_a_constant_are_marked_as_constant() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		// The fields of the provider that is not selected are disabled too, but they are not locked.
+		$this->assertMatchesRegularExpression( '/id="smtp-google_client_id"[^>]*disabled/s', $html );
+		$this->assertStringNotContainsString( 'data-smtp-constant', $html );
+	}
+
+	public function test_the_fields_script_loads_after_the_provider_fields_script() {
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertContains( 'smtp-provider-fields', wp_scripts()->registered['smtp-fields']->deps );
+	}
+
+	public function test_the_saved_password_note_is_linked_to_the_field() {
+		( new Credentials() )->set( 'password', 'top-secret-password' );
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-password"[^>]*aria-describedby="smtp-password-description"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-password-description"[^>]*>A password is saved\./', $html );
+		$this->assertDoesNotMatchRegularExpression( '/id="smtp-password"[^>]*placeholder=/s', $html );
+	}
+
+	public function test_every_description_link_of_the_settings_tab_resolves() {
+		$this->admin_page->register_settings();
+
+		$this->assert_descriptions_resolve( $this->render( 'settings' ) );
+	}
+
+	public function test_a_field_without_a_description_is_not_described() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertDoesNotMatchRegularExpression( '/id="smtp-password"[^>]*aria-describedby/s', $html );
+		$this->assertStringNotContainsString( 'id="smtp-password-description"', $html );
+	}
+
+	public function test_only_the_current_tab_is_marked_as_the_current_page() {
+		$html = $this->render( 'test' );
+
+		$this->assertSame( 1, substr_count( $html, 'aria-current="page"' ) );
+		$this->assertMatchesRegularExpression( '/tab=test"\s+class="nav-tab nav-tab-active"\s+aria-current="page"/', $html );
 	}
 
 	public function test_render_page_shows_the_log_tab() {
@@ -298,6 +536,26 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'No emails logged yet.', $html );
 		$this->assertStringContainsString( 'never stored', $html );
+	}
+
+	public function test_the_settings_tab_warns_when_saved_settings_are_incomplete() {
+		$this->admin_page->register_settings();
+		$this->assertStringNotContainsString( 'is not fully configured', $this->render( 'settings' ) );
+
+		update_option(
+			Settings::OPTION,
+			array(
+				'host'     => 'smtp.example.com',
+				'auth'     => true,
+				'username' => 'user@example.com',
+			)
+		);
+
+		$this->assertStringContainsString( 'is not fully configured', $this->render( 'settings' ) );
+
+		( new Credentials() )->set( 'password', 'secret' );
+
+		$this->assertStringNotContainsString( 'is not fully configured', $this->render( 'settings' ) );
 	}
 
 	public function test_render_page_shows_the_test_tab() {
@@ -453,6 +711,45 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		);
 
 		$this->assertStringContainsString( 'The test email was delivered by another plugin', $this->render( 'test' ) );
+	}
+
+	public function test_the_test_tab_shows_the_resulting_sender_escaped() {
+		set_transient(
+			'smtp_send_test_' . get_current_user_id(),
+			array(
+				'success'     => true,
+				'to'          => 'to@example.org',
+				'error'       => '',
+				'debug'       => '',
+				'provider'    => 'smtp',
+				'from'        => 'team@example.com<script>',
+				'reply_to'    => '',
+				'return_path' => '',
+			),
+			60
+		);
+
+		$html = $this->render( 'test' );
+
+		$this->assertStringContainsString( 'team@example.com&lt;script&gt;', $html );
+		$this->assertStringNotContainsString( '<script>', $html );
+		$this->assertStringContainsString( 'Same as From', $html );
+	}
+
+	public function test_the_test_tab_handles_a_result_without_the_sender() {
+		set_transient(
+			'smtp_send_test_' . get_current_user_id(),
+			array(
+				'success'  => true,
+				'to'       => 'to@example.org',
+				'error'    => '',
+				'debug'    => '',
+				'provider' => 'smtp',
+			),
+			60
+		);
+
+		$this->assertStringNotContainsString( 'Return-Path', $this->render( 'test' ) );
 	}
 
 	private function create_page_with_alerts(): Admin_Page {

@@ -178,36 +178,77 @@ class Admin_Page {
 			)
 		);
 
-		add_settings_section( 'smtp_main', '', '__return_empty_string', self::PAGE_SLUG );
-		add_settings_section( 'smtp_limits', __( 'Sending limits', 'smtp' ), array( $this, 'render_limits_section' ), self::PAGE_SLUG );
+		$sections = Field_Renderer::get_sections();
+
+		foreach ( $sections as $section => $title ) {
+			add_settings_section(
+				'smtp_' . $section,
+				$title,
+				'limits' === $section ? array( $this, 'render_limits_section' ) : '__return_empty_string',
+				self::PAGE_SLUG
+			);
+		}
 
 		add_settings_field(
 			'provider',
 			__( 'Provider', 'smtp' ),
 			array( $this, 'render_provider_field' ),
 			self::PAGE_SLUG,
-			'smtp_main',
+			'smtp_connection',
 			array( 'label_for' => 'smtp-provider' )
 		);
 
-		foreach ( $this->settings->get_fields() as $key => $field ) {
+		// The fields of every provider, so changing the provider shows its fields without saving.
+		$rows = Field_Renderer::get_provider_field_rows( $this->settings, $this->registry );
+		foreach ( Field_Renderer::get_general_fields( $this->settings ) as $key => $field ) {
+			$rows[] = array(
+				'key'   => $key,
+				'field' => $field,
+				'id'    => 'smtp-' . $key,
+			);
+		}
+
+		foreach ( $rows as $row ) {
+			$field = $row['field'];
+			if ( ! Field_Renderer::has_row( $field ) ) {
+				continue;
+			}
+
+			$args = array(
+				'key'   => $row['key'],
+				'field' => $field,
+			);
+
+			if ( isset( $row['provider'] ) ) {
+				$args['id']       = $row['id'];
+				$args['provider'] = $row['provider'];
+				$args['inactive'] = $row['inactive'];
+				// Shown by assets/js/provider-fields.js when its provider is selected.
+				$args['class'] = $row['inactive'] ? 'hidden' : '';
+			}
+
+			if ( Field_Renderer::uses_row_label( $field ) ) {
+				$args['label_for'] = $row['id'];
+			}
+
+			// A field of an unknown section would not be rendered at all.
+			$section = isset( $sections[ $field['section'] ] ) ? $field['section'] : 'connection';
+
 			add_settings_field(
-				$key,
+				// The key, unless another provider already uses it.
+				'smtp-' . $row['key'] === $row['id'] ? $row['key'] : $row['id'],
 				$field['label'],
 				array( $this, 'render_field' ),
 				self::PAGE_SLUG,
-				0 === strpos( $key, 'rate_limit_' ) ? 'smtp_limits' : 'smtp_main',
-				array(
-					'key'       => $key,
-					'field'     => $field,
-					'label_for' => 'smtp-' . $key,
-				)
+				'smtp_' . $section,
+				$args
 			);
 		}
 	}
 
 	/**
-	 * Adds the script that shows the sending limits when they are customized.
+	 * Adds the scripts that show the sending limits when they are customized, and disable the
+	 * fields that can not take effect.
 	 *
 	 * @since 1.3.0
 	 *
@@ -219,6 +260,9 @@ class Admin_Page {
 		}
 
 		wp_enqueue_script( 'smtp-limits', plugins_url( 'assets/js/limits.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
+		wp_enqueue_script( 'smtp-provider-fields', plugins_url( 'assets/js/provider-fields.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
+		// After provider-fields.js, which enables the fields of the selected provider on load.
+		wp_enqueue_script( 'smtp-fields', plugins_url( 'assets/js/fields.js', $this->main_file ), array( 'smtp-provider-fields' ), WP_SMTP_VERSION, true );
 	}
 
 	/**
@@ -252,11 +296,12 @@ class Admin_Page {
 		<div class="wrap">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
 
-			<nav class="nav-tab-wrapper">
+			<nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e( 'Secondary menu', 'smtp' ); ?>">
 				<?php foreach ( $tabs as $slug => $label ) : ?>
 					<a
 						href="<?php echo esc_url( self::get_url( $slug ) ); ?>"
 						class="nav-tab<?php echo $slug === $current ? ' nav-tab-active' : ''; ?>"
+						<?php echo $slug === $current ? 'aria-current="page"' : ''; ?>
 					>
 						<?php echo esc_html( $label ); ?>
 					</a>
@@ -322,9 +367,6 @@ class Admin_Page {
 				</option>
 			<?php endforeach; ?>
 		</select>
-		<p class="description">
-			<?php esc_html_e( 'After changing the provider, save the settings to see its fields.', 'smtp' ); ?>
-		</p>
 		<?php
 	}
 
@@ -333,10 +375,17 @@ class Admin_Page {
 	 *
 	 * @since 1.2.0
 	 *
-	 * @param array $args Field arguments: `key` and `field`.
+	 * @param array $args Field arguments: `key` and `field`, plus `id`, `provider` and `inactive` for the
+	 *                    fields of a provider.
 	 */
 	public function render_field( array $args ) {
-		Field_Renderer::render( $args['key'], $args['field'], $this->settings, Settings::OPTION . '[' . $args['key'] . ']' );
+		Field_Renderer::render(
+			$args['key'],
+			$args['field'],
+			$this->settings,
+			Settings::OPTION . '[' . $args['key'] . ']',
+			array_intersect_key( $args, array_flip( array( 'id', 'provider', 'inactive' ) ) )
+		);
 	}
 
 	/**
@@ -359,6 +408,15 @@ class Admin_Page {
 		}
 
 		$this->render_other_mailer_notice();
+
+		// Saved but incomplete settings, for example after removing a required password.
+		if ( false !== get_option( Settings::OPTION, false ) && ! $this->settings->is_configured() && '' === $this->tracker->get_wp_mail_owner() ) {
+			?>
+			<div class="notice notice-warning inline">
+				<p><?php esc_html_e( 'SMTP is not fully configured, so emails are sent with the default WordPress mailer. Fill in the required fields to use SMTP.', 'smtp' ); ?></p>
+			</div>
+			<?php
+		}
 		?>
 		<form action="options.php" method="post">
 			<?php
@@ -462,6 +520,25 @@ class Admin_Page {
 					<p><?php esc_html_e( 'The test email was delivered by another plugin, so it does not test the settings of this plugin.', 'smtp' ); ?></p>
 				</div>
 			<?php endif; ?>
+			<?php if ( ! empty( $result['from'] ) ) : ?>
+				<h2><?php esc_html_e( 'Sender', 'smtp' ); ?></h2>
+				<table class="widefat striped" role="presentation" style="max-width: 40em;">
+					<tbody>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'From', 'smtp' ); ?></th>
+							<td><?php echo esc_html( $result['from'] ); ?></td>
+						</tr>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'Reply-To', 'smtp' ); ?></th>
+							<td><?php echo '' !== $result['reply_to'] ? esc_html( $result['reply_to'] ) : esc_html__( 'None', 'smtp' ); ?></td>
+						</tr>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'Return-Path', 'smtp' ); ?></th>
+							<td><?php echo '' !== $result['return_path'] ? esc_html( $result['return_path'] ) : esc_html__( 'Same as From', 'smtp' ); ?></td>
+						</tr>
+					</tbody>
+				</table>
+			<?php endif; ?>
 			<?php if ( '' !== $result['debug'] ) : ?>
 				<h2><?php esc_html_e( 'Connection log', 'smtp' ); ?></h2>
 				<pre style="max-width: 100%; overflow: auto; padding: 1em; background: #fff; border: 1px solid #c3c4c7;"><?php echo esc_html( $result['debug'] ); ?></pre>
@@ -498,8 +575,9 @@ class Admin_Page {
 							name="to"
 							value="<?php echo esc_attr( $result ? $result['to'] : $user->user_email ); ?>"
 							required
+							aria-describedby="smtp-test-to-description"
 						/>
-						<p class="description"><?php esc_html_e( 'The address that will receive the test email.', 'smtp' ); ?></p>
+						<p class="description" id="smtp-test-to-description"><?php esc_html_e( 'The address that will receive the test email.', 'smtp' ); ?></p>
 					</td>
 				</tr>
 			</table>

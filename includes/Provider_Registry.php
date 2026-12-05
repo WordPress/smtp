@@ -15,18 +15,33 @@ namespace WordPress\SMTP;
  * - `label` (string): Human readable name.
  * - `fields` (array): Settings fields, keyed by field key. Each field accepts `label`, `type`
  *   (`text`, `number`, `email`, `password`, `select`, `checkbox`), `default`, `options` (for
- *   `select`), `description`, `constant` (name of a constant that overrides the value) and `max`
- *   (highest accepted value of a `number` field).
+ *   `select`), `description`, `constant` (name of a constant that overrides the value), `max`
+ *   (highest accepted value of a `number` field) and `enabled_by` (key of a field that must be
+ *   checked or filled in for this one to be editable on the settings screen).
  * - `required` (string[]): Field keys that must have a value for the provider to be usable.
  * - `required_if` (array): Field keys that must have a value when another field is enabled, as
  *   `field => condition field` pairs. For example `array( 'password' => 'auth' )`.
  * - `configure` (callable): Receives the `PHPMailer` instance and the resolved field values.
+ * - `send` (callable): Optional, for providers that do not use SMTP. Receives the `PHPMailer` instance,
+ *   ready to send, and the resolved field values, and delivers the email itself, usually with
+ *   `wp_remote_request()` and `$phpmailer->Timeout` as timeout. Returns true, or a `WP_Error` on failure.
+ *   It must never call `wp_mail()`. Declare API keys as `password` fields: their values are redacted
+ *   from error messages.
  * - `rate_limits` (array): Optional default sending limits, see {@see Rate_Limits}. For example
  *   `array( 'per_second' => 2, 'per_minute' => 60 )`.
+ *
+ * A provider needs `configure`, `send` or both.
  *
  * @since 1.2.0
  */
 class Provider_Registry {
+
+	/**
+	 * Slugs of the providers that ship with the plugin.
+	 *
+	 * @since 1.3.0
+	 */
+	const BUILT_IN = array( 'smtp', 'google' );
 
 	/**
 	 * Returns all valid providers.
@@ -43,7 +58,13 @@ class Provider_Registry {
 		 *
 		 * @param array[] $providers Providers keyed by slug.
 		 */
-		$providers = apply_filters( 'smtp_providers', array( 'smtp' => $this->get_generic_provider() ) );
+		$providers = apply_filters(
+			'smtp_providers',
+			array(
+				'smtp'   => $this->get_generic_provider(),
+				'google' => ( new Providers\Google() )->get_provider(),
+			)
+		);
 
 		if ( ! is_array( $providers ) ) {
 			return array();
@@ -57,7 +78,11 @@ class Provider_Registry {
 			if ( empty( $provider['label'] ) || ! is_string( $provider['label'] ) ) {
 				continue;
 			}
-			if ( empty( $provider['configure'] ) || ! is_callable( $provider['configure'] ) ) {
+			$provider['configure'] = $provider['configure'] ?? null;
+			$provider['send']      = $provider['send'] ?? null;
+			if ( ( null !== $provider['configure'] && ! is_callable( $provider['configure'] ) )
+				|| ( null !== $provider['send'] && ! is_callable( $provider['send'] ) )
+				|| ( null === $provider['configure'] && null === $provider['send'] ) ) {
 				continue;
 			}
 
@@ -151,14 +176,16 @@ class Provider_Registry {
 					'description' => __( 'Use a username and password to authenticate.', 'smtp' ),
 				),
 				'username'   => array(
-					'label'    => __( 'Username', 'smtp' ),
-					'type'     => 'text',
-					'constant' => 'SMTP_USER',
+					'label'      => __( 'Username', 'smtp' ),
+					'type'       => 'text',
+					'constant'   => 'SMTP_USER',
+					'enabled_by' => 'auth',
 				),
 				'password'   => array(
-					'label'    => __( 'Password', 'smtp' ),
-					'type'     => 'password',
-					'constant' => 'SMTP_PASSWORD',
+					'label'      => __( 'Password', 'smtp' ),
+					'type'       => 'password',
+					'constant'   => 'SMTP_PASSWORD',
+					'enabled_by' => 'auth',
 				),
 			),
 			'configure'   => array( $this, 'configure_generic' ),

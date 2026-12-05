@@ -6,8 +6,8 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 
 **SMTP** is a minimal, community-maintained WordPress plugin that sends the emails of a site through an SMTP server. It is designed to follow WordPress.org canonical plugin conventions (slug and text domain `smtp`, owned by `wordpressdotorg`).
 
-- Settings under _Tools > SMTP_: provider, host, port, encryption, authentication, From email, From name and "Force from".
-- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`). A constant overrides the saved value and locks the field.
+- Settings under _Tools > SMTP_: provider, host, port, encryption, authentication, From email and name (each can be forced), Return-Path and Reply-To.
+- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`). A constant overrides the saved value and locks the field.
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - A test email tab that shows the connection log with credentials redacted.
@@ -15,7 +15,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 
 Existing users of the legacy SMTP plugin keep their settings through an automatic import (see "Legacy plugin migration").
 
-Out of scope for the first release: HTTP-API providers (tracked in [#1](https://github.com/WordPress/smtp/issues/1)), multisite network settings, encryption of stored credentials.
+Out of scope for the first release: multisite network settings, encryption of stored credentials.
 
 ## Repository Structure
 
@@ -25,6 +25,7 @@ smtp/
 ├── uninstall.php             # Removes options, the log table and the cron event
 ├── readme.txt                # WordPress.org readme (Stable tag, changelog)
 ├── assets/js/alerts.js       # Shows the fields of the selected alert channel, enqueued by Alerts_Tab
+├── assets/js/fields.js       # Disables settings fields that can not take effect (`enabled_by`, `disabled_by`), enqueued by Admin_Page
 ├── includes/                 # PSR-4 autoloaded under WordPress\SMTP\
 │   ├── Plugin_Main.php       # Wires every component, activation/deactivation, purge schedule
 │   ├── Provider_Registry.php # smtp_providers filter, provider validation, Generic SMTP provider
@@ -33,7 +34,8 @@ smtp/
 │   ├── Settings.php          # Field resolution (constant > saved value > default) and sanitization
 │   ├── Credentials.php       # The only place that reads/writes secrets
 │   ├── Migration.php         # One-time import of the legacy SMTP plugin (smtp_options) settings
-│   ├── Mailer.php            # phpmailer_init and wp_mail_from(_name) integration
+│   ├── Mailer.php            # phpmailer_init and wp_mail_from(_name) integration, Transport_PHPMailer swap
+│   ├── Transport_PHPMailer.php # PHPMailer that hands the email to a provider send callback
 │   ├── Delivery_Tracker.php  # Detects when another plugin delivers the email instead of this one
 │   ├── Log_Repository.php    # Log table schema (dbDelta) and queries
 │   ├── Logger.php            # wp_mail_succeeded / wp_mail_failed listeners and retention purge
@@ -76,13 +78,16 @@ smtp/
 A provider is an array registered through the `smtp_providers` filter:
 
 - `label` (string): human readable name.
-- `fields` (array): settings fields keyed by field key. Each field accepts `label`, `type` (`text`, `number`, `email`, `password`, `select`, `checkbox`), `default`, `options`, `description`, `constant` and `max` (highest accepted value of a `number` field, shared by the settings screen, the CLI and the HTML input).
+- `fields` (array): settings fields keyed by field key. Each field accepts `label`, `type` (`text`, `number`, `email`, `password`, `select`, `checkbox`), `default`, `options`, `description`, `constant`, `max` (highest accepted value of a `number` field, shared by the settings screen, the CLI and the HTML input) and `enabled_by` (key of a field that must be checked or filled in for this one to be editable on the settings screen).
 - `required` (string[]): field keys that must have a value before the provider is used.
 - `required_if` (array): `field => condition field` pairs. The field must have a value when the condition field is enabled. Generic SMTP uses it for `username` and `password` when `auth` is on.
 - `configure` (callable): receives the `PHPMailer` instance and the resolved field values.
 - `rate_limits` (array, optional): default sending limits. See "Sending limits".
+- `send` (callable, optional): for HTTP API providers. Receives the `PHPMailer` instance, ready to send, and the resolved field values, delivers the email (with `wp_remote_request()`, using `$phpmailer->Timeout`) and returns `true` or a `WP_Error`. A provider needs `configure`, `send` or both.
 
-`Provider_Registry::get_all()` discards invalid providers. Providers only configure PHPMailer; they must not send mail themselves.
+`Provider_Registry::get_all()` discards invalid providers. Providers without `send` only configure PHPMailer; they must not send mail themselves.
+
+When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mail` filter) puts a `Transport_PHPMailer` in the global `$phpmailer`, only when it would be the default instance. It does not read which provider the email uses: `Mailer::configure()` decides that on `phpmailer_init`, after every `wp_mail` callback ran. Without a callback the instance sends like PHPMailer. `wp_mail()` then builds the email as usual, and `Transport_PHPMailer::send()` calls the provider instead of sending it. A `WP_Error` is thrown as a PHPMailer exception, so core fires `wp_mail_failed` and the log and alerts work unchanged. **A `send` callback must never call `wp_mail()`**: `Transport_PHPMailer` fails that email and `use_transport()` gives it a new instance, so the email in progress is not changed. Do not use `pre_wp_mail` for this: core skips its parsing and the success and failure actions.
 
 ### Connections
 
@@ -105,8 +110,15 @@ A provider is an array registered through the `smtp_providers` filter:
 - A field value resolves in this order: constant, secret (for `password` fields) or saved option, field default. See `Settings::resolve()`.
 - Options: `smtp_settings` (everything except secrets) and `smtp_credentials` (secrets, not autoloaded).
 - **Never read or write secrets outside `Credentials`.** WordPress 7.2 is expected to add a credentials encryption API, and `Credentials` is the single place that will change.
-- **Never print a saved secret into HTML.** Password fields render empty with a placeholder, and an empty submission keeps the current secret.
+- **Never print a saved secret into HTML.** Password fields render empty, the description says when one is saved, and an empty submission keeps the current secret.
 - The plugin must do nothing until the active provider has its `required` and `required_if` fields (`Settings::is_configured()`), so activating it never breaks a site's email.
+
+### Sender
+
+- `force_from_email` and `force_from_name` force each part of the From separately. `Settings::maybe_upgrade()` turns the `force_from` setting of 1.2 into both, once.
+- `return_path` sets `$phpmailer->Sender` to the From address of each email. On by default for new sites; sites upgraded from 1.2 or imported from the legacy plugin keep it off.
+- Reply-To order, highest first: forced Reply-To (`force_reply_to` with `reply_to`), the Reply-To of the email, the original sender (`reply_to_sender`, only when Force From email replaced it), the default Reply-To (`reply_to`). See `Mailer::apply_sender()`.
+- On the settings screen the fields are grouped by their `section` (`Field_Renderer::get_sections()`), and a checkbox with a `parent` is rendered in the row of that field. `enabled_by` and `disabled_by` make `assets/js/fields.js` disable a field that can not take effect.
 
 ### Legacy plugin migration
 
@@ -149,7 +161,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - `smtp_failure_notice_period` (filter): seconds the recent failures admin notice looks back. Default one day.
 - `smtp_rate_limits` (filter): change the sending limits of a provider. Receives the limits, the provider slug and the connection ID.
 - `smtp_connection_for_email` (filter): pick the connection an email is sent through. Receives the connection ID (`default`) and the mail data.
-- `smtp_connection_fallback` (action): an email asked for an unknown or incomplete connection and goes through the default one. Receives the ID asked for, the reason (`unknown` or `incomplete`) and the mail data.
+- `smtp_connection_fallback` (action): an email asked for an unknown or incomplete connection and goes through the default one. Receives the ID asked for, the reason (`unknown` or `incomplete`) and the mail data. It does not fire for emails sent while one of its listeners runs.
 - `smtp_timeout` (filter): seconds PHPMailer waits for the SMTP server to connect and to answer each command. Default `15`; `0` or less keeps the PHPMailer default (300). Receives the provider slug.
 - `smtp_alert_channels` (filter): add alert channels (`Alert_Channel` instances).
 - `smtp_alert_enabled` (filter): return `false` to skip the alert for a failed email. Receives the `Alert`.

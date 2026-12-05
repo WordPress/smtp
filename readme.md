@@ -33,7 +33,7 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 
 ## Adding a provider
 
-Providers are added with the `smtp_providers` filter. A provider configures the `PHPMailer` instance used by `wp_mail()`, so it works with any service that offers SMTP. The built-in Generic SMTP provider is registered through the same filter.
+Providers are added with the `smtp_providers` filter. A provider configures the `PHPMailer` instance used by `wp_mail()`, so it works with any service that offers SMTP. Providers that send through an HTTP API are supported too, see below. The built-in Generic SMTP and Google (Gmail API) providers are registered through the same filter.
 
 ```php
 add_filter( 'smtp_providers', function ( $providers ) {
@@ -69,7 +69,8 @@ add_filter( 'smtp_providers', function ( $providers ) {
 | Key | Description |
 |---|---|
 | `label` (string) | Name shown in the provider select. Required. |
-| `configure` (callable) | Receives the `PHPMailer` instance and the resolved field values. Required. |
+| `configure` (callable) | Receives the `PHPMailer` instance and the resolved field values. Required unless `send` is set. |
+| `send` (callable) | For providers that send through an HTTP API instead of SMTP. See below. |
 | `fields` (array) | Settings fields, keyed by field key. |
 | `required` (string[]) | Field keys that must have a value before the provider is used. Until then, mail is sent as usual. |
 | `required_if` (array) | Field keys that must have a value when another field is enabled, as `field => condition field` pairs. For example `array( 'password' => 'auth' )`. |
@@ -89,7 +90,60 @@ Each field accepts:
 
 Fields of type `password` are stored apart from the other settings, are never printed back into the page, and are redacted from the connection log of the test email.
 
-Providers with an invalid definition (no label, or a `configure` that is not callable) are ignored. Providers that talk to an HTTP API instead of SMTP are not supported yet, see [#1](https://github.com/WordPress/smtp/issues/1).
+Providers with an invalid definition (no label, no `configure` or `send`, or one that is not callable) are ignored.
+
+### HTTP API providers
+
+A provider that does not use SMTP sets a `send` callback. `wp_mail()` still builds the email as usual: it parses the headers, recipients and attachments, applies the From, content type and charset filters, and runs `phpmailer_init`. Then, instead of sending it, PHPMailer calls `send` with the ready `PHPMailer` instance and the resolved field values.
+
+```php
+'send' => function ( $phpmailer, $values ) {
+	$response = wp_remote_post(
+		'https://api.my-provider.example/send',
+		array(
+			'timeout' => $phpmailer->Timeout,
+			'headers' => array( 'Authorization' => 'Bearer ' . $values['api_key'] ),
+			'body'    => array(
+				'from'    => $phpmailer->From,
+				'to'      => wp_list_pluck( $phpmailer->getToAddresses(), 0 ),
+				'subject' => $phpmailer->Subject,
+				'html'    => $phpmailer->Body,
+				'text'    => $phpmailer->AltBody,
+			),
+		)
+	);
+
+	if ( is_wp_error( $response ) ) {
+		return $response;
+	}
+
+	if ( 200 !== wp_remote_retrieve_response_code( $response ) ) {
+		return new WP_Error( 'my_provider_error', wp_remote_retrieve_body( $response ) );
+	}
+
+	return true;
+},
+```
+
+- Return `true` when the email was accepted, or a `WP_Error`. Its message becomes the `wp_mail_failed` error, so it shows up in the email log, the alerts and the test email result. Values of `password` fields are redacted from it, also when they are base64, URL or JSON encoded.
+- The email is available through the usual PHPMailer accessors: `getToAddresses()`, `getCcAddresses()`, `getBccAddresses()`, `getReplyToAddresses()`, `getAttachments()`, `getCustomHeaders()`, `Body`, `AltBody`, `ContentType` and `CharSet`. APIs that accept a raw email can use `getSentMIMEMessage()`.
+- Use `$phpmailer->Timeout` (see `smtp_timeout`) as the request timeout. There are no automatic retries.
+- Never call `wp_mail()` from `send`. That email fails, so the one in progress is not changed.
+- The plugin only uses its own PHPMailer when `wp_mail()` would create the default one. If another plugin already replaced it, the email is sent by that plugin, without the provider.
+
+The built-in Google provider (`includes/Providers/Google.php`) is a complete example: it exchanges a refresh token for an OAuth access token, caches it in a transient, and posts the raw MIME message to the Gmail API.
+
+### Google (Gmail API)
+
+Slug `google`. Fields and constants:
+
+| Field | Constant | Type |
+| --- | --- | --- |
+| `google_client_id` | `SMTP_GOOGLE_CLIENT_ID` | text |
+| `google_client_secret` | `SMTP_GOOGLE_CLIENT_SECRET` | password |
+| `google_refresh_token` | `SMTP_GOOGLE_REFRESH_TOKEN` | password |
+
+The refresh token needs the `https://www.googleapis.com/auth/gmail.send` scope. Access tokens are cached per client ID and refresh token in `smtp_google_token_*` transients, until a minute before they expire, and dropped when Gmail answers 401. Gmail sends from the account of the refresh token, or from one of its verified _Send mail as_ addresses.
 
 ## Multiple connections
 
@@ -120,6 +174,8 @@ foreach ( wp_smtp_get_connections() as $id => $connection ) {
 	// $connection['label'], ['provider'], ['configured'] and ['rate_limits'].
 }
 ```
+
+PHP turns an ID made only of digits, like `2024`, into an integer array key. Cast it with `(string) $id` before you return it from the `smtp_connection_for_email` filter.
 
 Notes:
 
@@ -201,7 +257,7 @@ Passwords cannot be passed as arguments, since those end up in the shell history
 | `smtp_failure_notice_period` | Seconds the admin notice about failed emails looks back. Default one day. |
 | `smtp_rate_limits` | Change the sending limits of a provider. Receives `$limits`, the provider slug and the connection ID. See [Sending limits](#sending-limits). |
 | `smtp_connection_for_email` | Pick the connection an email is sent through. Receives `$connection_id` (`default`) and `$mail_data`. See [Multiple connections](#multiple-connections). |
-| `smtp_connection_fallback` | Action. Fires when an email asked for a connection that does not exist or is not fully configured and goes through the default one. Receives `$connection_id`, `$reason` (`unknown` or `incomplete`) and `$mail_data`. |
+| `smtp_connection_fallback` | Action. Fires when an email asked for a connection that does not exist or is not fully configured and goes through the default one. Receives `$connection_id`, `$reason` (`unknown` or `incomplete`) and `$mail_data`. It does not fire for emails sent while one of its listeners runs. |
 | `smtp_timeout` | Seconds to wait for the SMTP server to connect and to answer each command. Default `15`. A value of `0` or less keeps the PHPMailer default of 300 seconds. |
 | `smtp_alert_channels` | Add alert channels. Receives an array of `WordPress\SMTP\Alerts\Alert_Channel` instances. |
 | `smtp_alert_enabled` | Return `false` to skip the alert for a failed email. Receives `$enabled` and the `Alert`. |
@@ -218,7 +274,7 @@ This plugin replaces the SMTP plugin by Sorin Iclanzan (1.x) that was published 
 | `smtp_secure` (`''`, `ssl`, `tls`) | Encryption (`none`, `ssl`, `tls`) |
 | `username` | Username. Authentication is on when it is not empty, like before |
 | `password` | Password, decrypted and stored as a secret |
-| *(always the first user)* | From email and From name of user 1, with "Force from" on |
+| *(always the first user)* | From email and From name of user 1, with "Force From email" and "Force From name" on |
 
 - Nothing is imported when `smtp_settings` already exists, or when the legacy plugin still has its activation placeholder (`http://localhost`, no username).
 - The legacy option is never modified. It is deleted on uninstall, together with `smtp_legacy_migrated` and `smtp_migration_notice`.
