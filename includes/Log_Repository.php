@@ -351,7 +351,7 @@ class Log_Repository {
 		$deleted = 0;
 
 		do {
-			$count = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s LIMIT %d", $cutoff, self::PURGE_BATCH_SIZE ) );
+			$count = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s ORDER BY created_at, id LIMIT %d", $cutoff, self::PURGE_BATCH_SIZE ) );
 
 			if ( false === $count ) {
 				return false;

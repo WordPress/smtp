@@ -174,6 +174,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( Log_Repository::PURGE_BATCH_SIZE + 1, $deleted );
 		$this->assertCount( 2, $deletes );
+		$this->assertStringContainsString( 'ORDER BY created_at, id', $deletes[0] );
 		$this->assertSame( array( 'Recent' ), wp_list_pluck( $this->get_logged_entries(), 'subject' ) );
 	}
 
