@@ -205,7 +205,7 @@ class Alerts_Tab {
 					<tr>
 						<th scope="row"><label for="smtp-alert-channel"><?php esc_html_e( 'Send failure alerts via', 'smtp' ); ?></label></th>
 						<td>
-							<select id="smtp-alert-channel" name="<?php echo esc_attr( Alert_Settings::OPTION ); ?>[channel]">
+							<select id="smtp-alert-channel" name="<?php echo esc_attr( Alert_Settings::OPTION ); ?>[channel]" aria-describedby="smtp-alert-channel-description">
 								<option value="" <?php selected( $selected, '' ); ?>><?php esc_html_e( 'None', 'smtp' ); ?></option>
 								<?php foreach ( $channels as $id => $channel ) : ?>
 									<option value="<?php echo esc_attr( $id ); ?>" <?php selected( $selected, $id ); ?>>
@@ -213,7 +213,7 @@ class Alerts_Tab {
 									</option>
 								<?php endforeach; ?>
 							</select>
-							<p class="description">
+							<p class="description" id="smtp-alert-channel-description">
 								<?php esc_html_e( 'To avoid flooding the channel, at most one alert is sent every 15 minutes. Failures in between are counted in the next alert.', 'smtp' ); ?>
 							</p>
 						</td>
@@ -227,26 +227,11 @@ class Alerts_Tab {
 			</table>
 			<?php submit_button(); ?>
 		</form>
+		<form id="<?php echo esc_attr( self::TEST_ACTION ); ?>" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
+			<input type="hidden" name="action" value="<?php echo esc_attr( self::TEST_ACTION ); ?>" />
+			<?php wp_nonce_field( self::TEST_ACTION ); ?>
+		</form>
 		<?php
-		if ( '' !== $selected && $channels[ $selected ]->is_configured( $this->settings->get_channel_values( $channels[ $selected ] ) ) ) {
-			$channel = $channels[ $selected ];
-			?>
-			<form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
-				<input type="hidden" name="action" value="<?php echo esc_attr( self::TEST_ACTION ); ?>" />
-				<input type="hidden" name="channel" value="<?php echo esc_attr( $channel->get_id() ); ?>" />
-				<?php wp_nonce_field( self::TEST_ACTION ); ?>
-				<?php
-				submit_button(
-					/* translators: %s: channel name */
-					sprintf( __( 'Send test alert to %s', 'smtp' ), $channel->get_label() ),
-					'secondary',
-					'submit',
-					false
-				);
-				?>
-			</form>
-			<?php
-		}
 	}
 
 	/**
@@ -297,6 +282,7 @@ class Alerts_Tab {
 	 * Renders the settings rows of a channel, hidden unless it is the selected one.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Adds a test button when the channel is configured.
 	 *
 	 * @param Alert_Channel $channel  Channel.
 	 * @param bool          $selected Whether the channel is selected.
@@ -313,6 +299,11 @@ class Alerts_Tab {
 				$type        = in_array( $field['type'] ?? '', array( 'url', 'password' ), true ) ? $field['type'] : 'text';
 				$value       = $values[ $key ] ?? '';
 				$description = (string) ( $field['description'] ?? '' );
+				if ( 'password' === $type && '' !== $value ) {
+					$description = trim( $description . ' ' . __( 'A value is already saved. Leave the field empty to keep it, or check the box above to remove it.', 'smtp' ) );
+				}
+				$description_id = $field_id . '-description';
+				$describedby    = '' !== $description ? ' aria-describedby="' . esc_attr( $description_id ) . '"' : '';
 				?>
 				<tr>
 					<th scope="row"><label for="<?php echo esc_attr( $field_id ); ?>"><?php echo esc_html( (string) ( $field['label'] ?? $key ) ); ?></label></th>
@@ -326,7 +317,7 @@ class Alerts_Tab {
 								name="<?php echo esc_attr( $name . '[' . $key . ']' ); ?>"
 								value=""
 								autocomplete="new-password"
-								placeholder="<?php echo '' !== $value ? esc_attr( str_repeat( '•', 8 ) ) : ''; ?>"
+								<?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?>
 							/>
 							<?php if ( '' !== $value ) : ?>
 								<p>
@@ -335,9 +326,6 @@ class Alerts_Tab {
 										<?php esc_html_e( 'Remove', 'smtp' ); ?>
 									</label>
 								</p>
-								<?php
-								$description = trim( $description . ' ' . __( 'A value is already saved. Leave the field empty to keep it, or check the box above to remove it.', 'smtp' ) );
-								?>
 							<?php endif; ?>
 						<?php else : ?>
 							<input
@@ -346,11 +334,30 @@ class Alerts_Tab {
 								id="<?php echo esc_attr( $field_id ); ?>"
 								name="<?php echo esc_attr( $name . '[' . $key . ']' ); ?>"
 								value="<?php echo esc_attr( $value ); ?>"
+								<?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?>
 							/>
 						<?php endif; ?>
 						<?php if ( '' !== $description ) : ?>
-							<p class="description"><?php echo esc_html( $description ); ?></p>
+							<p class="description" id="<?php echo esc_attr( $description_id ); ?>"><?php echo esc_html( $description ); ?></p>
 						<?php endif; ?>
+					</td>
+				</tr>
+				<?php
+			}
+
+			if ( $channel->is_configured( $values ) ) {
+				?>
+				<tr>
+					<td></td>
+					<td>
+						<?php // Forms can not be nested, so the button belongs to the test form printed after the settings form. ?>
+						<button type="submit" class="button button-secondary" form="<?php echo esc_attr( self::TEST_ACTION ); ?>" name="channel" value="<?php echo esc_attr( $id ); ?>">
+							<?php
+							/* translators: %s: channel name */
+							echo esc_html( sprintf( __( 'Send test alert to %s', 'smtp' ), $channel->get_label() ) );
+							?>
+						</button>
+						<p class="description"><?php esc_html_e( 'The test uses the saved settings.', 'smtp' ); ?></p>
 					</td>
 				</tr>
 				<?php

@@ -10,8 +10,10 @@ use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Test_Utils\Traits\With_Described_Fields;
 
 class Connections_Tab_Tests extends WP_UnitTestCase {
+	use With_Described_Fields;
 
 	/**
 	 * @var Connections_Tab
@@ -163,7 +165,7 @@ class Connections_Tab_Tests extends WP_UnitTestCase {
 
 		$this->assertStringNotContainsString( 'save the connection to see its fields', $html );
 		$this->assertMatchesRegularExpression( '/id="smtp-host"[^>]*data-smtp-provider="smtp"/s', $html );
-		$this->assertMatchesRegularExpression( '/<tr class="hidden">\s*<th scope="row"><label for="smtp-google_client_id">/', $html );
+		$this->assertMatchesRegularExpression( '/<tr class="hidden">\s*<th scope="row">\s*<label for="smtp-google_client_id">/', $html );
 		$this->assertMatchesRegularExpression( '/id="smtp-google_client_id"[^>]*disabled=\'disabled\'[^>]*data-smtp-provider="google"/s', $html );
 	}
 
@@ -190,6 +192,16 @@ class Connections_Tab_Tests extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/id="smtp-customize-limits"[^>]*checked/', $this->render() );
 	}
 
+	public function test_the_form_of_a_connection_groups_the_fields_like_the_settings_tab() {
+		$_GET['connection'] = 'new';
+
+		$html = $this->render();
+
+		$this->assertMatchesRegularExpression( '/<h3>Connection<\/h3>.*?name="smtp_settings\[host\]".*?<h3>Sender<\/h3>.*?name="smtp_settings\[from_email\]".*?<h3>Replies and bounces<\/h3>.*?name="smtp_settings\[reply_to\]".*?<h3>Sending limits<\/h3>/s', $html );
+		$this->assertSame( 1, substr_count( $html, 'id="smtp-force_from_email"' ) );
+		$this->assertStringNotContainsString( '<label for="smtp-return_path">Return-Path</label>', $html );
+	}
+
 	public function test_the_form_to_edit_a_connection_keeps_its_id_and_never_prints_the_password() {
 		$this->add_connection();
 		$_GET['connection'] = 'sponsors';
@@ -200,6 +212,18 @@ class Connections_Tab_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'value="smtp.sponsors.example"', $html );
 		$this->assertStringNotContainsString( 'sponsors-secret', $html );
 		$this->assertStringNotContainsString( 'connection_is_new', $html );
+	}
+
+	public function test_the_fields_of_a_connection_are_linked_to_their_descriptions() {
+		$this->add_connection();
+		$_GET['connection'] = 'sponsors';
+
+		$html = $this->render();
+
+		$this->assertMatchesRegularExpression( '/id="smtp-connection-label"[^>]*aria-describedby="smtp-connection-label-description"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-password"[^>]*aria-describedby="smtp-password-description"/s', $html );
+		$this->assertDoesNotMatchRegularExpression( '/placeholder=/', $html );
+		$this->assert_descriptions_resolve( $html );
 	}
 
 	public function test_an_unknown_connection_shows_the_default_one() {
