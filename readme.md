@@ -234,9 +234,14 @@ Set up and check a site without the admin screen:
 ```bash
 wp smtp settings set host=smtp.example.com port=587 encryption=tls username=me@example.com
 printf '%s' "$SMTP_PASSWORD" | wp smtp settings set password=-
-wp smtp settings set auth=no --remove-secret=password
 wp smtp test someone@example.com
 wp smtp status --format=json
+```
+
+To switch authentication off later and delete the saved password:
+
+```bash
+wp smtp settings set auth=no --remove-secret=password
 ```
 
 | Command | Description |
