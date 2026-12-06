@@ -7,6 +7,8 @@
 
 namespace WordPress\SMTP;
 
+use WordPress\SMTP\Alerts\Alert_Settings;
+
 /**
  * Integrates the email log with the WordPress privacy tools.
  *
@@ -40,14 +42,25 @@ class Privacy {
 	private $repository;
 
 	/**
+	 * Alert settings.
+	 *
+	 * @since 1.3.0
+	 * @var Alert_Settings
+	 */
+	private $alert_settings;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Added the `$alert_settings` parameter.
 	 *
-	 * @param Log_Repository $repository Log repository.
+	 * @param Log_Repository $repository     Log repository.
+	 * @param Alert_Settings $alert_settings Alert settings.
 	 */
-	public function __construct( Log_Repository $repository ) {
-		$this->repository = $repository;
+	public function __construct( Log_Repository $repository, Alert_Settings $alert_settings ) {
+		$this->repository     = $repository;
+		$this->alert_settings = $alert_settings;
 	}
 
 	/**
@@ -205,6 +218,19 @@ class Privacy {
 		}
 
 		$text .= "\n\n" . __( 'The log is only visible to administrators. Log entries sent to an email address are included when that person requests an export of their personal data, and deleted when they request its erasure.', 'smtp' );
+
+		$services = array();
+		foreach ( $this->alert_settings->get_active_channels() as $channel ) {
+			$services[] = $channel->get_label();
+		}
+
+		if ( array() !== $services ) {
+			$text .= "\n\n" . sprintf(
+				/* translators: %s: list of services, for example Slack */
+				_n( 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to this external service: %s.', 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to these external services: %s.', count( $services ), 'smtp' ),
+				implode( wp_get_list_item_separator(), $services )
+			);
+		}
 
 		return $text;
 	}
