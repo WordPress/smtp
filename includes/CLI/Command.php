@@ -9,6 +9,7 @@ namespace WordPress\SMTP\CLI;
 
 use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Error_Hints;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Settings;
 
 /**
@@ -35,16 +36,26 @@ class Command {
 	private $test_email;
 
 	/**
+	 * Log settings.
+	 *
+	 * @since 1.3.0
+	 * @var Log_Settings
+	 */
+	private $log_settings;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
 	 *
-	 * @param Settings   $settings   Settings.
-	 * @param Test_Email $test_email Test email sender.
+	 * @param Settings          $settings   Settings.
+	 * @param Test_Email        $test_email Test email sender.
+	 * @param Log_Settings|null $log_settings Optional. Log settings. Default the stored settings.
 	 */
-	public function __construct( Settings $settings, Test_Email $test_email ) {
-		$this->settings   = $settings;
-		$this->test_email = $test_email;
+	public function __construct( Settings $settings, Test_Email $test_email, ?Log_Settings $log_settings = null ) {
+		$this->settings     = $settings;
+		$this->test_email   = $test_email;
+		$this->log_settings = $log_settings ?? new Log_Settings();
 	}
 
 	/**
@@ -96,6 +107,12 @@ class Command {
 				'source' => $this->settings->get_source( $key ),
 			);
 		}
+
+		$rows[] = array(
+			'field'  => 'log_retention_days',
+			'value'  => (string) $this->log_settings->get_configured_days(),
+			'source' => $this->log_settings->get_source(),
+		);
 
 		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'field', 'value', 'source' ) );
 	}

@@ -15,6 +15,7 @@ use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Described_Fields;
@@ -536,6 +537,54 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'No emails logged yet.', $html );
 		$this->assertStringContainsString( 'never stored', $html );
+	}
+
+	public function test_the_log_tab_has_a_retention_form() {
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'name="smtp_log_settings[retention_days]"', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="30"/s', $html );
+		$this->assertStringContainsString( "name='option_page' value='smtp_log'", $html );
+		$this->assertStringNotContainsString( 'Defined by the', $html );
+	}
+
+	public function test_the_log_tab_shows_the_saved_retention() {
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 0 ) );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="0"/s', $this->render( 'log' ) );
+	}
+
+	public function test_the_log_tab_locks_the_retention_defined_by_a_constant() {
+		define( 'SMTP_TESTS_ADMIN_RETENTION_LOCKED', 7 );
+		$this->admin_page = $this->create_admin_page_with_log_settings( new Log_Settings( 'SMTP_TESTS_ADMIN_RETENTION_LOCKED' ) );
+
+		$html = $this->render( 'log' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="7"[^>]*disabled/s', $html );
+		$this->assertStringContainsString( '<code>SMTP_LOG_RETENTION_DAYS</code>', $html );
+	}
+
+	public function test_the_log_tab_mentions_a_filter_that_overrides_the_retention() {
+		add_filter(
+			'smtp_log_retention_days',
+			static function () {
+				return 5;
+			}
+		);
+
+		$this->assertStringContainsString( 'Another plugin keeps entries for 5 days instead.', $this->render( 'log' ) );
+	}
+
+	public function test_registers_the_log_settings_option() {
+		$this->admin_page->register_settings();
+
+		$this->assertArrayHasKey( Log_Settings::OPTION, get_registered_settings() );
+	}
+
+	private function create_admin_page_with_log_settings( Log_Settings $log_settings ): Admin_Page {
+		$settings = new Settings( new Provider_Registry(), new Credentials() );
+
+		return new Admin_Page( $settings, new Provider_Registry(), new Log_Repository(), WP_SMTP_MAIN_FILE, new Delivery_Tracker( $settings ), null, null, $log_settings );
 	}
 
 	public function test_the_settings_tab_warns_when_saved_settings_are_incomplete() {

@@ -40,16 +40,27 @@ class Logger {
 	private $tracker;
 
 	/**
+	 * Log settings.
+	 *
+	 * @since 1.3.0
+	 * @var Log_Settings
+	 */
+	private $settings;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Added the `$settings` parameter.
 	 *
-	 * @param Log_Repository   $repository Log repository.
-	 * @param Delivery_Tracker $tracker    Delivery tracker.
+	 * @param Log_Repository    $repository Log repository.
+	 * @param Delivery_Tracker  $tracker    Delivery tracker.
+	 * @param Log_Settings|null $settings   Optional. Log settings. Default the stored settings.
 	 */
-	public function __construct( Log_Repository $repository, Delivery_Tracker $tracker ) {
+	public function __construct( Log_Repository $repository, Delivery_Tracker $tracker, ?Log_Settings $settings = null ) {
 		$this->repository = $repository;
 		$this->tracker    = $tracker;
+		$this->settings   = $settings ?? new Log_Settings();
 	}
 
 	/**
@@ -100,14 +111,7 @@ class Logger {
 	 * @since 1.2.0
 	 */
 	public function purge() {
-		/**
-		 * Filters the number of days email log entries are kept.
-		 *
-		 * @since 1.2.0
-		 *
-		 * @param int $days Number of days. Default 30.
-		 */
-		$days = (int) apply_filters( 'smtp_log_retention_days', self::DEFAULT_RETENTION_DAYS );
+		$days = $this->settings->get_retention_days();
 
 		if ( $days > 0 && false === $this->repository->purge( $days ) ) {
 			_doing_it_wrong( __METHOD__, esc_html__( 'The email log could not be purged because the database query failed.', 'smtp' ), '1.3.0' );

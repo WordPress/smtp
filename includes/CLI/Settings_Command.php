@@ -7,6 +7,7 @@
 
 namespace WordPress\SMTP\CLI;
 
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 
@@ -23,6 +24,13 @@ class Settings_Command {
 	 * @since 1.2.0
 	 */
 	const READ_FROM_STDIN = '-';
+
+	/**
+	 * Setting key of the number of days email log entries are kept.
+	 *
+	 * @since 1.3.0
+	 */
+	const LOG_RETENTION_KEY = 'log_retention_days';
 
 	/**
 	 * Settings.
@@ -49,6 +57,14 @@ class Settings_Command {
 	private $input;
 
 	/**
+	 * Log settings.
+	 *
+	 * @since 1.3.0
+	 * @var Log_Settings
+	 */
+	private $log_settings;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
@@ -56,11 +72,13 @@ class Settings_Command {
 	 * @param Settings          $settings Settings.
 	 * @param Provider_Registry $registry Provider registry.
 	 * @param resource|null     $input    Stream that secrets are read from. Defaults to STDIN.
+	 * @param Log_Settings|null $log_settings Optional. Log settings. Default the stored settings.
 	 */
-	public function __construct( Settings $settings, Provider_Registry $registry, $input = null ) {
-		$this->settings = $settings;
-		$this->registry = $registry;
-		$this->input    = $input ?? STDIN;
+	public function __construct( Settings $settings, Provider_Registry $registry, $input = null, ?Log_Settings $log_settings = null ) {
+		$this->settings     = $settings;
+		$this->registry     = $registry;
+		$this->input        = $input ?? STDIN;
+		$this->log_settings = $log_settings ?? new Log_Settings();
 	}
 
 	/**
@@ -74,13 +92,14 @@ class Settings_Command {
 	 * ## OPTIONS
 	 *
 	 * <setting>...
-	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys.
+	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever.
 	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp smtp settings set host=smtp.example.com port=587 encryption=tls username=me@example.com
 	 *     printf '%s' "$SMTP_PASSWORD" | wp smtp settings set password=-
 	 *     wp smtp settings set from_email=me@example.com from_name="My site" force_from_email=yes force_from_name=yes
+	 *     wp smtp settings set log_retention_days=90
 	 *
 	 * @since 1.2.0
 	 *
@@ -88,7 +107,14 @@ class Settings_Command {
 	 */
 	public function set( $args ) {
 		$input = $this->parse( $args );
-		$slug  = $this->settings->get_provider_slug();
+		$days  = null;
+
+		if ( isset( $input[ self::LOG_RETENTION_KEY ] ) ) {
+			$days = $this->validate_retention( $input[ self::LOG_RETENTION_KEY ] );
+			unset( $input[ self::LOG_RETENTION_KEY ] );
+		}
+
+		$slug = $this->settings->get_provider_slug();
 
 		if ( isset( $input['provider'] ) ) {
 			if ( null === $this->registry->get( $input['provider'] ) ) {
@@ -132,13 +158,42 @@ class Settings_Command {
 			$values[ $secret ] = $this->read_secret( $fields[ $secret ]['label'] );
 		}
 
-		$this->settings->update( $values );
+		// Nothing is saved before every value was validated.
+		if ( null !== $days ) {
+			$this->log_settings->update( $days );
+		}
 
-		if ( ! $this->settings->is_configured() ) {
-			\WP_CLI::warning( __( 'The provider is still missing required settings, so emails are not sent through it yet.', 'smtp' ) );
+		if ( array() !== $values ) {
+			$this->settings->update( $values );
+
+			if ( ! $this->settings->is_configured() ) {
+				\WP_CLI::warning( __( 'The provider is still missing required settings, so emails are not sent through it yet.', 'smtp' ) );
+			}
 		}
 
 		\WP_CLI::success( __( 'Settings saved.', 'smtp' ) );
+	}
+
+	/**
+	 * Validates the number of days to keep log entries.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $value Value from the command line.
+	 * @return int Number of days.
+	 */
+	private function validate_retention( string $value ): int {
+		if ( $this->log_settings->is_locked() ) {
+			/* translators: 1: setting key, 2: constant name */
+			\WP_CLI::error( sprintf( __( 'The setting "%1$s" is defined by the constant %2$s.', 'smtp' ), self::LOG_RETENTION_KEY, Log_Settings::RETENTION_CONSTANT ) );
+		}
+
+		if ( ! ctype_digit( $value ) || strlen( $value ) > 5 ) {
+			/* translators: %s: setting key */
+			\WP_CLI::error( sprintf( __( 'Invalid value for "%s".', 'smtp' ), self::LOG_RETENTION_KEY ) );
+		}
+
+		return (int) $value;
 	}
 
 	/**
