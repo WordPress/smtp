@@ -7,7 +7,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 **SMTP** is a minimal, community-maintained WordPress plugin that sends the emails of a site through an SMTP server. It is designed to follow WordPress.org canonical plugin conventions (slug and text domain `smtp`, owned by `wordpressdotorg`).
 
 - Settings under _Tools > SMTP_: provider, host, port, encryption, authentication, From email and name (each can be forced), Return-Path and Reply-To.
-- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`). A constant overrides the saved value and locks the field.
+- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`, `SMTP_LOG_RETENTION_DAYS`). A constant overrides the saved value and locks the field.
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - A test email tab that shows the connection log with credentials redacted.
@@ -38,6 +38,7 @@ smtp/
 │   ├── Transport_PHPMailer.php # PHPMailer that hands the email to a provider send callback
 │   ├── Delivery_Tracker.php  # Detects when another plugin delivers the email instead of this one
 │   ├── Log_Repository.php    # Log table schema (dbDelta) and queries
+│   ├── Log_Settings.php      # Days to keep log entries: constant > saved value (smtp_log_settings) > 30, then the smtp_log_retention_days filter
 │   ├── Logger.php            # wp_mail_succeeded / wp_mail_failed listeners and retention purge
 │   ├── Privacy.php           # Personal data exporter and eraser for the log, privacy policy text
 │   ├── Alerts/               # Failure alerts sent outside of email
@@ -143,7 +144,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - Table `{prefix}smtp_logs`, created with `dbDelta()` by `Log_Repository::maybe_upgrade()` (schema version in the `smtp_db_version` option).
 - Only metadata is stored: recipient, subject, status, error, provider and connection. **Never store the message body, headers or attachments.**
 - The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings and Test tabs warn when another plugin controls outgoing email.
-- Entries older than 30 days are deleted daily by the `smtp_purge_logs` cron event.
+- Entries older than the retention are deleted daily by the `smtp_purge_logs` cron event. `Log_Settings` is the only class that knows the retention: `SMTP_LOG_RETENTION_DAYS` constant (locks the field), then the value saved in the `smtp_log_settings` option from the Email log tab or `wp smtp settings set log_retention_days=N`, then 30. `0` keeps entries forever. The `smtp_log_retention_days` filter runs last. `Logger` and `Privacy` both read it from `Log_Settings`, so the privacy policy text stays in sync.
 - `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user meta, and it comes back when a newer email fails.
 - `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by recipient address, and adds suggested text to the privacy policy guide. Keep that text in sync with what the log stores.
 
@@ -162,7 +163,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 - `smtp_providers` (filter): add or modify providers.
 - `smtp_log_enabled` (filter): return `false` to skip logging an email. Receives the mail data and the status.
-- `smtp_log_retention_days` (filter): days to keep log entries. Default `30`; `0` or less disables the purge.
+- `smtp_log_retention_days` (filter): days to keep log entries. Receives the days from the constant, the saved setting or the default `30`, and runs last; `0` or less disables the purge.
 - `smtp_failure_notice_period` (filter): seconds the recent failures admin notice looks back. Default one day.
 - `smtp_rate_limits` (filter): change the sending limits of a provider. Receives the limits, the provider slug and the connection ID.
 - `smtp_connection_for_email` (filter): pick the connection an email is sent through. Receives the connection ID (`default`) and the mail data.

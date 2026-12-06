@@ -7,6 +7,7 @@
 
 use WordPress\SMTP\CLI\Settings_Command;
 use WordPress\SMTP\Credentials;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 
@@ -187,6 +188,63 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 
 	public function test_set_rejects_an_unknown_setting() {
 		$this->assert_set_fails( array( 'host=smtp.example.com', 'nope=1' ), 'Unknown setting "nope"' );
+	}
+
+	public function test_set_lists_the_log_retention_in_the_unknown_setting_error() {
+		$this->assert_set_fails( array( 'nope=1' ), 'log_retention_days' );
+	}
+
+	public function test_set_saves_the_log_retention() {
+		$this->run_set( array( 'log_retention_days=90' ) );
+
+		$this->assertSame( array( 'retention_days' => 90 ), get_option( Log_Settings::OPTION ) );
+		$this->assertCount( 1, WP_CLI::$successes );
+	}
+
+	public function test_set_saves_zero_log_retention() {
+		$this->run_set( array( 'log_retention_days=0' ) );
+
+		$this->assertSame( array( 'retention_days' => 0 ), get_option( Log_Settings::OPTION ) );
+	}
+
+	public function test_set_saves_the_log_retention_with_other_settings() {
+		$this->run_set( array( 'host=smtp.example.com', 'log_retention_days=14' ) );
+
+		$this->assertSame( 'smtp.example.com', $this->settings->get( 'host' ) );
+		$this->assertSame( array( 'retention_days' => 14 ), get_option( Log_Settings::OPTION ) );
+	}
+
+	/**
+	 * @dataProvider data_invalid_retention
+	 */
+	public function test_set_rejects_an_invalid_log_retention( string $value ) {
+		$this->assert_set_fails( array( 'host=smtp.example.com', 'log_retention_days=' . $value ), 'Invalid value for "log_retention_days"' );
+		$this->assertFalse( get_option( Log_Settings::OPTION ) );
+	}
+
+	public function data_invalid_retention(): array {
+		return array(
+			'negative' => array( '-1' ),
+			'text'     => array( 'abc' ),
+			'decimal'  => array( '1.5' ),
+			'empty'    => array( '' ),
+			'too long' => array( '123456' ),
+		);
+	}
+
+	public function test_set_rejects_a_log_retention_defined_by_a_constant() {
+		define( 'SMTP_TESTS_CLI_RETENTION_LOCKED', 7 );
+
+		$before = get_option( Log_Settings::OPTION );
+
+		try {
+			( new Settings_Command( $this->settings, new Provider_Registry(), null, new Log_Settings( 'SMTP_TESTS_CLI_RETENTION_LOCKED' ) ) )->set( array( 'log_retention_days=90' ) );
+			$this->fail( 'Expected the command to fail.' );
+		} catch ( RuntimeException $error ) {
+			$this->assertStringContainsString( Log_Settings::RETENTION_CONSTANT, $error->getMessage() );
+		}
+
+		$this->assertSame( $before, get_option( Log_Settings::OPTION ) );
 	}
 
 	public function test_set_rejects_an_unknown_provider() {
