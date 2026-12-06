@@ -111,6 +111,21 @@ class Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'database', $rows['log_retention_days']['source'] );
 	}
 
+	public function test_status_reports_the_effective_log_retention() {
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
+		add_filter(
+			'smtp_log_retention_days',
+			static function () {
+				return 5;
+			}
+		);
+
+		$rows = $this->get_status_rows();
+
+		$this->assertSame( '5', $rows['log_retention_days']['value'] );
+		$this->assertSame( 'filter', $rows['log_retention_days']['source'] );
+	}
+
 	public function test_status_never_prints_the_password() {
 		$this->credentials->set( 'password', 's3cret-value' );
 

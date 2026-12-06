@@ -64,7 +64,8 @@ class Log_Settings {
 	/**
 	 * Returns the configured number of days, before the `smtp_log_retention_days` filter.
 	 *
-	 * Order: constant, saved value, default. `0` keeps entries forever.
+	 * Order: constant, saved value, default. `0` keeps entries forever. A constant that is not
+	 * a whole number of days, 0 or more, falls back to the default, so a typo never stops the purge.
 	 *
 	 * @since 1.3.0
 	 *
@@ -72,7 +73,13 @@ class Log_Settings {
 	 */
 	public function get_configured_days(): int {
 		if ( $this->is_locked() ) {
-			return max( 0, (int) constant( $this->constant ) );
+			$days = constant( $this->constant );
+
+			if ( is_int( $days ) && $days >= 0 ) {
+				return $days;
+			}
+
+			return is_string( $days ) && ctype_digit( $days ) ? (int) $days : Logger::DEFAULT_RETENTION_DAYS;
 		}
 
 		$saved = get_option( self::OPTION, array() );
@@ -167,6 +174,6 @@ class Log_Settings {
 	 * @param int $days Number of days. `0` keeps entries forever.
 	 */
 	public function update( int $days ) {
-		update_option( self::OPTION, array( 'retention_days' => max( 0, $days ) ), false );
+		update_option( self::OPTION, array( 'retention_days' => max( 0, $days ) ) );
 	}
 }

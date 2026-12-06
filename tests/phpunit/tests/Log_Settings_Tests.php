@@ -43,6 +43,46 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'constant', $settings->get_source() );
 	}
 
+	/**
+	 * @dataProvider data_invalid_constants
+	 */
+	public function test_an_invalid_constant_falls_back_to_the_default( string $name, $value ) {
+		define( $name, $value );
+
+		$settings = new Log_Settings( $name );
+
+		$this->assertTrue( $settings->is_locked() );
+		$this->assertSame( 30, $settings->get_configured_days() );
+	}
+
+	public function data_invalid_constants(): array {
+		return array(
+			'negative' => array( 'SMTP_TESTS_LOG_RETENTION_NEGATIVE', -1 ),
+			'text'     => array( 'SMTP_TESTS_LOG_RETENTION_TEXT', 'abc' ),
+			'decimal'  => array( 'SMTP_TESTS_LOG_RETENTION_DECIMAL', 1.5 ),
+			'empty'    => array( 'SMTP_TESTS_LOG_RETENTION_EMPTY', '' ),
+			'boolean'  => array( 'SMTP_TESTS_LOG_RETENTION_BOOLEAN', true ),
+		);
+	}
+
+	public function test_a_numeric_string_constant_is_accepted() {
+		define( 'SMTP_TESTS_LOG_RETENTION_STRING', '14' );
+
+		$this->assertSame( 14, ( new Log_Settings( 'SMTP_TESTS_LOG_RETENTION_STRING' ) )->get_configured_days() );
+	}
+
+	public function test_a_zero_constant_keeps_entries_forever() {
+		define( 'SMTP_TESTS_LOG_RETENTION_ZERO', 0 );
+
+		$this->assertSame( 0, ( new Log_Settings( 'SMTP_TESTS_LOG_RETENTION_ZERO' ) )->get_configured_days() );
+	}
+
+	public function test_update_autoloads_the_option_like_the_settings_form() {
+		( new Log_Settings() )->update( 60 );
+
+		$this->assertArrayHasKey( Log_Settings::OPTION, wp_load_alloptions() );
+	}
+
 	public function test_the_filter_runs_last() {
 		define( 'SMTP_TESTS_LOG_RETENTION_FILTERED', 7 );
 		add_filter(
@@ -67,6 +107,8 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 	 * @dataProvider invalid_values
 	 */
 	public function test_sanitize_resets_an_invalid_value_to_the_default( $value ) {
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+
 		$result = ( new Log_Settings() )->sanitize( array( 'retention_days' => $value ) );
 
 		$this->assertSame( array( 'retention_days' => 30 ), $result );

@@ -190,6 +190,10 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 		$this->assert_set_fails( array( 'host=smtp.example.com', 'nope=1' ), 'Unknown setting "nope"' );
 	}
 
+	public function test_set_lists_the_log_retention_in_the_unknown_setting_error() {
+		$this->assert_set_fails( array( 'nope=1' ), 'log_retention_days' );
+	}
+
 	public function test_set_saves_the_log_retention() {
 		$this->run_set( array( 'log_retention_days=90' ) );
 

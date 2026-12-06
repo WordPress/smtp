@@ -136,7 +136,7 @@ class Settings_Command {
 
 			if ( ! isset( $fields[ $key ] ) ) {
 				/* translators: 1: setting key, 2: comma-separated list of setting keys */
-				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_keys( $fields ) ) ) );
+				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY ) ) ) ) );
 			}
 
 			if ( $this->settings->is_locked( $fields[ $key ] ) ) {

@@ -108,10 +108,12 @@ class Command {
 			);
 		}
 
+		// The effective value: a `smtp_log_retention_days` callback overrides every other source.
+		$days   = $this->log_settings->get_retention_days();
 		$rows[] = array(
 			'field'  => 'log_retention_days',
-			'value'  => (string) $this->log_settings->get_configured_days(),
-			'source' => $this->log_settings->get_source(),
+			'value'  => (string) $days,
+			'source' => $days === $this->log_settings->get_configured_days() ? $this->log_settings->get_source() : 'filter',
 		);
 
 		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'field', 'value', 'source' ) );
