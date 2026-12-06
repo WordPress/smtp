@@ -205,6 +205,8 @@ class WhatsApp_Channel_Tests extends WP_UnitTestCase {
 		$this->assertSame( 0, $args['redirection'] );
 		$this->assertTrue( $args['reject_unsafe_urls'] );
 		$this->assertSame( 'Bearer ' . self::TOKEN, $args['headers']['Authorization'] );
+		$this->assertSame( 'application/json; charset=utf-8', $args['headers']['Content-Type'] );
+		$this->assertSame( 'WordPress-SMTP/' . WP_SMTP_VERSION, $args['user-agent'] );
 
 		$body = json_decode( $args['body'], true );
 		$this->assertSame( 'whatsapp', $body['messaging_product'] );
@@ -273,7 +275,8 @@ class WhatsApp_Channel_Tests extends WP_UnitTestCase {
 		$parameters = $this->sent_parameters();
 
 		$this->assertCount( 6, $parameters );
-		$this->assertStringContainsString( 'test alert', $parameters[1] );
+		$this->assertStringContainsString( 'Test alert from', $parameters[1] );
+		$this->assertSame( '-', $parameters[5] );
 		$this->assertNotContains( '', $parameters );
 	}
 
@@ -291,9 +294,8 @@ class WhatsApp_Channel_Tests extends WP_UnitTestCase {
 				wp_json_encode(
 					array(
 						'error' => array(
-							'message'    => 'Invalid OAuth access token ' . self::TOKEN,
-							'code'       => 190,
-							'error_data' => array( 'details' => 'Session has expired' ),
+							'message' => 'Invalid OAuth access token ' . self::TOKEN,
+							'code'    => 190,
 						),
 					)
 				)
@@ -305,8 +307,29 @@ class WhatsApp_Channel_Tests extends WP_UnitTestCase {
 		$this->assertWPError( $result );
 		$this->assertStringContainsString( 'HTTP 401', $result->get_error_message() );
 		$this->assertStringContainsString( 'Invalid OAuth access token [redacted]', $result->get_error_message() );
-		$this->assertStringContainsString( 'Session has expired', $result->get_error_message() );
 		$this->assertStringNotContainsString( self::TOKEN, $result->get_error_message() );
+	}
+
+	public function test_send_removes_the_phone_number_id_from_an_error() {
+		$this->responses = array( $this->response( 400, '{"error":{"message":"Unsupported post request on 106540352242922"}}' ) );
+
+		$result = $this->channel->send( new Alert( Alert::TYPE_TEST ), $this->values() );
+
+		$this->assertWPError( $result );
+		$this->assertStringContainsString( 'Unsupported post request on [redacted]', $result->get_error_message() );
+		$this->assertStringNotContainsString( '106540352242922', $result->get_error_message() );
+	}
+
+	public function test_send_explains_a_rate_limit() {
+		$this->responses = array(
+			array_merge( $this->response( 429, '{}' ), array( 'headers' => array( 'retry-after' => '30' ) ) ),
+		);
+
+		$result = $this->channel->send( new Alert( Alert::TYPE_TEST ), $this->values() );
+
+		$this->assertWPError( $result );
+		$this->assertStringContainsString( 'rate limiting', $result->get_error_message() );
+		$this->assertStringContainsString( '30 seconds', $result->get_error_message() );
 	}
 
 	public function test_send_handles_a_response_that_is_not_json() {

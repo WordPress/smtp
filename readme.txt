@@ -63,7 +63,7 @@ Recipients: {{3}}
 Subject: {{4}}
 Failures since the previous alert: {{5}}
 Open {{6}} to see the email log.`
-3. Under _Tools > SMTP > Alerts_, pick _WhatsApp_ and enter the access token, the phone number ID, up to 5 recipient numbers, the template name and its language code.
+3. Under _Tools > SMTP > Alerts_, pick _WhatsApp_ and enter the access token, the phone number ID, up to 3 recipient numbers, the template name and its language code.
 4. Save, then send a test alert.
 
 The body of the template needs exactly these six variables: site name, error, recipients of the failed email, its subject, number of failures and link to the email log. Meta limits the length of the whole message, so keep your own text short. A successful test means WhatsApp accepted the message; delivery problems are shown in WhatsApp Manager.

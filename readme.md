@@ -290,7 +290,7 @@ The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, b
 
 - Pick the channel in _Send failure alerts via_ (`None` by default). Only the fields of the selected channel are shown, and alerts are sent once it is configured. The fields of the other channels are kept.
 - The Slack webhook URL and the WhatsApp access token are stored as secrets through `Credentials` and never printed back.
-- WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 5 numbers. A success means the API accepted the message, not that it was delivered.
+- WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 3 numbers. A success means the API accepted the message, not that it was delivered.
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
 - When an alert cannot be delivered, the error is shown in the tab. It never triggers another alert.
 - The message contains the error, the recipients and the subject (the same metadata as the email log), and a link to the failed entries of the log.

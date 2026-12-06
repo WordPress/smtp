@@ -7,8 +7,6 @@
 
 namespace WordPress\SMTP\Alerts;
 
-use WordPress\SMTP\Admin\Admin_Page;
-
 /**
  * Sends alerts to WhatsApp numbers through the Meta WhatsApp Cloud API.
  *
@@ -17,14 +15,7 @@ use WordPress\SMTP\Admin\Admin_Page;
  *
  * @since 1.3.0
  */
-class WhatsApp_Channel implements Alert_Channel {
-
-	/**
-	 * Seconds to wait for each message, kept short so a slow API never delays the request that sent the email.
-	 *
-	 * @since 1.3.0
-	 */
-	const TIMEOUT = 5;
+class WhatsApp_Channel extends Http_Channel {
 
 	/**
 	 * Graph API version.
@@ -38,7 +29,7 @@ class WhatsApp_Channel implements Alert_Channel {
 	 *
 	 * @since 1.3.0
 	 */
-	const MAX_RECIPIENTS = 5;
+	const MAX_RECIPIENTS = 3;
 
 	/**
 	 * Template language used when none is set.
@@ -264,17 +255,22 @@ class WhatsApp_Channel implements Alert_Channel {
 	 * @return string[] Site name, error, recipients, subject, number of failures and log link.
 	 */
 	private function build_parameters( Alert $alert ): array {
-		$error = Alert::TYPE_TEST === $alert->get_type()
-			? __( 'This is a test alert. Alerts about failed emails will be sent here.', 'smtp' )
-			: $alert->get_error();
+		$message = new Alert_Message( $alert );
+
+		if ( Alert::TYPE_TEST === $alert->get_type() ) {
+			$error = trim( sprintf( $message->get_title(), $message->get_site_name() ) . ' ' . $message->get_summary() );
+		} else {
+			$error = $alert->get_error();
+		}
 
 		return array(
-			self::clean_parameter( wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ), 60 ),
+			self::clean_parameter( $message->get_site_name(), 60 ),
 			self::clean_parameter( $error, 250 ),
 			self::clean_parameter( implode( ', ', $alert->get_recipients() ), 150 ),
 			self::clean_parameter( $alert->get_subject(), 150 ),
 			(string) $alert->get_failures(),
-			add_query_arg( 'status', 'failed', Admin_Page::get_url( 'log' ) ),
+			// A test alert has no log link, and a template variable can not be empty.
+			'' !== $message->get_log_url() ? $message->get_log_url() : '-',
 		);
 	}
 
@@ -288,44 +284,10 @@ class WhatsApp_Channel implements Alert_Channel {
 	 * @return true|\WP_Error True when accepted, an error without the access token otherwise.
 	 */
 	private function post_message( array $values, array $message ) {
-		$response = wp_safe_remote_post(
+		return $this->post_json(
 			'https://graph.facebook.com/' . self::API_VERSION . '/' . $values['phone_number_id'] . '/messages',
-			array(
-				'timeout'     => self::TIMEOUT,
-				// A redirect must not carry the token somewhere else.
-				'redirection' => 0,
-				'headers'     => array(
-					'Authorization' => 'Bearer ' . $values['access_token'],
-					'Content-Type'  => 'application/json; charset=utf-8',
-				),
-				'body'        => (string) wp_json_encode( $message ),
-			)
-		);
-
-		if ( is_wp_error( $response ) ) {
-			$error = $response->get_error_message();
-		} else {
-			$code = (int) wp_remote_retrieve_response_code( $response );
-			if ( 200 === $code ) {
-				return true;
-			}
-
-			$body    = json_decode( wp_remote_retrieve_body( $response ), true );
-			$details = array_filter(
-				array(
-					$body['error']['message'] ?? '',
-					$body['error']['error_data']['details'] ?? '',
-				),
-				'is_string'
-			);
-
-			/* translators: %d: HTTP status code */
-			$error = trim( sprintf( __( 'HTTP %d', 'smtp' ), $code ) . ' ' . implode( ' ', $details ) );
-		}
-
-		return new \WP_Error(
-			'smtp_whatsapp_http_error',
-			sanitize_text_field( str_replace( $values['access_token'], '[redacted]', $error ) )
+			$message,
+			array( 'Authorization' => 'Bearer ' . $values['access_token'] )
 		);
 	}
 
@@ -411,9 +373,7 @@ class WhatsApp_Channel implements Alert_Channel {
 	private static function clean_parameter( string $text, int $length ): string {
 		$text = trim( (string) preg_replace( '/[\x00-\x20\x7F]+/', ' ', $text ) );
 
-		if ( mb_strlen( $text, 'UTF-8' ) > $length ) {
-			$text = mb_substr( $text, 0, $length - 1, 'UTF-8' ) . '…';
-		}
+		$text = Alert_Message::truncate( $text, $length );
 
 		return '' === $text ? '-' : $text;
 	}
