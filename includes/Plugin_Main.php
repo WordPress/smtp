@@ -11,6 +11,7 @@ use WordPress\SMTP\Admin\Admin_Page;
 use WordPress\SMTP\Admin\Alerts_Tab;
 use WordPress\SMTP\Admin\Connections_Tab;
 use WordPress\SMTP\Admin\Failure_Notice;
+use WordPress\SMTP\Admin\Log_Actions;
 use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Dispatcher;
@@ -102,6 +103,9 @@ class Plugin_Main {
 
 			$test_email = new Test_Email( $settings, $tracker, $connections );
 			$test_email->add_hooks();
+
+			$log_actions = new Log_Actions( $repository );
+			$log_actions->add_hooks();
 
 			$failure_notice = new Failure_Notice( $repository );
 			$failure_notice->add_hooks();

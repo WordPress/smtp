@@ -453,13 +453,22 @@ class Admin_Page {
 
 		$table = new Log_List_Table( $this->repository, $this->registry, $this->connections_tab ? $this->connections_tab->get_connections() : null );
 		$table->prepare_items();
+
+		$notice = Log_Actions::get_notice();
+		if ( $notice ) {
+			printf( '<div class="notice notice-%1$s inline is-dismissible"><p>%2$s</p></div>', esc_attr( $notice['type'] ), esc_html( $notice['message'] ) );
+		}
 		?>
 		<p>
 			<?php esc_html_e( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
 		</p>
 		<?php
 		$table->views();
-		$table->display();
+		?>
+		<form method="post" action="<?php echo esc_url( self::get_url( 'log' ) ); ?>">
+			<?php $table->display(); ?>
+		</form>
+		<?php
 	}
 
 	/**

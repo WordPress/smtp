@@ -346,12 +346,43 @@ class Log_Repository {
 	public function purge( int $days ) {
 		global $wpdb;
 
-		$cutoff  = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
+		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
+
+		return $this->delete_in_batches( $wpdb->prepare( 'created_at < %s', $cutoff ), 'created_at, id' );
+	}
+
+	/**
+	 * Deletes every entry.
+	 *
+	 * Uses the same batches as the purge, instead of a `TRUNCATE` or one unbounded `DELETE`.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return int|false Number of deleted entries, or false when a query failed.
+	 */
+	public function clear() {
+		return $this->delete_in_batches( '1=1', 'id' );
+	}
+
+	/**
+	 * Deletes the entries that match a condition, one batch at a time.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $where Prepared SQL condition.
+	 * @param string $order Columns to order by. A fixed order keeps the batches safe under statement based replication.
+	 * @return int|false Number of deleted entries, or false when a query failed.
+	 */
+	private function delete_in_batches( string $where, string $order ) {
+		global $wpdb;
+
 		$table   = $this->get_table_name();
 		$deleted = 0;
 
 		do {
-			$count = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s ORDER BY created_at, id LIMIT %d", $cutoff, self::PURGE_BATCH_SIZE ) );
+			// The condition is prepared by the caller and the order is a fixed string.
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$count = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE {$where} ORDER BY {$order} LIMIT %d", self::PURGE_BATCH_SIZE ) );
 
 			if ( false === $count ) {
 				return false;
