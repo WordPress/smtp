@@ -308,7 +308,6 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( 1, $this->repository->count_network( $tables, 'failed' ) );
 		$this->assertSame( 'Other site', $this->repository->get_network_items( $tables, 'failed', 20, 0 )[0]['subject'] );
-		$this->assertSame( array( $site ), array_keys( $this->repository->get_network_tables( $site ) ) );
 	}
 
 	public function test_network_items_paginate() {
@@ -337,5 +336,110 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( $site, $this->repository->get_network_tables() );
 		$this->assertSame( array(), $this->repository->get_network_items( array(), '', 20, 0 ) );
 		$this->assertSame( 0, $this->repository->count_network( array() ) );
+	}
+
+	public function test_network_items_page_across_sites_in_order() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$site = self::factory()->blog->create();
+		$this->add_site_entry( get_current_blog_id(), 'sent', 'A1' );
+		$this->add_site_entry( $site, 'sent', 'B1' );
+		$this->add_site_entry( get_current_blog_id(), 'sent', 'A2' );
+		$this->add_site_entry( $site, 'sent', 'B2' );
+		$this->add_site_entry( get_current_blog_id(), 'sent', 'A3' );
+
+		global $wpdb;
+		foreach ( $this->repository->get_network_tables() as $table ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET created_at = %s", '2026-01-01 00:00:00' ) );
+		}
+
+		$tables = $this->repository->get_network_tables();
+		$all    = wp_list_pluck( $this->repository->get_network_items( $tables, '', 5, 0 ), 'subject' );
+
+		$this->assertCount( 5, $all );
+		$this->assertSame( array_slice( $all, 2, 2 ), wp_list_pluck( $this->repository->get_network_items( $tables, '', 2, 2 ), 'subject' ) );
+		$this->assertSame( array_slice( $all, 4 ), wp_list_pluck( $this->repository->get_network_items( $tables, '', 2, 4 ), 'subject' ) );
+	}
+
+	public function test_network_count_adds_the_count_of_each_site() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$site = self::factory()->blog->create();
+		$this->add_site_entry( get_current_blog_id(), 'sent', 'One' );
+		$this->add_site_entry( $site, 'sent', 'Two' );
+		$this->add_site_entry( $site, 'failed', 'Three' );
+
+		$tables = $this->repository->get_network_tables();
+
+		$this->assertSame( 3, $this->repository->count_network( $tables ) );
+		$this->assertSame( 2, $this->repository->count_network( $tables, 'sent' ) );
+		$this->assertSame( 1, $this->repository->count_network( $tables, 'failed' ) );
+	}
+
+	public function test_network_tables_leave_out_other_networks_and_inactive_sites() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$other_network = self::factory()->network->create();
+		$other_site    = self::factory()->blog->create( array( 'network_id' => $other_network ) );
+		$archived      = self::factory()->blog->create();
+		$spam          = self::factory()->blog->create();
+		$active        = self::factory()->blog->create();
+
+		foreach ( array( $other_site, $archived, $spam, $active ) as $id ) {
+			$this->add_site_entry( $id, 'sent', 'Site ' . $id );
+		}
+		update_blog_status( $archived, 'archived', 1 );
+		update_blog_status( $spam, 'spam', 1 );
+
+		$tables = $this->repository->get_network_tables();
+
+		$this->assertArrayHasKey( $active, $tables );
+		$this->assertArrayNotHasKey( $other_site, $tables );
+		$this->assertArrayNotHasKey( $archived, $tables );
+		$this->assertArrayNotHasKey( $spam, $tables );
+	}
+
+	public function test_count_network_sites_counts_active_sites_of_the_network() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$before   = $this->repository->count_network_sites();
+		$archived = self::factory()->blog->create();
+		self::factory()->blog->create();
+		update_blog_status( $archived, 'archived', 1 );
+
+		$this->assertSame( $before + 1, $this->repository->count_network_sites() );
+	}
+
+	public function test_network_items_join_sites_whose_tables_use_different_collations() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		global $wpdb;
+
+		$site = self::factory()->blog->create();
+		$this->add_site_entry( get_current_blog_id(), 'sent', 'Main site' );
+		$this->add_site_entry( $site, 'sent', 'Other site' );
+
+		$tables   = $this->repository->get_network_tables();
+		$suppress = $wpdb->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$tables[ $site ]} CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci" );
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$tables[ get_current_blog_id() ]} CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" );
+		$wpdb->suppress_errors( $suppress );
+
+		$items = $this->repository->get_network_items( $tables, '', 20, 0 );
+
+		$this->assertEqualSets( array( 'Main site', 'Other site' ), wp_list_pluck( $items, 'subject' ) );
 	}
 }

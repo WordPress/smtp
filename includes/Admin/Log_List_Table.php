@@ -32,7 +32,7 @@ class Log_List_Table extends \WP_List_Table {
 	 * @since 1.2.0
 	 * @var Log_Repository
 	 */
-	private $repository;
+	protected $repository;
 
 	/**
 	 * Provider registry.
@@ -250,7 +250,7 @@ class Log_List_Table extends \WP_List_Table {
 	 *
 	 * @return string `sent`, `failed` or an empty string.
 	 */
-	protected function get_current_status(): string {
+	public function get_current_status(): string {
 		// Read-only filter parameter, no state is changed.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';

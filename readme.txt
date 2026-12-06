@@ -63,7 +63,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 = 1.3.0 =
 
-* Multisite: super admins see the email log of every site in one place, under Settings > SMTP Log in the network admin. The plugin must be network activated. The first 100 active sites are listed.
+* Multisite: super admins see the email log of every site in one place, under Settings > SMTP Log in the network admin. The plugin must be active in the network admin: network activated, or activated on the main site. The first 100 active sites are listed, and a notice tells when there are more.
 * Multiple connections: add mailboxes with their own provider, credentials, From address and sending limits, and pick one per email with `wp_smtp_mail()` or the `smtp_connection_for_email` filter. The existing settings become the default connection.
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.

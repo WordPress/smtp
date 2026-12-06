@@ -18,12 +18,12 @@ use WordPress\SMTP\Provider_Registry;
 class Network_Log_List_Table extends Log_List_Table {
 
 	/**
-	 * Log repository.
+	 * Log tables of every site of the network, keyed by site ID.
 	 *
 	 * @since 1.3.0
-	 * @var Log_Repository
+	 * @var string[]
 	 */
-	private $network_repository;
+	private $all_tables;
 
 	/**
 	 * Log tables of the sites shown, keyed by site ID.
@@ -32,6 +32,22 @@ class Network_Log_List_Table extends Log_List_Table {
 	 * @var string[]
 	 */
 	private $tables;
+
+	/**
+	 * Entries counted, keyed by status.
+	 *
+	 * @since 1.3.0
+	 * @var int[]
+	 */
+	private $counts = array();
+
+	/**
+	 * Names of the sites, keyed by site ID.
+	 *
+	 * @since 1.3.0
+	 * @var string[]
+	 */
+	private $site_names = array();
 
 	/**
 	 * Constructor.
@@ -44,8 +60,61 @@ class Network_Log_List_Table extends Log_List_Table {
 	public function __construct( Log_Repository $repository, Provider_Registry $registry ) {
 		parent::__construct( $repository, $registry );
 
-		$this->network_repository = $repository;
-		$this->tables             = $repository->get_network_tables( $this->get_current_site() );
+		// The tables are looked up once. A site ID from the request only narrows this list, so it can
+		// not reach a site that the list leaves out (another network, or an archived, deleted or spam site).
+		$site             = $this->get_current_site();
+		$this->all_tables = $repository->get_network_tables();
+		$this->tables     = $site > 0 ? array_intersect_key( $this->all_tables, array( $site => true ) ) : $this->all_tables;
+	}
+
+	/**
+	 * Returns the log tables of every site of the network, whatever the site filter is.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string[] Table names keyed by site ID.
+	 */
+	public function get_all_tables(): array {
+		return $this->all_tables;
+	}
+
+	/**
+	 * Returns the name of a site.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param int $site_id Site ID.
+	 * @return string Site title, or its address when it has none.
+	 */
+	public function get_site_name( int $site_id ): string {
+		if ( ! isset( $this->site_names[ $site_id ] ) ) {
+			$site = get_site( $site_id );
+			$name = $site instanceof \WP_Site ? (string) $site->blogname : '';
+
+			if ( '' === $name ) {
+				$name = $site instanceof \WP_Site ? $site->domain . $site->path : (string) $site_id;
+			}
+
+			$this->site_names[ $site_id ] = $name;
+		}
+
+		return $this->site_names[ $site_id ];
+	}
+
+	/**
+	 * Counts the entries of the sites shown with a status. A count is only run once.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $status `sent`, `failed` or an empty string for all.
+	 * @return int Number of entries.
+	 */
+	private function get_count( string $status ): int {
+		if ( ! isset( $this->counts[ $status ] ) ) {
+			$this->counts[ $status ] = $this->repository->count_network( $this->tables, $status );
+		}
+
+		return $this->counts[ $status ];
 	}
 
 	/**
@@ -88,7 +157,7 @@ class Network_Log_List_Table extends Log_List_Table {
 				esc_url( '' === $status ? $base : add_query_arg( 'status', $status, $base ) ),
 				$status === $current ? ' class="current" aria-current="page"' : '',
 				esc_html( $label ),
-				$this->network_repository->count_network( $this->tables, $status )
+				$this->get_count( $status )
 			);
 		}
 
@@ -105,11 +174,11 @@ class Network_Log_List_Table extends Log_List_Table {
 		$paged  = $this->get_pagenum();
 
 		$this->_column_headers = array( $this->get_columns(), array(), array() );
-		$this->items           = $this->network_repository->get_network_items( $this->tables, $status, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE );
+		$this->items           = $this->repository->get_network_items( $this->tables, $status, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE );
 
 		$this->set_pagination_args(
 			array(
-				'total_items' => $this->network_repository->count_network( $this->tables, $status ),
+				'total_items' => $this->get_count( $status ),
 				'per_page'    => self::PER_PAGE,
 			)
 		);
@@ -130,13 +199,11 @@ class Network_Log_List_Table extends Log_List_Table {
 		}
 
 		$site_id = (int) $item['blog_id'];
-		$name    = get_blog_option( $site_id, 'blogname' );
-		$name    = is_string( $name ) && '' !== $name ? $name : (string) get_site_url( $site_id );
 
 		return sprintf(
 			'<a href="%1$s">%2$s</a>',
 			esc_url( get_admin_url( $site_id, 'tools.php?page=' . Admin_Page::PAGE_SLUG . '&tab=log' ) ),
-			esc_html( $name )
+			esc_html( $this->get_site_name( $site_id ) )
 		);
 	}
 
@@ -163,20 +230,5 @@ class Network_Log_List_Table extends Log_List_Table {
 	 */
 	public function get_url( array $args = array() ): string {
 		return add_query_arg( array_filter( $args ), network_admin_url( 'settings.php?page=' . Network_Log_Page::PAGE_SLUG ) );
-	}
-
-	/**
-	 * Returns the status filter from the request.
-	 *
-	 * @since 1.3.0
-	 *
-	 * @return string `sent`, `failed` or an empty string.
-	 */
-	protected function get_current_status(): string {
-		// Read-only filter parameter, no state is changed.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
-
-		return in_array( $status, array( 'sent', 'failed' ), true ) ? $status : '';
 	}
 }
