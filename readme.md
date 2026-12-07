@@ -294,14 +294,15 @@ Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table wit
 
 ## Alerts
 
-The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook) and WhatsApp (Meta WhatsApp Cloud API).
+The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook), WhatsApp (Meta WhatsApp Cloud API) and Twilio SMS.
 
 - Pick the channel in _Send failure alerts via_ (`None` by default). Only the fields of the selected channel are shown, and alerts are sent once it is configured. The fields of the other channels are kept.
-- The Slack webhook URL and the WhatsApp access token are stored as secrets through `Credentials` and never printed back.
+- The Slack webhook URL, the WhatsApp access token and the Twilio secret are stored as secrets through `Credentials` and never printed back.
 - WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 3 numbers. A success means the API accepted the message, not that it was delivered.
+- Twilio SMS sends one plain text message of at most 306 characters to each of up to 3 numbers, without the log link. It signs in with an API key, or with the Account SID and Auth Token. A success means Twilio accepted the message, not that it was delivered.
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
 - When an alert cannot be delivered, the error is shown in the tab. It never triggers another alert.
-- The message contains the error, the recipients and the subject (the same metadata as the email log), and a link to the failed entries of the log.
+- The message contains the error, the recipients and the subject (the same metadata as the email log). Slack messages also link to the failed entries of the log.
 
 Add a channel by implementing `WordPress\SMTP\Alerts\Alert_Channel` and registering it:
 

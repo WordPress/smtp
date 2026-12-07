@@ -192,6 +192,17 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->assertCount( 2, $this->fake->sent );
 	}
 
+	public function test_a_failed_channel_still_throttles_the_next_failure() {
+		$this->enable();
+
+		$this->fake->result = new WP_Error( 'down', 'Twilio did not accept one message.' );
+		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertCount( 1, $this->fake->sent );
+		$this->assertSame( 1, $this->dispatcher->get_state( 'fake' )['suppressed'] );
+	}
+
 	public function test_a_delivery_error_is_recorded_and_cleared_by_the_next_success() {
 		$this->enable();
 		add_filter( 'smtp_alert_throttle', '__return_zero' );
