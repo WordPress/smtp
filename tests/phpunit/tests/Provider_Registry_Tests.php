@@ -154,7 +154,7 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 			}
 		);
 
-		$this->assertSame( array( 'smtp', 'google' ), array_keys( $this->registry->get_all() ) );
+		$this->assertSame( array( 'smtp', 'google', 'sendlayer' ), array_keys( $this->registry->get_all() ) );
 	}
 
 	public function test_filter_returning_a_non_array_leaves_no_providers() {
@@ -283,5 +283,16 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 		);
 
 		$this->assertSame( array(), $this->registry->get( 'broken' )['rate_limits'] );
+	}
+
+	public function test_sendlayer_is_registered_by_default() {
+		$provider = $this->registry->get( 'sendlayer' );
+
+		$this->assertSame( 'SendLayer', $provider['label'] );
+		$this->assertSame( array( 'sendlayer_username', 'sendlayer_password' ), $provider['required'] );
+		$this->assertSame( array(), $provider['required_if'] );
+		$this->assertTrue( is_callable( $provider['configure'] ) );
+		$this->assertNull( $provider['send'] );
+		$this->assertContains( 'sendlayer', Provider_Registry::BUILT_IN );
 	}
 }

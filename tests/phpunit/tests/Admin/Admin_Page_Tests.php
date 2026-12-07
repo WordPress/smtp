@@ -101,7 +101,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$fields = $GLOBALS['wp_settings_fields'][ Admin_Page::PAGE_SLUG ];
 
-		$this->assertSame( array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'google_client_id', 'google_client_secret', 'google_refresh_token' ), array_keys( $fields['smtp_connection'] ) );
+		$this->assertSame( array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'google_client_id', 'google_client_secret', 'google_refresh_token', 'sendlayer_username', 'sendlayer_password' ), array_keys( $fields['smtp_connection'] ) );
 		$this->assertSame( array( 'from_email', 'from_name' ), array_keys( $fields['smtp_sender'] ) );
 		$this->assertSame( array( 'reply_to', 'return_path' ), array_keys( $fields['smtp_replies'] ) );
 	}
@@ -448,6 +448,26 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render( 'settings' );
 
 		$this->assertStringNotContainsString( 'remove_secrets', $html );
+	}
+
+	public function test_the_saved_sendlayer_password_is_never_printed() {
+		update_option(
+			Settings::OPTION,
+			array(
+				'provider'           => 'sendlayer',
+				'sendlayer_username' => 'sendlayer-user',
+			)
+		);
+		( new Credentials() )->set( 'sendlayer_password', 'top-secret-password' );
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertStringContainsString( 'SendLayer', $html );
+		$this->assertStringContainsString( 'sendlayer-user', $html );
+		$this->assertStringContainsString( 'under Settings &gt; SMTP Credentials.', $html );
+		$this->assertStringNotContainsString( 'top-secret-password', $html );
+		$this->assertStringContainsString( 'A password is saved. Leave empty to keep it, or check the box above to remove it.', $html );
 	}
 
 	public function test_saved_values_are_escaped() {
