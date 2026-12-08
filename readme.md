@@ -175,6 +175,8 @@ foreach ( wp_smtp_get_connections() as $id => $connection ) {
 }
 ```
 
+PHP turns an ID made only of digits, like `2024`, into an integer array key. Cast it with `(string) $id` before you return it from the `smtp_connection_for_email` filter.
+
 Notes:
 
 - The mailbox used to authenticate (the username) and the From address are separate fields, so a connection can send from a different address than the one it logs in with. A provider can still reject From addresses it does not own.
@@ -236,15 +238,23 @@ wp smtp test someone@example.com
 wp smtp status --format=json
 ```
 
+To switch authentication off later and delete the saved password:
+
+```bash
+wp smtp settings set auth=no --remove-secret=password
+```
+
 | Command | Description |
 |---|---|
-| `wp smtp settings set <setting>...` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
+| `wp smtp settings set [<setting>...] [--remove-secret=<keys>]` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
 | `wp smtp test [<to>] [--connection-log]` | Sends a test email, to the admin email by default. Exits with a non-zero code on failure, with a hint on what to check when the problem is recognized. |
 | `wp smtp status [--format=<format>]` | Shows the active provider, each setting and whether it comes from a constant, the database or the default. |
 
 Like saving the admin form, `settings set` saves every field, so afterwards `status` reports `database` for all of them. The exceptions are fields set by a constant, which show `constant`, and passwords that were never set, which show `default`.
 
 Passwords cannot be passed as arguments, since those end up in the shell history. Use `password=-` to read the value from STDIN, or to get a hidden prompt in a terminal. Passwords are never printed, and they are removed from the output of `--connection-log`.
+
+Use `--remove-secret=password` to delete a saved password. It accepts the keys of password settings, separated by commas, and can be combined with other settings. It fails for a password set by a constant, and for a password that the same command sets.
 
 ## Other filters
 
@@ -255,7 +265,7 @@ Passwords cannot be passed as arguments, since those end up in the shell history
 | `smtp_failure_notice_period` | Seconds the admin notice about failed emails looks back. Default one day. |
 | `smtp_rate_limits` | Change the sending limits of a provider. Receives `$limits`, the provider slug and the connection ID. See [Sending limits](#sending-limits). |
 | `smtp_connection_for_email` | Pick the connection an email is sent through. Receives `$connection_id` (`default`) and `$mail_data`. See [Multiple connections](#multiple-connections). |
-| `smtp_connection_fallback` | Action. Fires when an email asked for a connection that does not exist or is not fully configured and goes through the default one. Receives `$connection_id`, `$reason` (`unknown` or `incomplete`) and `$mail_data`. |
+| `smtp_connection_fallback` | Action. Fires when an email asked for a connection that does not exist or is not fully configured and goes through the default one. Receives `$connection_id`, `$reason` (`unknown` or `incomplete`) and `$mail_data`. It does not fire for emails sent while one of its listeners runs. |
 | `smtp_timeout` | Seconds to wait for the SMTP server to connect and to answer each command. Default `15`. A value of `0` or less keeps the PHPMailer default of 300 seconds. |
 | `smtp_alert_channels` | Add alert channels. Receives an array of `WordPress\SMTP\Alerts\Alert_Channel` instances. |
 | `smtp_alert_enabled` | Return `false` to skip the alert for a failed email. Receives `$enabled` and the `Alert`. |
@@ -273,7 +283,7 @@ This plugin replaces the SMTP plugin by Sorin Iclanzan (1.x) that was published 
 | `smtp_secure` (`''`, `ssl`, `tls`) | Encryption (`none`, `ssl`, `tls`) |
 | `username` | Username. Authentication is on when it is not empty, like before |
 | `password` | Password, decrypted and stored as a secret |
-| *(always the first user)* | From email and From name of user 1, with "Force from" on |
+| *(always the first user)* | From email and From name of user 1, with "Force From email" and "Force From name" on |
 
 - Nothing is imported when `smtp_settings` already exists, or when the legacy plugin still has its activation placeholder (`http://localhost`, no username).
 - The legacy option is never modified. It is deleted on uninstall, together with `smtp_legacy_migrated` and `smtp_migration_notice`.
@@ -285,10 +295,11 @@ Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table wit
 
 ## Alerts
 
-The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. Slack (Incoming Webhook) is the first channel.
+The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook) and WhatsApp (Meta WhatsApp Cloud API).
 
 - Pick the channel in _Send failure alerts via_ (`None` by default). Only the fields of the selected channel are shown, and alerts are sent once it is configured. The fields of the other channels are kept.
-- The Slack webhook URL is stored as a secret through `Credentials` and never printed back.
+- The Slack webhook URL and the WhatsApp access token are stored as secrets through `Credentials` and never printed back.
+- WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 3 numbers. A success means the API accepted the message, not that it was delivered.
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
 - Alerts are sent in the background through WP-Cron (the `smtp_send_alert` event), so a slow channel does not delay the request where the email failed. On a site with few visits an alert can arrive late. The test alert is sent right away.
 - With `DISABLE_WP_CRON` set, a server cron job must run the due events, otherwise alerts are not sent. Return `false` from `smtp_alert_background` to send them right away instead.

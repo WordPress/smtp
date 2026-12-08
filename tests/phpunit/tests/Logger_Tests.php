@@ -359,6 +359,21 @@ class Logger_Tests extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->get_logged_entries() );
 	}
 
+	public function test_purge_reports_a_failed_query() {
+		global $wpdb;
+
+		$this->setExpectedIncorrectUsage( 'WordPress\SMTP\Logger::purge' );
+
+		$break = static function ( $query ) {
+			return 0 === stripos( $query, 'DELETE' ) ? 'DELETE FROM smtp_no_such_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors();
+		$this->logger->purge();
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+	}
+
 	public function test_log_leaves_the_connection_empty_for_the_default_connection() {
 		update_option(
 			Settings::OPTION,

@@ -253,7 +253,8 @@ class Alert_Dispatcher {
 			'time'       => $now,
 		);
 
-		// Saved before the delivery, so failures in the meantime are throttled.
+		// Saved before the delivery, so failures in the meantime are throttled. This is best effort,
+		// without a lock two failures at the same moment can both send.
 		$state['last_sent']  = $now;
 		$state['suppressed'] = 0;
 		$this->save_state( $id, $state );

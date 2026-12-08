@@ -76,15 +76,18 @@ class Plugin_Main {
 		$logger = new Logger( $repository, $tracker );
 		$logger->add_hooks();
 
-		$privacy = new Privacy( $repository );
+		$alert_settings = new Alert_Settings( new Alert_Channel_Registry(), $credentials );
+
+		$privacy = new Privacy( $repository, $alert_settings );
 		$privacy->add_hooks();
 
-		$alert_settings   = new Alert_Settings( new Alert_Channel_Registry(), $credentials );
 		$alert_dispatcher = new Alert_Dispatcher( $alert_settings );
 		$alert_dispatcher->add_hooks();
 
 		// Sites updating from the 1.x plugin never run the activation hook, and cron or front-end
 		// requests send mail without admin_init. Priority 0 creates the table before most mail is sent.
+		// The settings first: they tell a new site from an existing one by the log table version.
+		add_action( 'init', array( $settings, 'maybe_upgrade' ), 0 );
 		add_action( 'init', array( $repository, 'maybe_upgrade' ), 0 );
 		add_action( 'init', array( $this, 'schedule_purge' ) );
 
@@ -141,6 +144,7 @@ class Plugin_Main {
 	 * @since 1.2.0
 	 */
 	public static function activate() {
+		( new Settings( new Provider_Registry(), new Credentials() ) )->maybe_upgrade();
 		( new Log_Repository() )->maybe_upgrade();
 		( new Migration( new Credentials() ) )->maybe_migrate();
 

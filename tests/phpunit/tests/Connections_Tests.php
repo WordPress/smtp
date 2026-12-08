@@ -94,6 +94,30 @@ class Connections_Tests extends WP_UnitTestCase {
 		$this->assertSame( Connections::MAX_ID_LENGTH, strlen( Connections::sanitize_id( str_repeat( 'a', 80 ) ) ) );
 	}
 
+	public function test_generate_id_sees_a_connection_added_by_another_request() {
+		global $wpdb;
+
+		// This request reads the connections early, then another request adds one with the same name.
+		$this->assertFalse( $this->connections->exists( 'sponsors' ) );
+		$stored = array(
+			'sponsors' => array(
+				'label'    => 'Sponsors',
+				'settings' => array(),
+			),
+		);
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->replace(
+			$wpdb->options,
+			array(
+				'option_name'  => Connections::OPTION,
+				'option_value' => maybe_serialize( $stored ),
+				'autoload'     => 'no',
+			)
+		);
+
+		$this->assertSame( 'sponsors-2', $this->connections->generate_id( 'Sponsors' ) );
+	}
+
 	public function test_generate_id_uses_sanitize_title_on_the_name() {
 		$this->assertSame( 'sponsors-team', $this->connections->generate_id( 'Sponsors Team!' ) );
 		$this->assertSame( 'cafe-del-mar', $this->connections->generate_id( 'Café del Mar' ) );
@@ -133,6 +157,25 @@ class Connections_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'smtp.sponsors.example', $settings->get( 'host' ) );
 		$this->assertSame( 'sponsors@example.org', $settings->get( 'from_email' ) );
 		$this->assertTrue( $settings->is_configured() );
+	}
+
+	public function test_a_connection_with_a_numeric_id_is_kept() {
+		$id = $this->connections->generate_id( '2024' );
+		$this->add_connection( $id );
+		$this->add_connection( 'volunteers' );
+		add_filter(
+			'smtp_connection_for_email',
+			static function () use ( $id ) {
+				return $id;
+			}
+		);
+
+		$this->assertSame( '2024', $id );
+		$this->assertSame( array( 'default', '2024', 'volunteers' ), $this->connections->get_ids() );
+		$this->assertTrue( $this->connections->exists( '2024' ) );
+		$this->assertSame( 'Sponsors', $this->connections->get_label( '2024' ) );
+		$this->assertSame( 'smtp.sponsors.example', $this->connections->get_settings( '2024' )->get( 'host' ) );
+		$this->assertSame( '2024', $this->connections->resolve( array() ) );
 	}
 
 	public function test_save_returns_the_clean_id() {
@@ -255,7 +298,7 @@ class Connections_Tests extends WP_UnitTestCase {
 			array(
 				'default' => array( 'label' => 'x' ),
 				'broken'  => 'nope',
-				0         => array(),
+				'Not ID!' => array(),
 				'ok'      => array( 'label' => 'Ok' ),
 			)
 		);
@@ -293,6 +336,32 @@ class Connections_Tests extends WP_UnitTestCase {
 		);
 
 		$this->assertSame( 'default', $this->connections->resolve( array() ) );
+	}
+
+	public function test_the_fallback_action_does_not_fire_again_for_emails_sent_by_its_listeners() {
+		add_filter(
+			'smtp_connection_for_email',
+			static function () {
+				return 'missing';
+			}
+		);
+		$calls = 0;
+		add_action(
+			'smtp_connection_fallback',
+			function () use ( &$calls ) {
+				++$calls;
+				// Stands for a listener that sends an alert email, routed to the same connection.
+				if ( $calls < 5 ) {
+					$this->assertSame( 'default', $this->connections->resolve( array() ) );
+				}
+			}
+		);
+
+		$this->assertSame( 'default', $this->connections->resolve( array() ) );
+		$this->assertSame( 1, $calls );
+
+		$this->connections->resolve( array() );
+		$this->assertSame( 2, $calls, 'The action fires again for the next email.' );
 	}
 
 	public function test_resolve_falls_back_to_the_default_for_an_incomplete_connection() {
@@ -410,6 +479,21 @@ class Connections_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'per_minute' => 30 ), $described['sponsors']['rate_limits'] );
 		$this->assertSame( array(), $described['default']['rate_limits'] );
 		$this->assertStringNotContainsString( 'sponsors-secret', wp_json_encode( $described ) );
+	}
+
+	public function test_describe_lists_a_connection_with_a_numeric_id_under_an_integer_key() {
+		$this->add_connection( '2024' );
+
+		$id = array_keys( $this->connections->describe() )[1];
+		add_filter(
+			'smtp_connection_for_email',
+			static function () use ( $id ) {
+				return (string) $id;
+			}
+		);
+
+		$this->assertSame( 2024, $id, 'PHP turns the key into an integer, as documented.' );
+		$this->assertSame( '2024', $this->connections->resolve( array() ), 'The ID works once cast to a string.' );
 	}
 
 	public function test_each_connection_has_its_own_rate_limits() {
