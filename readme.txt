@@ -89,6 +89,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * WP-CLI: delete a saved password with `wp smtp settings set --remove-secret=password`.
 * Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
+* Failure alerts are now sent in the background through WP-Cron, so a slow channel no longer delays the page where the email failed. Sites where WP-Cron does not run can use the `smtp_alert_background` filter.
 * Alerts tab: get notified on WhatsApp through the Meta WhatsApp Cloud API when an email fails to send.
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.

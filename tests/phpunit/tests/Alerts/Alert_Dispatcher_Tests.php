@@ -39,6 +39,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 
 		// The dispatcher of the active plugin would also react to the failures triggered here.
 		remove_all_actions( 'wp_mail_failed', 20 );
+		remove_all_actions( Alert_Dispatcher::CRON_HOOK );
 	}
 
 	private function enable( bool $selected = true, bool $configured = true ) {
@@ -66,16 +67,73 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	private function scheduled_alerts(): array {
+		$events = array();
+
+		foreach ( _get_cron_array() as $hooks ) {
+			foreach ( $hooks[ Alert_Dispatcher::CRON_HOOK ] ?? array() as $event ) {
+				$events[] = $event['args'];
+			}
+		}
+
+		return $events;
+	}
+
+	private function run_scheduled_alerts() {
+		$events = $this->scheduled_alerts();
+		wp_unschedule_hook( Alert_Dispatcher::CRON_HOOK );
+
+		foreach ( $events as $args ) {
+			$this->dispatcher->deliver( ...$args );
+		}
+	}
+
 	public function test_add_hooks_listens_to_failures_after_the_logger() {
 		$this->dispatcher->add_hooks();
 
 		$this->assertSame( 20, has_action( 'wp_mail_failed', array( $this->dispatcher, 'handle_failure' ) ) );
 	}
 
+	public function test_add_hooks_delivers_the_scheduled_alerts() {
+		$this->dispatcher->add_hooks();
+
+		$this->assertSame( 10, has_action( Alert_Dispatcher::CRON_HOOK, array( $this->dispatcher, 'deliver' ) ) );
+	}
+
+	public function test_a_failure_is_scheduled_instead_of_sent_during_the_request() {
+		$this->enable();
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertSame( array(), $this->fake->sent );
+		$this->assertCount( 1, $this->scheduled_alerts() );
+		$this->assertLessThanOrEqual( time(), wp_next_scheduled( Alert_Dispatcher::CRON_HOOK, $this->scheduled_alerts()[0] ) );
+		$this->assertGreaterThan( 0, $this->dispatcher->get_state( 'fake' )['last_sent'] );
+	}
+
+	public function test_the_scheduled_event_does_not_store_channel_secrets() {
+		$this->enable();
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertStringNotContainsString( 'secret-token', wp_json_encode( _get_cron_array() ) );
+	}
+
+	public function test_a_scheduled_alert_is_delivered_by_the_cron_hook() {
+		$this->enable();
+		$this->dispatcher->add_hooks();
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		do_action_ref_array( Alert_Dispatcher::CRON_HOOK, $this->scheduled_alerts()[0] );
+
+		$this->assertCount( 1, $this->fake->sent );
+	}
+
 	public function test_a_failure_is_sent_to_the_active_channel() {
 		$this->enable();
 
 		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->run_scheduled_alerts();
 
 		$this->assertCount( 1, $this->fake->sent );
 
@@ -83,6 +141,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->assertSame( Alert::TYPE_FAILURE, $alert->get_type() );
 		$this->assertSame( 'SMTP connect() failed.', $alert->get_error() );
 		$this->assertSame( array( 'a@example.org' ), $alert->get_recipients() );
+		$this->assertSame( 'Hello', $alert->get_subject() );
 		$this->assertSame( 1, $alert->get_failures() );
 		$this->assertSame(
 			array(
@@ -98,6 +157,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->dispatcher->add_hooks();
 
 		wp_mail( 'not-an-email', 'Hello', 'Body' );
+		$this->run_scheduled_alerts();
 
 		$this->assertCount( 1, $this->fake->sent );
 	}
@@ -108,6 +168,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->dispatcher->handle_failure( $this->mail_error() );
 
 		$this->assertSame( array(), $this->fake->sent );
+		$this->assertSame( array(), $this->scheduled_alerts() );
 	}
 
 	public function test_nothing_is_sent_to_an_unconfigured_channel() {
@@ -116,6 +177,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->dispatcher->handle_failure( $this->mail_error() );
 
 		$this->assertSame( array(), $this->fake->sent );
+		$this->assertSame( array(), $this->scheduled_alerts() );
 	}
 
 	public function test_the_alert_can_be_skipped_with_a_filter() {
@@ -125,6 +187,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->dispatcher->handle_failure( $this->mail_error() );
 
 		$this->assertSame( array(), $this->fake->sent );
+		$this->assertSame( array(), $this->scheduled_alerts() );
 	}
 
 	public function test_non_errors_are_ignored() {
@@ -133,6 +196,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->dispatcher->handle_failure( 'not an error' );
 
 		$this->assertSame( array(), $this->fake->sent );
+		$this->assertSame( array(), $this->scheduled_alerts() );
 	}
 
 	public function test_failures_within_the_throttle_window_are_counted_in_the_next_alert() {
@@ -141,6 +205,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->dispatcher->handle_failure( $this->mail_error( 'First' ) );
 		$this->dispatcher->handle_failure( $this->mail_error( 'Second' ) );
 		$this->dispatcher->handle_failure( $this->mail_error( 'Third' ) );
+		$this->run_scheduled_alerts();
 
 		$this->assertCount( 1, $this->fake->sent );
 		$this->assertSame( 2, $this->dispatcher->get_state( 'fake' )['suppressed'] );
@@ -152,6 +217,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		);
 
 		$this->dispatcher->handle_failure( $this->mail_error( 'Fourth' ) );
+		$this->run_scheduled_alerts();
 
 		$this->assertCount( 2, $this->fake->sent );
 		$this->assertSame( 'Fourth', $this->fake->sent[1]['alert']->get_error() );
@@ -177,6 +243,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		};
 
 		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->run_scheduled_alerts();
 
 		$this->assertGreaterThan( 0, $saved_before );
 		$this->assertSame( 1, $this->dispatcher->get_state( 'fake' )['suppressed'] );
@@ -188,6 +255,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 
 		$this->dispatcher->handle_failure( $this->mail_error() );
 		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->run_scheduled_alerts();
 
 		$this->assertCount( 2, $this->fake->sent );
 	}
@@ -198,6 +266,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 
 		$this->fake->result = new WP_Error( 'down', 'Slack is down' );
 		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->run_scheduled_alerts();
 
 		$state = $this->dispatcher->get_state( 'fake' );
 		$this->assertSame( 'Slack is down', $state['last_error'] );
@@ -205,6 +274,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 
 		$this->fake->result = true;
 		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->run_scheduled_alerts();
 
 		$this->assertSame( '', $this->dispatcher->get_state( 'fake' )['last_error'] );
 	}
@@ -218,6 +288,63 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->fake->on_send = static function () {
 			wp_mail( 'not-an-email', 'Nested', 'Body' );
 		};
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->run_scheduled_alerts();
+
+		$this->assertCount( 1, $this->fake->sent );
+		$this->assertSame( array(), $this->scheduled_alerts() );
+	}
+
+	public function test_a_scheduled_alert_is_dropped_when_the_channel_is_turned_off() {
+		$this->enable();
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->enable( false );
+		$this->run_scheduled_alerts();
+
+		$this->assertSame( array(), $this->fake->sent );
+	}
+
+	public function test_an_event_with_missing_data_is_still_delivered() {
+		$this->enable();
+
+		$this->dispatcher->deliver( 'fake', array() );
+
+		$this->assertCount( 1, $this->fake->sent );
+	}
+
+	public function test_failures_counted_while_an_alert_is_delivered_are_kept() {
+		$this->enable();
+
+		// Another request fails while the channel waits for its service.
+		$this->fake->on_send = function () {
+			$this->dispatcher->handle_failure( $this->mail_error() );
+
+			$state                       = get_option( Alert_Dispatcher::STATE_OPTION );
+			$state['fake']['suppressed'] = 2;
+			update_option( Alert_Dispatcher::STATE_OPTION, $state );
+		};
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->run_scheduled_alerts();
+
+		$this->assertSame( 2, $this->dispatcher->get_state( 'fake' )['suppressed'] );
+	}
+
+	public function test_the_alert_is_sent_right_away_when_background_sending_is_turned_off() {
+		$this->enable();
+		add_filter( 'smtp_alert_background', '__return_false' );
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertCount( 1, $this->fake->sent );
+		$this->assertSame( array(), $this->scheduled_alerts() );
+	}
+
+	public function test_the_alert_is_sent_right_away_when_it_cannot_be_scheduled() {
+		$this->enable();
+		add_filter( 'pre_schedule_event', '__return_false' );
 
 		$this->dispatcher->handle_failure( $this->mail_error() );
 

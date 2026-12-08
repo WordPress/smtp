@@ -10,6 +10,8 @@ namespace WordPress\SMTP\Alerts;
 /**
  * Sends an alert to every active channel when an email fails, with throttling.
  *
+ * The decision is made in the request where the email failed, the delivery happens in WP-Cron.
+ *
  * @since 1.2.0
  */
 class Alert_Dispatcher {
@@ -27,6 +29,13 @@ class Alert_Dispatcher {
 	 * @since 1.2.0
 	 */
 	const DEFAULT_THROTTLE = 15 * MINUTE_IN_SECONDS;
+
+	/**
+	 * Name of the cron event that delivers an alert to one channel.
+	 *
+	 * @since 1.3.0
+	 */
+	const CRON_HOOK = 'smtp_send_alert';
 
 	/**
 	 * Alert settings.
@@ -65,12 +74,14 @@ class Alert_Dispatcher {
 	public function add_hooks() {
 		// After the logger, so the failed email is already in the log the alert links to.
 		add_action( 'wp_mail_failed', array( $this, 'handle_failure' ), 20 );
+		add_action( self::CRON_HOOK, array( $this, 'deliver' ), 10, 2 );
 	}
 
 	/**
 	 * Sends an alert for a failed email.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 The alert is delivered in the background.
 	 *
 	 * @param \WP_Error $error Error, as passed to `wp_mail_failed`.
 	 */
@@ -102,6 +113,70 @@ class Alert_Dispatcher {
 		} finally {
 			self::$dispatching = false;
 		}
+	}
+
+	/**
+	 * Delivers an alert to a channel and records the result.
+	 *
+	 * Nothing is sent when the channel was turned off since the alert was scheduled.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $channel_id Channel ID.
+	 * @param array  $data       Alert data with `error`, `recipients`, `subject`, `failures` and `time`.
+	 */
+	public function deliver( $channel_id, $data ) {
+		$channels = $this->settings->get_active_channels();
+
+		if ( ! isset( $channels[ $channel_id ] ) ) {
+			return;
+		}
+
+		// An event scheduled with an older or broken payload may still be pending.
+		$data = wp_parse_args(
+			$data,
+			array(
+				'error'      => '',
+				'recipients' => array(),
+				'subject'    => '',
+				'failures'   => 1,
+				'time'       => time(),
+			)
+		);
+
+		$channel = $channels[ $channel_id ];
+		$alert   = new Alert(
+			Alert::TYPE_FAILURE,
+			(string) $data['error'],
+			(array) $data['recipients'],
+			(string) $data['subject'],
+			(int) $data['failures'],
+			(int) $data['time']
+		);
+
+		// Already true when the alert is sent right away, from handle_failure().
+		$was_dispatching   = self::$dispatching;
+		self::$dispatching = true;
+
+		try {
+			$result = $channel->send( $alert, $this->settings->get_channel_values( $channel ) );
+		} finally {
+			self::$dispatching = $was_dispatching;
+		}
+
+		// Read again, without the copy cached in this request, to keep failures counted by other requests meanwhile.
+		wp_cache_delete( self::STATE_OPTION, 'options' );
+		$state = $this->get_state( $channel_id );
+
+		if ( is_wp_error( $result ) ) {
+			$state['last_error']      = sanitize_text_field( $result->get_error_message() );
+			$state['last_error_time'] = time();
+		} else {
+			$state['last_error']      = '';
+			$state['last_error_time'] = 0;
+		}
+
+		$this->save_state( $channel_id, $state );
 	}
 
 	/**
@@ -147,9 +222,10 @@ class Alert_Dispatcher {
 	}
 
 	/**
-	 * Sends an alert to a channel unless it is throttled.
+	 * Schedules an alert for a channel unless it is throttled.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Schedules the delivery instead of sending right away.
 	 *
 	 * @param Alert_Channel $channel Channel.
 	 * @param Alert         $alert   Alert.
@@ -178,29 +254,38 @@ class Alert_Dispatcher {
 			return;
 		}
 
-		$failures = $state['suppressed'] + 1;
+		// Channel secrets stay out of the data, which is stored in the `cron` option until the event runs.
+		$data = array(
+			// WordPress drops an event identical to a pending one.
+			'id'         => wp_generate_uuid4(),
+			'error'      => $alert->get_error(),
+			'recipients' => $alert->get_recipients(),
+			'subject'    => $alert->get_subject(),
+			'failures'   => $state['suppressed'] + 1,
+			'time'       => $now,
+		);
 
-		// Saved before sending: the request can take seconds, and failures in the meantime must be
-		// throttled. This is best effort, without a lock two failures at the same moment can both send.
+		// Saved before the delivery, so failures in the meantime are throttled. This is best effort,
+		// without a lock two failures at the same moment can both send.
 		$state['last_sent']  = $now;
 		$state['suppressed'] = 0;
 		$this->save_state( $id, $state );
 
-		$result = $channel->send( $alert->with_failures( $failures ), $this->settings->get_channel_values( $channel ) );
-
-		// Read again, without the copy cached in this request, to keep failures counted by other requests meanwhile.
-		wp_cache_delete( self::STATE_OPTION, 'options' );
-		$state = $this->get_state( $id );
-
-		if ( is_wp_error( $result ) ) {
-			$state['last_error']      = sanitize_text_field( $result->get_error_message() );
-			$state['last_error_time'] = $now;
-		} else {
-			$state['last_error']      = '';
-			$state['last_error_time'] = 0;
+		/**
+		 * Filters whether an alert is delivered in the background, through WP-Cron.
+		 *
+		 * Return `false` on a site where WP-Cron does not run.
+		 *
+		 * @since 1.3.0
+		 *
+		 * @param bool   $background Whether to schedule the delivery. Default true.
+		 * @param string $channel_id Channel ID.
+		 */
+		if ( apply_filters( 'smtp_alert_background', true, $id ) && true === wp_schedule_single_event( time(), self::CRON_HOOK, array( $id, $data ) ) ) {
+			return;
 		}
 
-		$this->save_state( $id, $state );
+		$this->deliver( $id, $data );
 	}
 
 	/**

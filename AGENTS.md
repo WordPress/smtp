@@ -151,6 +151,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 ### Alerts
 
 - A channel implements `Alerts\Alert_Channel` and is registered through the `smtp_alert_channels` filter. Channels only format and deliver an `Alert`; the dispatcher decides when.
+- Alerts are delivered in the background, one `smtp_send_alert` cron event per channel. The filter, throttle and failure count run in the request where the email failed; `Alert_Dispatcher::deliver()` sends and records the delivery error. The event stores alert metadata only, never channel secrets. The test alert is sent right away. Pending events are removed on deactivation and uninstall.
 - A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. **Never send a channel request any other way.**
 - Channels read the texts of an alert from `Alerts\Alert_Message` and only add their own markup and escaping. The title has a `%s` placeholder for the site.
 - `Privacy::get_policy_text()` names the enabled and configured channel with its `get_label()`.
@@ -172,6 +173,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - `smtp_alert_channels` (filter): add alert channels (`Alert_Channel` instances).
 - `smtp_alert_enabled` (filter): return `false` to skip the alert for a failed email. Receives the `Alert`.
 - `smtp_alert_throttle` (filter): seconds between two alerts on the same channel. Default `900`; `0` disables throttling.
+- `smtp_alert_background` (filter): return `false` to send the alert in the request where the email failed, for sites where WP-Cron does not run. Receives the channel ID.
 
 ## Coding Standards
 
