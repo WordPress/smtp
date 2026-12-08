@@ -7,21 +7,12 @@
 
 namespace WordPress\SMTP\Alerts;
 
-use WordPress\SMTP\Admin\Admin_Page;
-
 /**
  * Sends alerts to Slack through an Incoming Webhook.
  *
  * @since 1.2.0
  */
-class Slack_Channel implements Alert_Channel {
-
-	/**
-	 * Seconds to wait for Slack, kept short so a slow API never delays the request that sent the email.
-	 *
-	 * @since 1.2.0
-	 */
-	const TIMEOUT = 5;
+class Slack_Channel extends Http_Channel {
 
 	/**
 	 * Returns the channel ID.
@@ -111,33 +102,7 @@ class Slack_Channel implements Alert_Channel {
 			return new \WP_Error( 'smtp_slack_not_configured', __( 'The Slack webhook URL is missing or invalid.', 'smtp' ) );
 		}
 
-		$response = wp_safe_remote_post(
-			$values['webhook_url'],
-			array(
-				'timeout' => self::TIMEOUT,
-				'headers' => array( 'Content-Type' => 'application/json; charset=utf-8' ),
-				'body'    => (string) wp_json_encode( array( 'text' => $this->build_message( $alert ) ) ),
-			)
-		);
-
-		if ( is_wp_error( $response ) ) {
-			return $response;
-		}
-
-		$code = (int) wp_remote_retrieve_response_code( $response );
-		if ( 200 !== $code ) {
-			return new \WP_Error(
-				'smtp_slack_http_error',
-				sprintf(
-					/* translators: 1: HTTP status code, 2: response body returned by Slack */
-					__( 'Slack returned HTTP %1$d: %2$s', 'smtp' ),
-					$code,
-					sanitize_text_field( wp_remote_retrieve_body( $response ) )
-				)
-			);
-		}
-
-		return true;
+		return $this->post_json( $values['webhook_url'], array( 'text' => $this->build_message( $alert ) ) );
 	}
 
 	/**
@@ -149,49 +114,25 @@ class Slack_Channel implements Alert_Channel {
 	 * @return string Message text.
 	 */
 	public function build_message( Alert $alert ): string {
-		$site = self::escape( wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) );
-		$link = self::link( home_url( '/' ), $site );
+		$message = new Alert_Message( $alert );
+		$link    = self::link( $message->get_site_url(), self::escape( $message->get_site_name() ) );
+		$title   = sprintf( $message->get_title(), $link );
 
 		if ( Alert::TYPE_TEST === $alert->get_type() ) {
-			return sprintf(
-				/* translators: %s: link to the site */
-				__( ':white_check_mark: Test alert from %s. Alerts about failed emails will be posted here.', 'smtp' ),
-				$link
-			);
+			return ':white_check_mark: ' . $title . ' ' . $message->get_summary();
 		}
 
-		$lines = array(
-			sprintf(
-				/* translators: %s: link to the site */
-				__( ':warning: *An email failed to send on %s*', 'smtp' ),
-				$link
-			),
-		);
+		$lines = array( ':warning: *' . $title . '*' );
 
-		if ( '' !== $alert->get_error() ) {
-			/* translators: %s: error message */
-			$lines[] = sprintf( __( '*Error:* %s', 'smtp' ), self::escape( $alert->get_error() ) );
+		foreach ( $message->get_fields() as $field ) {
+			$lines[] = '*' . $field['label'] . ':* ' . self::escape( $field['value'] );
 		}
 
-		if ( array() !== $alert->get_recipients() ) {
-			/* translators: %s: comma-separated list of recipients */
-			$lines[] = sprintf( __( '*To:* %s', 'smtp' ), self::escape( implode( ', ', $alert->get_recipients() ) ) );
+		if ( '' !== $message->get_failures_text() ) {
+			$lines[] = $message->get_failures_text();
 		}
 
-		if ( '' !== $alert->get_subject() ) {
-			/* translators: %s: email subject */
-			$lines[] = sprintf( __( '*Subject:* %s', 'smtp' ), self::escape( $alert->get_subject() ) );
-		}
-
-		if ( $alert->get_failures() > 1 ) {
-			$lines[] = sprintf(
-				/* translators: %d: number of failed emails */
-				_n( '%d email failed since the previous alert.', '%d emails failed since the previous alert.', $alert->get_failures(), 'smtp' ),
-				$alert->get_failures()
-			);
-		}
-
-		$lines[] = self::link( add_query_arg( 'status', 'failed', Admin_Page::get_url( 'log' ) ), self::escape( __( 'View failed emails', 'smtp' ) ) );
+		$lines[] = self::link( $message->get_log_url(), self::escape( $message->get_log_label() ) );
 
 		return implode( "\n", $lines );
 	}
