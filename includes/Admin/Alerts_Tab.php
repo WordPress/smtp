@@ -299,11 +299,12 @@ class Alerts_Tab {
 				$type        = in_array( $field['type'] ?? '', array( 'url', 'password' ), true ) ? $field['type'] : 'text';
 				$value       = $values[ $key ] ?? '';
 				$description = (string) ( $field['description'] ?? '' );
-				if ( 'password' === $type && '' !== $value ) {
+					$locked  = $this->settings->is_locked( $field );
+				if ( 'password' === $type && '' !== $value && ! $locked ) {
 					$description = trim( $description . ' ' . __( 'A value is already saved. Leave the field empty to keep it, or check the box above to remove it.', 'smtp' ) );
 				}
 				$description_id = $field_id . '-description';
-				$describedby    = '' !== $description ? ' aria-describedby="' . esc_attr( $description_id ) . '"' : '';
+				$describedby    = $locked || '' !== $description ? ' aria-describedby="' . esc_attr( $description_id ) . '"' : '';
 				?>
 				<tr>
 					<th scope="row"><label for="<?php echo esc_attr( $field_id ); ?>"><?php echo esc_html( (string) ( $field['label'] ?? $key ) ); ?></label></th>
@@ -318,8 +319,9 @@ class Alerts_Tab {
 								value=""
 								autocomplete="new-password"
 								<?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?>
+								<?php disabled( $locked ); ?>
 							/>
-							<?php if ( '' !== $value ) : ?>
+							<?php if ( '' !== $value && ! $locked ) : ?>
 								<p>
 									<label for="<?php echo esc_attr( $field_id . '-remove' ); ?>">
 										<input type="checkbox" id="<?php echo esc_attr( $field_id . '-remove' ); ?>" name="<?php echo esc_attr( $name . '[remove_secrets][' . $key . ']' ); ?>" value="1" />
@@ -335,9 +337,12 @@ class Alerts_Tab {
 								name="<?php echo esc_attr( $name . '[' . $key . ']' ); ?>"
 								value="<?php echo esc_attr( $value ); ?>"
 								<?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?>
+								<?php disabled( $locked ); ?>
 							/>
 						<?php endif; ?>
-						<?php if ( '' !== $description ) : ?>
+						<?php if ( $locked ) : ?>
+							<?php Field_Renderer::render_constant_notice( $field, $description_id ); ?>
+						<?php elseif ( '' !== $description ) : ?>
 							<p class="description" id="<?php echo esc_attr( $description_id ); ?>"><?php echo esc_html( $description ); ?></p>
 						<?php endif; ?>
 					</td>
