@@ -95,7 +95,7 @@ class Brevo {
 				/* translators: 1: HTTP status code, 2: error message returned by Brevo */
 				__( 'Brevo refused the email (HTTP %1$d): %2$s', 'smtp' ),
 				$code,
-				self::get_error_message( $response )
+				self::get_error_message( $response, (string) $values['brevo_api_key'] )
 			)
 		);
 	}
@@ -151,6 +151,9 @@ class Brevo {
 		if ( $headers ) {
 			$body['headers'] = $headers;
 		}
+
+		// JSON needs UTF-8, so text in another charset is converted. Attachments are base64 and added after.
+		$body = self::to_utf8( $body, (string) $phpmailer->CharSet ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 
 		$attachments = $this->get_attachments( $phpmailer );
 		if ( is_wp_error( $attachments ) ) {
@@ -243,14 +246,45 @@ class Brevo {
 	}
 
 	/**
+	 * Converts the strings of the request body from the charset of the email to UTF-8.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array  $data    Request body.
+	 * @param string $charset Charset of the email.
+	 * @return array Request body with UTF-8 strings.
+	 */
+	private static function to_utf8( array $data, string $charset ): array {
+		if ( '' === $charset || 'UTF-8' === strtoupper( $charset ) || ! function_exists( 'mb_convert_encoding' ) ) {
+			return $data;
+		}
+
+		if ( ! in_array( strtoupper( $charset ), array_map( 'strtoupper', mb_list_encodings() ), true ) ) {
+			return $data;
+		}
+
+		array_walk_recursive(
+			$data,
+			static function ( &$value ) use ( $charset ) {
+				if ( is_string( $value ) ) {
+					$value = mb_convert_encoding( $value, 'UTF-8', $charset );
+				}
+			}
+		);
+
+		return $data;
+	}
+
+	/**
 	 * Returns the error message of a Brevo API response.
 	 *
 	 * @since 1.3.0
 	 *
-	 * @param array $response HTTP response.
+	 * @param array  $response HTTP response.
+	 * @param string $api_key  API key, redacted before the message is shortened so no part of it is left.
 	 * @return string Error message, or the response body when it has no known error format.
 	 */
-	private static function get_error_message( $response ): string {
+	private static function get_error_message( $response, string $api_key = '' ): string {
 		$raw  = (string) wp_remote_retrieve_body( $response );
 		$body = json_decode( $raw, true );
 
@@ -262,6 +296,9 @@ class Brevo {
 		}
 
 		$raw = trim( wp_strip_all_tags( $raw ) );
+		if ( '' !== $api_key ) {
+			$raw = str_replace( $api_key, '[redacted]', $raw );
+		}
 
 		return '' === $raw ? __( 'No error message was returned.', 'smtp' ) : substr( $raw, 0, 200 );
 	}
