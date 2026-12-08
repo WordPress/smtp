@@ -306,6 +306,14 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->fake->sent );
 	}
 
+	public function test_an_event_with_missing_data_is_still_delivered() {
+		$this->enable();
+
+		$this->dispatcher->deliver( 'fake', array() );
+
+		$this->assertCount( 1, $this->fake->sent );
+	}
+
 	public function test_failures_counted_while_an_alert_is_delivered_are_kept() {
 		$this->enable();
 

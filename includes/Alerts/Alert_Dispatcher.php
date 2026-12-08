@@ -132,6 +132,18 @@ class Alert_Dispatcher {
 			return;
 		}
 
+		// An event scheduled with an older or broken payload may still be pending.
+		$data = wp_parse_args(
+			$data,
+			array(
+				'error'      => '',
+				'recipients' => array(),
+				'subject'    => '',
+				'failures'   => 1,
+				'time'       => time(),
+			)
+		);
+
 		$channel = $channels[ $channel_id ];
 		$alert   = new Alert(
 			Alert::TYPE_FAILURE,
