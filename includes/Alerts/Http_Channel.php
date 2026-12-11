@@ -68,10 +68,12 @@ abstract class Http_Channel implements Alert_Channel {
 	 * @param string   $url     URL.
 	 * @param array    $data    Form fields.
 	 * @param string[] $headers Optional. Request headers keyed by name. Default empty.
+	 * @param string[] $secrets Optional. Other values never shown in an error, for example a
+	 *                          secret that a header only holds encoded. Default empty.
 	 * @return true|\WP_Error True on a 2xx answer, an error otherwise.
 	 */
-	protected function post_form( string $url, array $data, array $headers = array() ) {
-		return $this->post( $url, $data, $headers, $headers );
+	protected function post_form( string $url, array $data, array $headers = array(), array $secrets = array() ) {
+		return $this->post( $url, $data, $headers, array_merge( array_values( $headers ), $secrets ) );
 	}
 
 	/**
@@ -84,7 +86,7 @@ abstract class Http_Channel implements Alert_Channel {
 	 * @param string       $url     URL.
 	 * @param string|array $body    Request body.
 	 * @param string[]     $headers Request headers keyed by name.
-	 * @param string[]     $secrets Headers of the channel, never shown in an error.
+	 * @param string[]     $secrets Header values and secrets of the channel, never shown in an error.
 	 * @return true|\WP_Error True on a 2xx answer, an error otherwise.
 	 */
 	private function post( string $url, $body, array $headers, array $secrets ) {
