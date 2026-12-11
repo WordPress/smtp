@@ -43,9 +43,11 @@ abstract class Http_Channel implements Alert_Channel {
 	 * @param string   $url     URL.
 	 * @param array    $data    Data to encode.
 	 * @param string[] $headers Optional. Request headers keyed by name. Default empty.
+	 * @param string[] $secrets Optional. Other values never shown in an error, for example a
+	 *                          token in the host name. Default empty.
 	 * @return true|\WP_Error True on a 2xx answer, an error otherwise.
 	 */
-	protected function post_json( string $url, array $data, array $headers = array() ) {
+	protected function post_json( string $url, array $data, array $headers = array(), array $secrets = array() ) {
 		// Header names ignore case, so another spelling would send two content types.
 		$request_headers = array_filter(
 			$headers,
@@ -57,7 +59,7 @@ abstract class Http_Channel implements Alert_Channel {
 
 		$request_headers['Content-Type'] = 'application/json; charset=utf-8';
 
-		return $this->post( $url, (string) wp_json_encode( $data ), $request_headers, $headers );
+		return $this->post( $url, (string) wp_json_encode( $data ), $request_headers, array_merge( array_values( $headers ), $secrets ) );
 	}
 
 	/**

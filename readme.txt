@@ -20,7 +20,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Brevo:** send through the Brevo API with an API key, also where SMTP ports are blocked.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack, WhatsApp or Twilio SMS message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
+* **Alerts:** get a Slack, WhatsApp or Twilio SMS message, or a webhook request, when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -92,6 +92,18 @@ A message has at most 306 characters, usually two SMS parts. It can take more pa
 
 When an alert is sent, the site name, the error, the recipients and subject of the failed email and the recipient numbers of the alert are sent to Twilio. See the [Twilio Terms of Service](https://www.twilio.com/en-us/legal/tos) and the [Twilio Privacy Notice](https://www.twilio.com/en-us/legal/privacy).
 
+= Can alerts go to Zapier, n8n, Make or my own service? =
+
+Yes, through the _Webhook_ channel. It sends each alert as a JSON `POST` request to the URL you give it.
+
+1. Create a webhook trigger in your tool and copy its URL.
+2. Under _Tools > SMTP > Alerts_, pick _Webhook_ and enter the URL.
+3. Save, then send a test alert. It has the same keys as a real alert, with `event` set to `test` and empty email values.
+
+The URL must start with `https://`, point to a public address on port 443, 80 or 8080, and answer without a redirect.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to the service behind your URL. Read its terms and privacy policy. The payload is described on [GitHub](https://github.com/wordpress/smtp).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
 Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API) and Brevo. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -115,6 +127,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
 * Alerts tab: get a text message through Twilio when an email fails to send.
+* Alerts tab: send failure alerts as JSON to any webhook, for tools like Zapier, n8n and Make. The channel ID `webhook` is now built in, so a custom channel must use another ID.
 * New Brevo provider: send through the Brevo API with an API key.
 
 = 1.2.0 =
