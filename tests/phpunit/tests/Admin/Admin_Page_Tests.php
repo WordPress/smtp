@@ -101,7 +101,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$fields = $GLOBALS['wp_settings_fields'][ Admin_Page::PAGE_SLUG ];
 
-		$this->assertSame( array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'google_client_id', 'google_client_secret', 'google_refresh_token', 'brevo_api_key' ), array_keys( $fields['smtp_connection'] ) );
+		$this->assertSame( array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'google_client_id', 'google_client_secret', 'google_refresh_token', 'brevo_api_key', 'werkmail_port', 'werkmail_username', 'werkmail_password' ), array_keys( $fields['smtp_connection'] ) );
 		$this->assertSame( array( 'from_email', 'from_name' ), array_keys( $fields['smtp_sender'] ) );
 		$this->assertSame( array( 'reply_to', 'return_path' ), array_keys( $fields['smtp_replies'] ) );
 	}
