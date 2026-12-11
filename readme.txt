@@ -130,6 +130,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * New Brevo provider: send through the Brevo API with an API key.
 * The Slack webhook URL, the WhatsApp access token, the Twilio secret and the Discord webhook URL can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET` and `SMTP_DISCORD_WEBHOOK_URL` constants in `wp-config.php`. Developers can offer constants for the fields of their own alert channels.
 * Alerts tab: get a Discord message when an email fails to send.
+* New Werkmail provider: send through Werkmail on port 587 with STARTTLS or port 465 with TLS, with a fixed host and a declared limit of 500 emails per hour.
 
 = 1.2.0 =
 
