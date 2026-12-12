@@ -1,0 +1,195 @@
+<?php
+/**
+ * Tests for the Network_Log_Page and Network_Log_List_Table classes.
+ *
+ * @package smtp
+ */
+
+use WordPress\SMTP\Admin\Network_Log_List_Table;
+use WordPress\SMTP\Admin\Network_Log_Page;
+use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Provider_Registry;
+use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
+
+class Network_Log_Page_Tests extends WP_UnitTestCase {
+	use With_Log_Table;
+
+	public function set_up() {
+		parent::set_up();
+
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/admin.php';
+	}
+
+	public function tear_down() {
+		unset( $_GET['status'], $_GET['site'] );
+
+		parent::tear_down();
+	}
+
+	private function render_page(): string {
+		ob_start();
+		( new Network_Log_Page( new Log_Repository(), new Provider_Registry() ) )->render_page();
+
+		return (string) ob_get_clean();
+	}
+
+	public function test_menu_is_added_under_network_settings() {
+		global $_parent_pages;
+
+		$page = new Network_Log_Page( new Log_Repository(), new Provider_Registry() );
+		$page->add_hooks();
+		$this->assertNotFalse( has_action( 'network_admin_menu', array( $page, 'add_menu' ) ) );
+
+		$admin = self::factory()->user->create();
+		grant_super_admin( $admin );
+		wp_set_current_user( $admin );
+
+		$page->add_menu();
+
+		$this->assertSame( 'settings.php', $_parent_pages[ Network_Log_Page::PAGE_SLUG ] );
+	}
+
+	public function test_page_renders_nothing_without_network_capability() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame( '', $this->render_page() );
+	}
+
+	public function test_page_lists_emails_of_other_sites_with_a_link_to_their_log() {
+		$site = self::factory()->blog->create();
+		switch_to_blog( $site );
+		$this->create_log_table();
+		( new Log_Repository() )->insert(
+			array(
+				'recipient' => 'to@example.org',
+				'subject'   => 'From the other site',
+				'status'    => 'failed',
+				'error'     => 'Boom',
+				'provider'  => 'smtp',
+			)
+		);
+		restore_current_blog();
+
+		$admin = self::factory()->user->create();
+		grant_super_admin( $admin );
+		wp_set_current_user( $admin );
+
+		$html = $this->render_page();
+
+		$this->assertStringContainsString( 'From the other site', $html );
+		$this->assertStringContainsString( esc_url( get_admin_url( $site, 'tools.php?page=smtp&tab=log' ) ), $html );
+	}
+
+	public function test_site_filter_limits_the_list() {
+		$site = self::factory()->blog->create();
+		switch_to_blog( $site );
+		$this->create_log_table();
+		restore_current_blog();
+
+		$_GET['site'] = (string) $site;
+		$table        = new Network_Log_List_Table( new Log_Repository(), new Provider_Registry() );
+		$table->prepare_items();
+
+		$this->assertSame( $site, $table->get_current_site() );
+		$this->assertSame( array(), $table->items );
+	}
+
+	public function test_site_filter_can_not_reach_a_site_of_another_network() {
+		$other_network = self::factory()->network->create();
+		$other_site    = self::factory()->blog->create( array( 'network_id' => $other_network ) );
+		switch_to_blog( $other_site );
+		$this->create_log_table();
+		( new Log_Repository() )->insert(
+			array(
+				'recipient' => 'to@example.org',
+				'subject'   => 'Another network',
+				'status'    => 'sent',
+				'error'     => '',
+				'provider'  => 'smtp',
+			)
+		);
+		restore_current_blog();
+
+		$_GET['site'] = (string) $other_site;
+		$table        = new Network_Log_List_Table( new Log_Repository(), new Provider_Registry() );
+		$table->prepare_items();
+
+		$this->assertSame( array(), $table->items );
+	}
+
+	public function test_site_filter_can_not_reach_an_archived_site() {
+		$site = self::factory()->blog->create();
+		switch_to_blog( $site );
+		$this->create_log_table();
+		( new Log_Repository() )->insert(
+			array(
+				'recipient' => 'to@example.org',
+				'subject'   => 'Archived site',
+				'status'    => 'sent',
+				'error'     => '',
+				'provider'  => 'smtp',
+			)
+		);
+		restore_current_blog();
+		update_blog_status( $site, 'archived', 1 );
+
+		$_GET['site'] = (string) $site;
+		$table        = new Network_Log_List_Table( new Log_Repository(), new Provider_Registry() );
+		$table->prepare_items();
+
+		$this->assertSame( array(), $table->items );
+	}
+
+	public function test_site_select_keeps_every_site_when_one_is_filtered() {
+		$first  = self::factory()->blog->create( array( 'title' => 'First site' ) );
+		$second = self::factory()->blog->create( array( 'title' => 'Second site' ) );
+		foreach ( array( $first, $second ) as $id ) {
+			switch_to_blog( $id );
+			$this->create_log_table();
+			restore_current_blog();
+		}
+
+		$admin = self::factory()->user->create();
+		grant_super_admin( $admin );
+		wp_set_current_user( $admin );
+		$_GET['site'] = (string) $first;
+
+		$html = $this->render_page();
+
+		$this->assertStringContainsString( 'First site', $html );
+		$this->assertStringContainsString( 'Second site', $html );
+	}
+
+	public function test_site_filter_keeps_the_selected_status() {
+		$admin = self::factory()->user->create();
+		grant_super_admin( $admin );
+		wp_set_current_user( $admin );
+		$_GET['status'] = 'failed';
+
+		$this->assertMatchesRegularExpression( '/<input type="hidden" name="status" value="failed"/', $this->render_page() );
+
+		$_GET['status'] = 'bogus';
+
+		$this->assertStringNotContainsString( 'name="status"', $this->render_page() );
+	}
+
+	public function test_notice_tells_when_the_network_has_more_sites_than_the_log_reads() {
+		$admin = self::factory()->user->create();
+		grant_super_admin( $admin );
+		wp_set_current_user( $admin );
+
+		$this->assertStringNotContainsString( 'notice-warning', $this->render_page() );
+
+		$repository = $this->getMockBuilder( Log_Repository::class )->onlyMethods( array( 'count_network_sites' ) )->getMock();
+		$repository->method( 'count_network_sites' )->willReturn( Log_Repository::NETWORK_SITE_LIMIT + 1 );
+
+		ob_start();
+		( new Network_Log_Page( $repository, new Provider_Registry() ) )->render_page();
+
+		$this->assertStringContainsString( 'Only the first 100 active sites are listed.', (string) ob_get_clean() );
+	}
+}
