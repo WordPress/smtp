@@ -62,6 +62,7 @@ smtp/
 │       ├── Alerts_Tab.php    # Alerts tab (channel select, fields shown per channel), admin-post handler for the test alert
 │       ├── Log_List_Table.php
 │       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
+│       ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
 │       └── Test_Email.php    # admin-post handler for the test email
 ├── tests/
 │   └── phpunit/
@@ -146,6 +147,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - Only metadata is stored: recipient, subject, status, error, provider and connection. **Never store the message body, headers or attachments.**
 - The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings and Test tabs warn when another plugin controls outgoing email.
 - Entries older than 30 days are deleted daily by the `smtp_purge_logs` cron event.
+- `Log_Actions` handles the delete requests of the Email log tab (row action link, bulk action and Clear log, all inside the table form) on `load-tools_page_smtp`. Each checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
 - `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user meta, and it comes back when a newer email fails.
 - `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by recipient address, and adds suggested text to the privacy policy guide. Keep that text in sync with what the log stores.
 

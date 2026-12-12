@@ -108,6 +108,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
 * New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
+* Administrators can delete email log entries from the Email log tab: a Delete row action, a bulk Delete action and a Clear log button.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * WP-CLI: delete a saved password with `wp smtp settings set --remove-secret=password`.
 * Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
