@@ -116,7 +116,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
 * Alerts tab: get a text message through Twilio when an email fails to send.
 * New Brevo provider: send through the Brevo API with an API key.
-* New Werkmail provider: send through Werkmail on port 587 with STARTTLS or port 465 with TLS, with a fixed host and a declared limit of 500 emails per hour.
+* New Werkmail provider: send over SMTP through Werkmail, an email service in the European Union.
 
 = 1.2.0 =
 
