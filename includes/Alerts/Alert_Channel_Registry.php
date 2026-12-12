@@ -29,9 +29,9 @@ class Alert_Channel_Registry {
 		 *
 		 * @since 1.2.0
 		 *
-		 * @param Alert_Channel[] $channels Channels. Slack and Telegram are registered by default.
+		 * @param Alert_Channel[] $channels Channels. Slack, WhatsApp, Twilio SMS and Telegram are registered by default.
 		 */
-		$channels = apply_filters( 'smtp_alert_channels', array( new Slack_Channel(), new Telegram_Channel() ) );
+		$channels = apply_filters( 'smtp_alert_channels', array( new Slack_Channel(), new WhatsApp_Channel(), new Twilio_Channel(), new Telegram_Channel() ) );
 		$valid    = array();
 
 		foreach ( is_array( $channels ) ? $channels : array() as $channel ) {

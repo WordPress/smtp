@@ -11,8 +11,10 @@ use WordPress\SMTP\Alerts\Alert_Dispatcher;
 use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Test_Utils\Alerts\Fake_Channel;
+use WordPress\SMTP\Test_Utils\Traits\With_Described_Fields;
 
 class Alerts_Tab_Tests extends WP_UnitTestCase {
+	use With_Described_Fields;
 
 	const WEBHOOK = 'https://hooks.slack.com/services/T000/B000/SECRETPART';
 
@@ -165,6 +167,19 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'A value is already saved.', $html );
 		$this->assertMatchesRegularExpression( '/data-smtp-alert-channel="slack"\s+>/', $html );
 		$this->assertStringContainsString( 'Send test alert to Slack', $html );
+	}
+
+	public function test_the_saved_value_note_is_linked_to_the_field() {
+		$this->as_admin();
+		$this->configure_slack();
+
+		$html = $this->render();
+
+		$this->assertMatchesRegularExpression( '/id="smtp-alert-slack-webhook_url"[^>]*aria-describedby="smtp-alert-slack-webhook_url-description"/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-alert-slack-webhook_url-description"[^>]*>[^<]*A value is already saved\./', $html );
+		$this->assertDoesNotMatchRegularExpression( '/id="smtp-alert-slack-webhook_url"[^>]*placeholder=/s', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-alert-channel"[^>]*aria-describedby="smtp-alert-channel-description"/', $html );
+		$this->assert_descriptions_resolve( $html );
 	}
 
 	public function test_a_saved_webhook_url_can_be_removed() {

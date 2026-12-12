@@ -109,8 +109,8 @@ class Logger {
 		 */
 		$days = (int) apply_filters( 'smtp_log_retention_days', self::DEFAULT_RETENTION_DAYS );
 
-		if ( $days > 0 ) {
-			$this->repository->purge( $days );
+		if ( $days > 0 && false === $this->repository->purge( $days ) ) {
+			_doing_it_wrong( __METHOD__, esc_html__( 'The email log could not be purged because the database query failed.', 'smtp' ), '1.3.0' );
 		}
 	}
 
