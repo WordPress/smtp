@@ -64,6 +64,8 @@ class Telegram_Channel extends Http_Channel {
 	/**
 	 * Returns the settings fields.
 	 *
+	 * The bot token can be defined with `SMTP_TELEGRAM_BOT_TOKEN`.
+	 *
 	 * @since 1.3.0
 	 *
 	 * @return array[] Fields keyed by field key.
@@ -74,6 +76,7 @@ class Telegram_Channel extends Http_Channel {
 				'label'       => __( 'Bot token', 'smtp' ),
 				'type'        => 'password',
 				'description' => __( 'The token that @BotFather gave for your bot. It is stored as a secret.', 'smtp' ),
+				'constant'    => 'SMTP_TELEGRAM_BOT_TOKEN',
 			),
 			'chat_id'   => array(
 				'label'       => __( 'Chat ID', 'smtp' ),

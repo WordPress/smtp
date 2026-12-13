@@ -80,6 +80,11 @@ class Telegram_Channel_Tests extends WP_UnitTestCase {
 		return json_decode( $this->requests[0]['args']['body'], true );
 	}
 
+	public function test_the_bot_token_can_be_defined_by_a_constant() {
+		$this->assertSame( 'SMTP_TELEGRAM_BOT_TOKEN', $this->channel->get_fields()['bot_token']['constant'] );
+		$this->assertArrayNotHasKey( 'constant', $this->channel->get_fields()['chat_id'] );
+	}
+
 	public function test_the_bot_token_is_the_only_secret_field() {
 		$fields = $this->channel->get_fields();
 
