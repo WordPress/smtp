@@ -1,0 +1,35 @@
+/**
+ * Styles of the email log app.
+ */
+
+.smtp-log {
+	margin-top: 1em;
+}
+
+.smtp-log .nav-tab {
+	cursor: pointer;
+}
+
+.smtp-log .dataviews-view-table {
+	background: #fff;
+}
+
+.smtp-log-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin: 1em 0;
+}
+
+.smtp-log-toolbar-end {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+}
+
+.smtp-log-delete-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.5em;
+	margin-top: 1em;
+}

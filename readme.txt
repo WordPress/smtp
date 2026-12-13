@@ -3,7 +3,7 @@
 Contributors:      wordpressdotorg
 Tested up to:      7.2
 Stable tag:        1.2.0
-Requires at least: 6.3
+Requires at least: 6.6
 Requires PHP:      7.4
 License:           GPLv2 or later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -115,6 +115,8 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 = 1.3.0 =
 
+* Email log: the table is built with DataViews. The columns, status filter, pagination and empty state are unchanged.
+* WordPress 6.6 is now required.
 * Multiple connections: add mailboxes with their own provider, credentials, From address and sending limits, and pick one per email with `wp_smtp_mail()` or the `smtp_connection_for_email` filter. The existing settings become the default connection.
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
