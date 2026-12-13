@@ -115,6 +115,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
 * Alerts tab: get a text message through Twilio when an email fails to send.
+* Email log: sort entries by date or status.
 * New Brevo provider: send through the Brevo API with an API key.
 
 = 1.2.0 =

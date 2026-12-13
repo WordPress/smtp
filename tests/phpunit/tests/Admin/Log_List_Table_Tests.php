@@ -31,7 +31,7 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		unset( $_GET['status'], $_REQUEST['paged'] );
+		unset( $_GET['status'], $_GET['orderby'], $_GET['order'], $_REQUEST['paged'] );
 
 		parent::tear_down();
 	}
@@ -48,6 +48,17 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	private function add_entry_at( string $status, string $subject, string $created_at ) {
+		global $wpdb;
+
+		$this->add_entry( $status, $subject );
+		$wpdb->update(
+			$this->repository->get_table_name(),
+			array( 'created_at' => $created_at ),
+			array( 'subject' => $subject )
+		);
+	}
+
 	private function render_table(): string {
 		$table = new Log_List_Table( $this->repository, new Provider_Registry() );
 		$table->prepare_items();
@@ -57,6 +68,12 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$table->display();
 
 		return ob_get_clean();
+	}
+
+	private function assert_appears_before( string $first, string $second, string $html ) {
+		$this->assertStringContainsString( $first, $html );
+		$this->assertStringContainsString( $second, $html );
+		$this->assertLessThan( strpos( $html, $second ), strpos( $html, $first ) );
 	}
 
 	public function test_columns() {
@@ -130,6 +147,94 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$_GET['status'] = 'bogus';
 
 		$this->assertStringContainsString( 'Delivered', $this->render_table() );
+	}
+
+	public function test_date_and_status_headers_are_sortable() {
+		$html = $this->render_table();
+
+		$this->assertMatchesRegularExpression( '/orderby=created_at(?:&amp;|&#038;)order=asc/', $html );
+		$this->assertMatchesRegularExpression( '/orderby=status(?:&amp;|&#038;)order=asc/', $html );
+	}
+
+	public function test_the_initial_table_describes_date_descending_order() {
+		$this->assertStringContainsString( 'Date Descending.', $this->render_table() );
+	}
+
+	public function test_sorting_by_status_changes_the_direction_link() {
+		$_GET['orderby'] = 'status';
+		$_GET['order']   = 'asc';
+
+		$html = $this->render_table();
+
+		$this->assertMatchesRegularExpression( '/orderby=status(?:&amp;|&#038;)order=desc/', $html );
+	}
+
+	public function test_entries_are_sorted_by_date() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'sent', 'Second', '2026-01-02 10:00:00' );
+		$_GET['orderby'] = 'created_at';
+		$_GET['order']   = 'asc';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>First<', '>Second<', $html );
+	}
+
+	public function test_entries_are_sorted_by_status() {
+		$this->add_entry_at( 'sent', 'Sent first', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'failed', 'Failed first', '2026-01-02 10:00:00' );
+		$this->add_entry_at( 'sent', 'Sent second', '2026-01-03 10:00:00' );
+		$this->add_entry_at( 'failed', 'Failed second', '2026-01-04 10:00:00' );
+		$_GET['orderby'] = 'status';
+		$_GET['order']   = 'asc';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>Failed second<', '>Failed first<', $html );
+		$this->assert_appears_before( '>Failed first<', '>Sent second<', $html );
+		$this->assert_appears_before( '>Sent second<', '>Sent first<', $html );
+	}
+
+	public function test_sorting_combines_with_the_status_filter() {
+		$this->add_entry_at( 'sent', 'Sent first', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'failed', 'Failed', '2026-01-02 10:00:00' );
+		$this->add_entry_at( 'sent', 'Sent second', '2026-01-03 10:00:00' );
+		$_GET['status']  = 'sent';
+		$_GET['orderby'] = 'created_at';
+		$_GET['order']   = 'asc';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>Sent first<', '>Sent second<', $html );
+		$this->assertStringNotContainsString( '>Failed<', $html );
+	}
+
+	public function test_unknown_sort_values_keep_the_newest_entries_first() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'sent', 'Second', '2026-01-02 10:00:00' );
+		$_GET['orderby'] = 'created_at DESC; DROP TABLE smtp_logs';
+		$_GET['order']   = 'sideways';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>Second<', '>First<', $html );
+	}
+
+	public function test_sorted_entries_are_paginated() {
+		for ( $i = 1; $i <= Log_List_Table::PER_PAGE + 1; $i++ ) {
+			$this->add_entry_at( 'sent', "Mail number {$i}", sprintf( '2026-01-%02d 10:00:00', $i ) );
+		}
+		$_GET['orderby'] = 'created_at';
+		$_GET['order']   = 'asc';
+
+		$first_page = $this->render_table();
+
+		$_REQUEST['paged'] = 2;
+		$second_page       = $this->render_table();
+
+		$this->assertStringContainsString( 'Mail number 1<', $first_page );
+		$this->assertStringNotContainsString( 'Mail number ' . ( Log_List_Table::PER_PAGE + 1 ), $first_page );
+		$this->assertStringContainsString( 'Mail number ' . ( Log_List_Table::PER_PAGE + 1 ), $second_page );
 	}
 
 	public function test_entries_are_paginated() {

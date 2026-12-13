@@ -99,6 +99,20 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	/**
+	 * Returns the sortable columns.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return array[] Sortable column settings keyed by column slug.
+	 */
+	protected function get_sortable_columns() {
+		return array(
+			'created_at' => array( 'created_at', true, '', __( 'Date', 'smtp' ), 'desc' ),
+			'status'     => array( 'status', false, '', __( 'Status', 'smtp' ) ),
+		);
+	}
+
+	/**
 	 * Returns the status filter links.
 	 *
 	 * @since 1.2.0
@@ -130,17 +144,20 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	/**
-	 * Loads the entries for the current page.
+	 * Loads the entries for the current page, status filter and sort order.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Loads the requested sort order and marks the Date and Status columns as sortable.
 	 */
 	public function prepare_items() {
-		$status = $this->get_current_status();
-		$total  = $this->repository->count( $status );
-		$paged  = $this->get_pagenum();
+		$status  = $this->get_current_status();
+		$orderby = $this->get_current_orderby();
+		$order   = $this->get_current_order();
+		$total   = $this->repository->count( $status );
+		$paged   = $this->get_pagenum();
 
-		$this->_column_headers = array( $this->get_columns(), array(), array() );
-		$this->items           = $this->repository->get_items( $status, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE );
+		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns() );
+		$this->items           = $this->repository->get_items( $status, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE, $orderby, $order );
 
 		$this->set_pagination_args(
 			array(
@@ -241,6 +258,36 @@ class Log_List_Table extends \WP_List_Table {
 		}
 
 		return $this->connections->get_label( Connections::DEFAULT_ID );
+	}
+
+	/**
+	 * Returns the sort column from the request.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string `created_at` or `status`.
+	 */
+	private function get_current_orderby(): string {
+		// Read-only sorting parameter, no state is changed.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$orderby = isset( $_GET['orderby'] ) ? sanitize_key( wp_unslash( $_GET['orderby'] ) ) : '';
+
+		return in_array( $orderby, array( 'created_at', 'status' ), true ) ? $orderby : 'created_at';
+	}
+
+	/**
+	 * Returns the sort direction from the request.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string `asc` or `desc`.
+	 */
+	private function get_current_order(): string {
+		// Read-only sorting parameter, no state is changed.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$order = isset( $_GET['order'] ) ? sanitize_key( wp_unslash( $_GET['order'] ) ) : '';
+
+		return in_array( $order, array( 'asc', 'desc' ), true ) ? $order : 'desc';
 	}
 
 	/**

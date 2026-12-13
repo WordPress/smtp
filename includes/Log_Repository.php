@@ -191,30 +191,40 @@ class Log_Repository {
 	}
 
 	/**
-	 * Returns a page of log entries, newest first.
+	 * Returns a page of log entries, sorted by date or status.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Added the `$orderby` and `$order` arguments.
 	 *
 	 * @param string $status   Status to filter by, or an empty string for all.
 	 * @param int    $per_page Entries per page.
 	 * @param int    $offset   Offset.
+	 * @param string $orderby  Optional. Column to sort by: `created_at` or `status`. Default `created_at`.
+	 * @param string $order    Optional. Sort direction: `asc` or `desc`. Default `desc`.
 	 * @return array[] Entries.
 	 */
-	public function get_items( string $status, int $per_page, int $offset ): array {
+	public function get_items( string $status, int $per_page, int $offset, string $orderby = 'created_at', string $order = 'desc' ): array {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$table     = $this->get_table_name();
+		$column    = 'status' === $orderby ? 'status' : 'created_at';
+		$direction = 'asc' === strtolower( $order ) ? 'ASC' : 'DESC';
+
+		// The ID keeps pages deterministic when two entries share a timestamp or status.
+		$order_by = 'status' === $column
+			? "status {$direction}, created_at DESC, id DESC"
+			: "created_at {$direction}, id {$direction}";
 
 		if ( '' !== $status ) {
 			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} WHERE status = %s ORDER BY id DESC LIMIT %d OFFSET %d",
+				"SELECT * FROM {$table} WHERE status = %s ORDER BY {$order_by} LIMIT %d OFFSET %d",
 				$status,
 				$per_page,
 				$offset
 			);
 		} else {
 			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} ORDER BY id DESC LIMIT %d OFFSET %d",
+				"SELECT * FROM {$table} ORDER BY {$order_by} LIMIT %d OFFSET %d",
 				$per_page,
 				$offset
 			);
