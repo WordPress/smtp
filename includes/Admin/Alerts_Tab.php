@@ -299,7 +299,7 @@ class Alerts_Tab {
 				$type        = in_array( $field['type'] ?? '', array( 'url', 'password' ), true ) ? $field['type'] : 'text';
 				$value       = $values[ $key ] ?? '';
 				$description = (string) ( $field['description'] ?? '' );
-					$locked  = $this->settings->is_locked( $field );
+				$locked      = $this->settings->is_locked( $field );
 				if ( 'password' === $type && '' !== $value && ! $locked ) {
 					$description = trim( $description . ' ' . __( 'A value is already saved. Leave the field empty to keep it, or check the box above to remove it.', 'smtp' ) );
 				}

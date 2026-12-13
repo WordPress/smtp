@@ -32,10 +32,11 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 | `SMTP_FROM_EMAIL` | From email |
 | `SMTP_SLACK_WEBHOOK_URL` | Slack webhook URL (Alerts tab) |
 | `SMTP_WHATSAPP_ACCESS_TOKEN` | WhatsApp access token (Alerts tab) |
+| `SMTP_TWILIO_SECRET` | Twilio API key secret or Auth Token (Alerts tab) |
 
 ## Adding a provider
 
-Providers are added with the `smtp_providers` filter. A provider configures the `PHPMailer` instance used by `wp_mail()`, so it works with any service that offers SMTP. Providers that send through an HTTP API are supported too, see below. The built-in Generic SMTP and Google (Gmail API) providers are registered through the same filter.
+Providers are added with the `smtp_providers` filter. A provider configures the `PHPMailer` instance used by `wp_mail()`, so it works with any service that offers SMTP. Providers that send through an HTTP API are supported too, see below. The built-in Generic SMTP, Google (Gmail API) and Brevo providers are registered through the same filter.
 
 ```php
 add_filter( 'smtp_providers', function ( $providers ) {
@@ -146,6 +147,16 @@ Slug `google`. Fields and constants:
 | `google_refresh_token` | `SMTP_GOOGLE_REFRESH_TOKEN` | password |
 
 The refresh token needs the `https://www.googleapis.com/auth/gmail.send` scope. Access tokens are cached per client ID and refresh token in `smtp_google_token_*` transients, until a minute before they expire, and dropped when Gmail answers 401. Gmail sends from the account of the refresh token, or from one of its verified _Send mail as_ addresses.
+
+### Brevo
+
+Slug `brevo`. Fields and constants:
+
+| Field | Constant | Type |
+| --- | --- | --- |
+| `brevo_api_key` | `SMTP_BREVO_API_KEY` | password |
+
+Sends through the [Brevo transactional email API](https://developers.brevo.com/reference/sendtransacemail) (`POST /v3/smtp/email`), with the API key in the `api-key` header. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To (only the first one, Brevo accepts one), custom headers, content and attachments. Inline (`cid:`) images are sent as regular attachments. The From email must be a sender or domain verified in Brevo.
 
 ## Multiple connections
 
@@ -296,15 +307,16 @@ Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table wit
 
 ## Alerts
 
-The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook) and WhatsApp (Meta WhatsApp Cloud API).
+The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook), WhatsApp (Meta WhatsApp Cloud API) and Twilio SMS.
 
 - Pick the channel in _Send failure alerts via_ (`None` by default). Only the fields of the selected channel are shown, and alerts are sent once it is configured. The fields of the other channels are kept.
-- The Slack webhook URL and the WhatsApp access token are stored as secrets through `Credentials` and never printed back.
-- The webhook URL can be defined with the `SMTP_SLACK_WEBHOOK_URL` constant in `wp-config.php` instead, which locks the field. Alerts still need Slack to be picked in the tab. The WhatsApp access token can be defined with `SMTP_WHATSAPP_ACCESS_TOKEN` the same way.
+- The Slack webhook URL, the WhatsApp access token and the Twilio secret are stored as secrets through `Credentials` and never printed back.
+- They can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN` and `SMTP_TWILIO_SECRET` constants in `wp-config.php` instead, which locks the field. Alerts still need the channel to be picked in the tab.
 - WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 3 numbers. A success means the API accepted the message, not that it was delivered.
+- Twilio SMS sends one plain text message of at most 306 characters to each of up to 3 numbers, without the log link. It signs in with an API key, or with the Account SID and Auth Token. A success means Twilio accepted the message, not that it was delivered.
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
 - When an alert cannot be delivered, the error is shown in the tab. It never triggers another alert.
-- The message contains the error, the recipients and the subject (the same metadata as the email log), and a link to the failed entries of the log.
+- The message contains the error, the recipients and the subject (the same metadata as the email log). Slack messages also link to the failed entries of the log.
 
 Add a channel by implementing `WordPress\SMTP\Alerts\Alert_Channel` and registering it:
 
