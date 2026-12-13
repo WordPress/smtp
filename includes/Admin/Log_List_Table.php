@@ -270,7 +270,7 @@ class Log_List_Table extends \WP_List_Table {
 	private function get_current_orderby(): string {
 		// Read-only sorting parameter, no state is changed.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$orderby = isset( $_GET['orderby'] ) ? sanitize_key( wp_unslash( $_GET['orderby'] ) ) : '';
+		$orderby = isset( $_GET['orderby'] ) ? sanitize_text_field( wp_unslash( $_GET['orderby'] ) ) : '';
 
 		return in_array( $orderby, array( 'created_at', 'status' ), true ) ? $orderby : 'created_at';
 	}
@@ -285,9 +285,19 @@ class Log_List_Table extends \WP_List_Table {
 	private function get_current_order(): string {
 		// Read-only sorting parameter, no state is changed.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$order = isset( $_GET['order'] ) ? sanitize_key( wp_unslash( $_GET['order'] ) ) : '';
+		$orderby = isset( $_GET['orderby'] ) ? sanitize_text_field( wp_unslash( $_GET['orderby'] ) ) : '';
 
-		return in_array( $order, array( 'asc', 'desc' ), true ) ? $order : 'desc';
+		// Without a known column the default is newest first. For a known column, WordPress treats
+		// a missing or invalid direction as ascending, so the rows match its headers and caption.
+		if ( ! in_array( $orderby, array( 'created_at', 'status' ), true ) ) {
+			return 'desc';
+		}
+
+		// Read-only sorting parameter, no state is changed.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$order = isset( $_GET['order'] ) ? sanitize_text_field( wp_unslash( $_GET['order'] ) ) : '';
+
+		return in_array( $order, array( 'asc', 'desc' ), true ) ? $order : 'asc';
 	}
 
 	/**

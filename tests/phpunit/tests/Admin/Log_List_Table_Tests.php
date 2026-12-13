@@ -169,6 +169,31 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/orderby=status(?:&amp;|&#038;)order=desc/', $html );
 	}
 
+	public function test_a_non_canonical_direction_matches_the_ascending_header_and_caption() {
+		$this->add_entry( 'sent', 'Sent' );
+		$this->add_entry( 'failed', 'Failed' );
+		$_GET['orderby'] = 'status';
+		$_GET['order']   = 'DESC';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>Failed<', '>Sent<', $html );
+		$this->assertStringContainsString( 'Status Ascending.', $html );
+		$this->assertMatchesRegularExpression( '/orderby=status(?:&amp;|&#038;)order=desc/', $html );
+	}
+
+	public function test_a_missing_direction_matches_the_ascending_header_and_caption() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'sent', 'Second', '2026-01-02 10:00:00' );
+		$_GET['orderby'] = 'created_at';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>First<', '>Second<', $html );
+		$this->assertStringContainsString( 'Date Ascending.', $html );
+		$this->assertMatchesRegularExpression( '/orderby=created_at(?:&amp;|&#038;)order=desc/', $html );
+	}
+
 	public function test_entries_are_sorted_by_date() {
 		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
 		$this->add_entry_at( 'sent', 'Second', '2026-01-02 10:00:00' );
@@ -214,6 +239,17 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$this->add_entry_at( 'sent', 'Second', '2026-01-02 10:00:00' );
 		$_GET['orderby'] = 'created_at DESC; DROP TABLE smtp_logs';
 		$_GET['order']   = 'sideways';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>Second<', '>First<', $html );
+	}
+
+	public function test_a_non_canonical_sort_column_is_ignored() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'failed', 'Second', '2026-01-02 10:00:00' );
+		$_GET['orderby'] = 'STATUS';
+		$_GET['order']   = 'asc';
 
 		$html = $this->render_table();
 
