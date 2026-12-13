@@ -11,6 +11,7 @@ use WordPress\SMTP\Admin\Admin_Page;
 use WordPress\SMTP\Admin\Alerts_Tab;
 use WordPress\SMTP\Admin\Connections_Tab;
 use WordPress\SMTP\Admin\Failure_Notice;
+use WordPress\SMTP\Admin\Log_Actions;
 use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Dispatcher;
@@ -76,15 +77,18 @@ class Plugin_Main {
 		$logger = new Logger( $repository, $tracker );
 		$logger->add_hooks();
 
-		$privacy = new Privacy( $repository );
+		$alert_settings = new Alert_Settings( new Alert_Channel_Registry(), $credentials );
+
+		$privacy = new Privacy( $repository, $alert_settings );
 		$privacy->add_hooks();
 
-		$alert_settings   = new Alert_Settings( new Alert_Channel_Registry(), $credentials );
 		$alert_dispatcher = new Alert_Dispatcher( $alert_settings );
 		$alert_dispatcher->add_hooks();
 
 		// Sites updating from the 1.x plugin never run the activation hook, and cron or front-end
 		// requests send mail without admin_init. Priority 0 creates the table before most mail is sent.
+		// The settings first: they tell a new site from an existing one by the log table version.
+		add_action( 'init', array( $settings, 'maybe_upgrade' ), 0 );
 		add_action( 'init', array( $repository, 'maybe_upgrade' ), 0 );
 		add_action( 'init', array( $this, 'schedule_purge' ) );
 
@@ -100,6 +104,9 @@ class Plugin_Main {
 
 			$test_email = new Test_Email( $settings, $tracker, $connections );
 			$test_email->add_hooks();
+
+			$log_actions = new Log_Actions( $repository );
+			$log_actions->add_hooks();
 
 			$failure_notice = new Failure_Notice( $repository );
 			$failure_notice->add_hooks();
@@ -141,6 +148,7 @@ class Plugin_Main {
 	 * @since 1.2.0
 	 */
 	public static function activate() {
+		( new Settings( new Provider_Registry(), new Credentials() ) )->maybe_upgrade();
 		( new Log_Repository() )->maybe_upgrade();
 		( new Migration( new Credentials() ) )->maybe_migrate();
 

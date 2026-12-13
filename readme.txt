@@ -15,11 +15,12 @@ Send WordPress emails through an SMTP server, with an extensible provider API an
 
 SMTP is a minimal, community-maintained plugin that sends the emails of your site through the SMTP server of your choice.
 
-* **Simple settings:** host, port, encryption, authentication, From email and From name under _Tools > SMTP_.
+* **Simple settings:** host, port, encryption, authentication, From email and From name, Return-Path and Reply-To under _Tools > SMTP_.
 * **Google (Gmail API):** send through a Google Workspace or Gmail account over the Gmail API with OAuth 2.0, without SMTP passwords.
-* **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM_EMAIL` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
+* **Brevo:** send through the Brevo API with an API key, also where SMTP ports are blocked.
+* **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
+* **Alerts:** get a Slack, WhatsApp, Twilio SMS or Discord message when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret and the Discord webhook URL can be defined with constants. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -51,9 +52,60 @@ No. When this version loads for the first time it imports your host, port, encry
 
 Gmail sends from the account of the refresh token. Another From address only works when it is one of the verified _Send mail as_ addresses of that account. Refresh tokens of OAuth clients in _Testing_ publishing status expire after 7 days.
 
+= How do I send through Brevo? =
+
+1. In Brevo, verify the sender or the domain of your From email.
+2. Under _SMTP & API > API keys_, create an API key.
+3. Under _Tools > SMTP_, pick _Brevo (API)_ and enter the API key, or define `SMTP_BREVO_API_KEY` in `wp-config.php`.
+
+The plugin sends through the Brevo API, not over SMTP, so it also works on hosts that block SMTP ports. To use the Brevo SMTP relay instead, pick _Generic SMTP_ with `smtp-relay.brevo.com`, port 587, your SMTP login and SMTP key.
+
+= How do I get alerts on WhatsApp? =
+
+Alerts are sent through the Meta WhatsApp Cloud API, with no other service in between. Meta may charge for each message.
+
+1. Create a Meta app with the WhatsApp product, and a system user access token that can send messages for your WhatsApp account.
+2. In WhatsApp Manager, create a template of the _Utility_ category with numbered variables, and wait until it is approved. For example:
+`An email failed to send on {{1}}. Please check the mail settings.
+Error: {{2}}
+Recipients: {{3}}
+Subject: {{4}}
+Failures since the previous alert: {{5}}
+Open {{6}} to see the email log.`
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via WhatsApp_ and enter the access token (or define `SMTP_WHATSAPP_ACCESS_TOKEN` in `wp-config.php`), the phone number ID, up to 3 recipient numbers, the template name and its language code.
+4. Save, then send a test alert.
+
+The body of the template needs exactly these six variables: site name, error, recipients of the failed email, its subject, number of failures and link to the email log. Meta limits the length of the whole message, so keep your own text short. A successful test means WhatsApp accepted the message; delivery problems are shown in WhatsApp Manager.
+
+When an alert is sent, the site name, the error, the recipients and subject of the failed email and the log link are sent to Meta. See the [WhatsApp Business Terms](https://www.whatsapp.com/legal/business-terms) and the [WhatsApp Privacy Policy](https://www.whatsapp.com/legal/privacy-policy).
+
+= How do I get alerts by SMS? =
+
+Alerts are sent through the Twilio Messaging API, with no other service in between. You need a Twilio account, and Twilio charges for the messages.
+
+1. In the Twilio Console, copy the Account SID, then create an API key. The Auth Token of the account also works.
+2. Buy a phone number that can send SMS. To use a Messaging Service instead, create it and add such a number to its sender pool. Some countries require a registered sender before messages are delivered.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Twilio SMS_ and enter the Account SID, the API key SID and secret (or define `SMTP_TWILIO_SECRET` in `wp-config.php`), the sender and up to 3 recipient numbers.
+4. Save, then send a test alert.
+
+A message has at most 306 characters, usually two SMS parts. It can take more parts with characters such as brackets, emoji or non-Latin letters, or with some senders such as US toll-free numbers. Twilio charges for each part. A successful test means Twilio accepted the message; delivery problems are shown in the Twilio Console. Trial accounts can only send to verified numbers, and current trials cannot send custom message bodies, so upgrade the account before testing delivery.
+
+When an alert is sent, the site name, the error, the recipients and subject of the failed email and the recipient numbers of the alert are sent to Twilio. See the [Twilio Terms of Service](https://www.twilio.com/en-us/legal/tos) and the [Twilio Privacy Notice](https://www.twilio.com/en-us/legal/privacy).
+
+= How do I get alerts on Discord? =
+
+1. In Discord, open the settings of the channel, go to _Integrations_ > _Webhooks_ and create a webhook.
+2. Copy the webhook URL. It starts with `https://discord.com/api/webhooks/`.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Discord_ and paste the URL, or define `SMTP_DISCORD_WEBHOOK_URL` in `wp-config.php`.
+4. Save, then send a test alert.
+
+Anyone who has the URL can post in the channel, so keep it private. The alert never mentions people or roles. Webhooks of forum channels are not supported.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Discord. See the [Discord Privacy Policy](https://discord.com/privacy).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
-Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP and Google (Gmail API). See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
+Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API) and Brevo. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
 
 == Contributing ==
 
@@ -67,8 +119,18 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
 * New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
+* Administrators can delete email log entries from the Email log tab: a Delete row action, a bulk Delete action and a Clear log button.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
+* WP-CLI: delete a saved password with `wp smtp settings set --remove-secret=password`.
 * Every configured alert channel has its own test button, so you can test a channel before you switch it on.
+* Alerts tab: get notified on WhatsApp through the Meta WhatsApp Cloud API when an email fails to send.
+* The suggested privacy policy text names the service that alerts are sent to.
+* Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
+* Alerts tab: get a text message through Twilio when an email fails to send.
+* New Brevo provider: send through the Brevo API with an API key.
+* The Slack webhook URL, the WhatsApp access token, the Twilio secret and the Discord webhook URL can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET` and `SMTP_DISCORD_WEBHOOK_URL` constants in `wp-config.php`. Developers can offer constants for the fields of their own alert channels.
+* Alerts tab: get a Discord message when an email fails to send.
+* New Werkmail provider: send over SMTP through Werkmail, an email service in the European Union.
 * Alerts can go to several channels at once: every channel has its own on/off switch, and each one that is switched on and configured receives the alert.
 
 = 1.2.0 =
