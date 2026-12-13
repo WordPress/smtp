@@ -11,7 +11,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - A test email tab that shows the connection log with credentials redacted.
-- An Alerts tab that notifies external channels (Slack, WhatsApp) when an email fails, extensible through the `smtp_alert_channels` filter.
+- An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS) when an email fails, extensible through the `smtp_alert_channels` filter.
 
 Existing users of the legacy SMTP plugin keep their settings through an automatic import (see "Legacy plugin migration").
 
@@ -49,7 +49,8 @@ smtp/
 │   │   ├── Alert_Message.php          # Format-neutral text of an alert, and a truncate helper
 │   │   ├── Http_Channel.php           # Base class of channels that POST to an HTTP API
 │   │   ├── Slack_Channel.php          # Slack Incoming Webhook channel
-│   │   └── WhatsApp_Channel.php       # Meta WhatsApp Cloud API channel, template messages only
+│   │   ├── WhatsApp_Channel.php       # Meta WhatsApp Cloud API channel, template messages only
+│   │   └── Twilio_Channel.php         # SMS through the Twilio Messaging API
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
@@ -152,11 +153,12 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 - A channel implements `Alerts\Alert_Channel` and is registered through the `smtp_alert_channels` filter. Channels only format and deliver an `Alert`; the dispatcher decides when.
 - Alerts are delivered in the background, one `smtp_send_alert` cron event per channel. The filter, throttle and failure count run in the request where the email failed; `Alert_Dispatcher::deliver()` sends and records the delivery error. The event stores alert metadata only, never channel secrets. The test alert is sent right away. Pending events are removed on deactivation and uninstall.
-- A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. **Never send a channel request any other way.**
+- A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. Pass a secret that a header only holds encoded (HTTP Basic) as the last argument of `post_form()`. **Never send a channel request any other way.**
 - Channels read the texts of an alert from `Alerts\Alert_Message` and only add their own markup and escaping. The title has a `%s` placeholder for the site.
 - `Privacy::get_policy_text()` names the enabled and configured channel with its `get_label()`.
 - **A channel must never use `wp_mail()`**: alerts exist because email may be broken. A static guard in `Alert_Dispatcher` stops a failure raised while dispatching from triggering another alert.
 - Options: `smtp_alert_settings` (`channel`: the selected channel ID or `''` for none, and `channels`: the non-secret fields of every channel) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert_{channel}_{field}`.
+- A channel field can name a `constant` (Slack: `SMTP_SLACK_WEBHOOK_URL`, WhatsApp: `SMTP_WHATSAPP_ACCESS_TOKEN`, Twilio: `SMTP_TWILIO_SECRET`). `Alert_Settings::is_locked()` and `get_channel_values()` handle it: a defined constant wins, the field is disabled and never saved. Constants skip `sanitize_settings()`, so `is_configured()` must validate the value. A constant does not select the channel.
 - Alerts are throttled per channel (15 minutes by default); failures in between are reported in the next alert.
 - Alert messages contain the same metadata as the log (error, recipients, subject), never the body.
 

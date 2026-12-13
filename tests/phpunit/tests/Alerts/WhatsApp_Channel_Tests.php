@@ -94,6 +94,7 @@ class WhatsApp_Channel_Tests extends WP_UnitTestCase {
 			array( 'password', 'text', 'text', 'text', 'text' ),
 			array_values( wp_list_pluck( $fields, 'type' ) )
 		);
+		$this->assertSame( 'SMTP_WHATSAPP_ACCESS_TOKEN', $fields['access_token']['constant'] );
 	}
 
 	public function test_sanitize_settings_keeps_valid_values_and_normalizes_the_numbers() {

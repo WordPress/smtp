@@ -265,8 +265,9 @@ class Alert_Dispatcher {
 			'time'       => $now,
 		);
 
-		// Saved before the delivery, so failures in the meantime are throttled. This is best effort,
-		// without a lock two failures at the same moment can both send.
+		// Saved before scheduling: the request can take seconds, and failures in the meantime must be
+		// throttled, also when a channel accepts the alert for one recipient and rejects it for
+		// another. This is best effort, without a lock two failures at the same moment can both send.
 		$state['last_sent']  = $now;
 		$state['suppressed'] = 0;
 		$this->save_state( $id, $state );
