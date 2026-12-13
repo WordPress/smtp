@@ -41,8 +41,15 @@ describe( 'getFields', () => {
 			'December 13, 2026 10:00'
 		);
 		expect( renderToStaticMarkup( fields.status.render( { item } ) ) ).toBe(
-			'<span class="smtp-log-status smtp-log-status--failed">Failed</span>'
+			'<span class="components-badge is-error">Failed</span>'
 		);
+		expect(
+			renderToStaticMarkup(
+				fields.status.render( {
+					item: { ...item, status: 'sent', status_label: 'Sent' },
+				} )
+			)
+		).toBe( '<span class="components-badge is-success">Sent</span>' );
 		expect( fields.provider.render( { item } ) ).toBe( 'Generic SMTP' );
 		expect( fields.connection.getValue( { item } ) ).toBe( 'Default' );
 	} );

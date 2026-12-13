@@ -48,7 +48,9 @@ export function getFields( { showConnection = false } = {} ) {
 				createElement(
 					'span',
 					{
-						className: `smtp-log-status smtp-log-status--${ item.status }`,
+						className: `components-badge is-${
+							item.status === 'sent' ? 'success' : 'error'
+						}`,
 					},
 					item.status_label
 				),
