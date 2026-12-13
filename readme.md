@@ -30,6 +30,9 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 | `SMTP_USER` | Username |
 | `SMTP_PASSWORD` | Password |
 | `SMTP_FROM_EMAIL` | From email |
+| `SMTP_SLACK_WEBHOOK_URL` | Slack webhook URL (Alerts tab) |
+| `SMTP_WHATSAPP_ACCESS_TOKEN` | WhatsApp access token (Alerts tab) |
+| `SMTP_TWILIO_SECRET` | Twilio API key secret or Auth Token (Alerts tab) |
 
 ## Adding a provider
 
@@ -308,6 +311,7 @@ The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, b
 
 - Pick the channel in _Send failure alerts via_ (`None` by default). Only the fields of the selected channel are shown, and alerts are sent once it is configured. The fields of the other channels are kept.
 - The Slack webhook URL, the WhatsApp access token and the Twilio secret are stored as secrets through `Credentials` and never printed back.
+- They can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN` and `SMTP_TWILIO_SECRET` constants in `wp-config.php` instead, which locks the field. Alerts still need the channel to be picked in the tab.
 - WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 3 numbers. A success means the API accepted the message, not that it was delivered.
 - Twilio SMS sends one plain text message of at most 306 characters to each of up to 3 numbers, without the log link. It signs in with an API key, or with the Account SID and Auth Token. A success means Twilio accepted the message, not that it was delivered.
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
@@ -325,6 +329,8 @@ add_filter( 'smtp_alert_channels', function ( $channels ) {
 ```
 
 A channel declares its fields (`text`, `url` or `password`), sanitizes them, says whether it is configured and delivers an `Alert`. It must never use `wp_mail()`.
+
+A field can name a `constant`. When it is defined, it overrides the saved value and locks the field. The value of a constant is not passed to `sanitize_settings()`, so `is_configured()` has to validate it.
 
 ## Development
 

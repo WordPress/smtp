@@ -42,6 +42,145 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 		$this->settings    = new Alert_Settings( new Alert_Channel_Registry(), $this->credentials );
 	}
 
+	private function locked_channel( array $constants ): Fake_Channel {
+		foreach ( $constants as $constant => $value ) {
+			defined( $constant ) || define( $constant, $value );
+		}
+
+		$names      = array_keys( $constants );
+		$this->fake = new Fake_Channel(
+			'fake',
+			array(
+				'room'  => $names[0],
+				'token' => $names[1],
+			)
+		);
+
+		return $this->fake;
+	}
+
+	private function constant_channel(): Fake_Channel {
+		return $this->locked_channel(
+			array(
+				'SMTP_TESTS_ALERT_ROOM'  => '#from-constant',
+				'SMTP_TESTS_ALERT_TOKEN' => 'constant-token',
+			)
+		);
+	}
+
+	private function save_values() {
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'fake' => array( 'room' => '#saved' ) ) ) );
+		$this->credentials->set( 'alert_fake_token', 'saved-token' );
+	}
+
+	public function test_a_defined_constant_overrides_the_saved_values() {
+		$channel = $this->constant_channel();
+		$this->save_values();
+
+		$this->assertSame(
+			array(
+				'room'  => '#from-constant',
+				'token' => 'constant-token',
+			),
+			$this->settings->get_channel_values( $channel )
+		);
+	}
+
+	public function test_the_saved_values_are_used_while_the_constant_is_not_defined() {
+		$channel = new Fake_Channel(
+			'fake',
+			array(
+				'room'  => 'SMTP_TESTS_ALERT_UNDEFINED_ROOM',
+				'token' => 'SMTP_TESTS_ALERT_UNDEFINED_TOKEN',
+			)
+		);
+		$this->save_values();
+
+		$this->assertSame(
+			array(
+				'room'  => '#saved',
+				'token' => 'saved-token',
+			),
+			$this->settings->get_channel_values( $channel )
+		);
+	}
+
+	public function test_a_malformed_field_definition_is_not_locked() {
+		$channel = new class() extends Fake_Channel {
+			public function get_fields(): array {
+				return array(
+					'room'  => 'Room',
+					'token' => array( 'constant' => array( 'not', 'a', 'name' ) ),
+				);
+			}
+		};
+
+		$this->assertSame(
+			array(
+				'room'  => '',
+				'token' => '',
+			),
+			$this->settings->get_channel_values( $channel )
+		);
+	}
+
+	public function test_a_field_that_is_an_object_is_not_locked() {
+		$this->assertFalse( $this->settings->is_locked( new stdClass() ) );
+	}
+
+	public function test_constant_values_are_read_as_strings() {
+		$channel = $this->locked_channel(
+			array(
+				'SMTP_TESTS_ALERT_NUMBER' => -100123,
+				'SMTP_TESTS_ALERT_ARRAY'  => array( 'not', 'a', 'string' ),
+			)
+		);
+		$this->save_values();
+
+		$this->assertSame(
+			array(
+				'room'  => '-100123',
+				'token' => '',
+			),
+			$this->settings->get_channel_values( $channel )
+		);
+	}
+
+	public function test_a_constant_configures_the_active_channel() {
+		$channel = $this->constant_channel();
+		update_option( Alert_Settings::OPTION, array( 'channel' => 'fake' ) );
+
+		$this->assertSame( array( 'fake' => $channel ), $this->settings->get_active_channels() );
+	}
+
+	public function test_sanitize_does_not_save_fields_locked_by_a_constant() {
+		$this->constant_channel();
+		$this->save_values();
+
+		$clean = $this->settings->sanitize(
+			array(
+				'channels' => array(
+					'fake' => array(
+						'room'  => '#submitted',
+						'token' => 'submitted-token',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( array(), $clean['channels']['fake'] );
+		$this->assertSame( 'saved-token', $this->credentials->get( 'alert_fake_token' ) );
+	}
+
+	public function test_sanitize_does_not_remove_a_secret_locked_by_a_constant() {
+		$this->constant_channel();
+		$this->save_values();
+
+		$this->settings->sanitize( array( 'channels' => array( 'fake' => array( 'remove_secrets' => array( 'token' => '1' ) ) ) ) );
+
+		$this->assertSame( 'saved-token', $this->credentials->get( 'alert_fake_token' ) );
+	}
+
 	public function test_alerts_are_disabled_by_default() {
 		$this->assertFalse( $this->settings->is_enabled() );
 		$this->assertSame( '', $this->settings->get_selected_channel_id() );

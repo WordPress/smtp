@@ -20,7 +20,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Brevo:** send through the Brevo API with an API key, also where SMTP ports are blocked.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack, WhatsApp or Twilio SMS message when an email fails to send, so a broken mailer does not go unnoticed. Developers can add more channels.
+* **Alerts:** get a Slack, WhatsApp or Twilio SMS message when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token and the Twilio secret can be defined with constants. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -72,7 +72,7 @@ Recipients: {{3}}
 Subject: {{4}}
 Failures since the previous alert: {{5}}
 Open {{6}} to see the email log.`
-3. Under _Tools > SMTP > Alerts_, pick _WhatsApp_ and enter the access token, the phone number ID, up to 3 recipient numbers, the template name and its language code.
+3. Under _Tools > SMTP > Alerts_, pick _WhatsApp_ and enter the access token (or define `SMTP_WHATSAPP_ACCESS_TOKEN` in `wp-config.php`), the phone number ID, up to 3 recipient numbers, the template name and its language code.
 4. Save, then send a test alert.
 
 The body of the template needs exactly these six variables: site name, error, recipients of the failed email, its subject, number of failures and link to the email log. Meta limits the length of the whole message, so keep your own text short. A successful test means WhatsApp accepted the message; delivery problems are shown in WhatsApp Manager.
@@ -85,7 +85,7 @@ Alerts are sent through the Twilio Messaging API, with no other service in betwe
 
 1. In the Twilio Console, copy the Account SID, then create an API key. The Auth Token of the account also works.
 2. Buy a phone number that can send SMS. To use a Messaging Service instead, create it and add such a number to its sender pool. Some countries require a registered sender before messages are delivered.
-3. Under _Tools > SMTP > Alerts_, pick _Twilio SMS_ and enter the Account SID, the API key SID and secret, the sender and up to 3 recipient numbers.
+3. Under _Tools > SMTP > Alerts_, pick _Twilio SMS_ and enter the Account SID, the API key SID and secret (or define `SMTP_TWILIO_SECRET` in `wp-config.php`), the sender and up to 3 recipient numbers.
 4. Save, then send a test alert.
 
 A message has at most 306 characters, usually two SMS parts. It can take more parts with characters such as brackets, emoji or non-Latin letters, or with some senders such as US toll-free numbers. Twilio charges for each part. A successful test means Twilio accepted the message; delivery problems are shown in the Twilio Console. Trial accounts can only send to verified numbers, and current trials cannot send custom message bodies, so upgrade the account before testing delivery.
@@ -116,6 +116,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
 * Alerts tab: get a text message through Twilio when an email fails to send.
 * New Brevo provider: send through the Brevo API with an API key.
+* The Slack webhook URL, the WhatsApp access token and the Twilio secret can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN` and `SMTP_TWILIO_SECRET` constants in `wp-config.php`. Developers can offer constants for the fields of their own alert channels.
 
 = 1.2.0 =
 
