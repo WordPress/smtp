@@ -89,6 +89,10 @@ class Discord_Channel_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'password', $fields['webhook_url']['type'] );
 	}
 
+	public function test_the_webhook_url_can_be_defined_by_a_constant() {
+		$this->assertSame( 'SMTP_DISCORD_WEBHOOK_URL', $this->channel->get_fields()['webhook_url']['constant'] );
+	}
+
 	/**
 	 * @dataProvider data_valid_urls
 	 */
@@ -105,6 +109,8 @@ class Discord_Channel_Tests extends WP_UnitTestCase {
 			'discord.com'    => array( self::URL ),
 			'discordapp.com' => array( 'https://discordapp.com/api/webhooks/' . self::ID . '/' . self::KEY ),
 			'with version'   => array( 'https://discord.com/api/v10/webhooks/' . self::ID . '/' . self::KEY ),
+			'ptb client'     => array( 'https://ptb.discord.com/api/webhooks/' . self::ID . '/' . self::KEY ),
+			'canary client'  => array( 'https://canary.discord.com/api/webhooks/' . self::ID . '/' . self::KEY ),
 		);
 	}
 
@@ -123,6 +129,7 @@ class Discord_Channel_Tests extends WP_UnitTestCase {
 		return array(
 			'plain http'           => array( 'http://discord.com/api/webhooks/' . self::ID . '/' . self::KEY ),
 			'other host'           => array( 'https://example.org/api/webhooks/' . self::ID . '/' . self::KEY ),
+			'other subdomain'      => array( 'https://evil.discord.com/api/webhooks/' . self::ID . '/' . self::KEY ),
 			'host as a prefix'     => array( 'https://discord.com.example.org/api/webhooks/' . self::ID . '/' . self::KEY ),
 			'user info'            => array( 'https://discord.com@example.org/api/webhooks/' . self::ID . '/' . self::KEY ),
 			'other path'           => array( 'https://discord.com/api/channels/' . self::ID . '/' . self::KEY ),

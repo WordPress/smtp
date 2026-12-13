@@ -40,7 +40,7 @@ class Discord_Channel extends Http_Channel {
 	 *
 	 * @since 1.3.0
 	 */
-	const URL_PATTERN = '#^https://(?:discord|discordapp)\.com/api/(?:v[0-9]+/)?webhooks/[0-9]+/[A-Za-z0-9._-]+$#D';
+	const URL_PATTERN = '#^https://(?:(?:ptb|canary)\.)?(?:discord|discordapp)\.com/api/(?:v[0-9]+/)?webhooks/[0-9]+/[A-Za-z0-9._-]+$#D';
 
 	/**
 	 * Characters that Discord reads as formatting, mentions or links.
@@ -74,6 +74,8 @@ class Discord_Channel extends Http_Channel {
 	/**
 	 * Returns the settings fields.
 	 *
+	 * The webhook URL can be defined with `SMTP_DISCORD_WEBHOOK_URL`.
+	 *
 	 * @since 1.3.0
 	 *
 	 * @return array[] Fields keyed by field key.
@@ -84,6 +86,7 @@ class Discord_Channel extends Http_Channel {
 				'label'       => __( 'Webhook URL', 'smtp' ),
 				'type'        => 'password',
 				'description' => __( 'The webhook URL of your Discord channel. It starts with https://discord.com/api/webhooks/ and is stored as a secret.', 'smtp' ),
+				'constant'    => 'SMTP_DISCORD_WEBHOOK_URL',
 			),
 		);
 	}
@@ -103,7 +106,7 @@ class Discord_Channel extends Http_Channel {
 			add_settings_error(
 				Alert_Settings::OPTION,
 				'smtp_discord_webhook_url',
-				__( 'The Discord webhook URL must look like https://discord.com/api/webhooks/ followed by a number, a slash and the token. The field was left empty.', 'smtp' )
+				__( 'The Discord webhook URL must look like https://discord.com/api/webhooks/ followed by a number, a slash and the token. The previously saved URL was kept.', 'smtp' )
 			);
 			$url = '';
 		}
