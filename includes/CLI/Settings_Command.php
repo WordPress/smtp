@@ -88,33 +88,44 @@ class Settings_Command {
 	 *
 	 * Passwords cannot be passed as arguments, since those end up in the shell history.
 	 * Use `-` as the value to read the password from STDIN, or to get a hidden prompt in a terminal.
+	 * An empty value is not accepted, use `--remove-secret` to delete a saved password.
 	 *
 	 * ## OPTIONS
 	 *
-	 * <setting>...
+	 * [<setting>...]
 	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever.
+	 *
+	 * [--remove-secret=<keys>]
+	 * : Comma-separated keys of the saved passwords to delete.
 	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp smtp settings set host=smtp.example.com port=587 encryption=tls username=me@example.com
 	 *     printf '%s' "$SMTP_PASSWORD" | wp smtp settings set password=-
+	 *     wp smtp settings set auth=no --remove-secret=password
 	 *     wp smtp settings set from_email=me@example.com from_name="My site" force_from_email=yes force_from_name=yes
 	 *     wp smtp settings set log_retention_days=90
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Added `--remove-secret` and `log_retention_days`.
 	 *
-	 * @param array $args Positional arguments.
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
 	 */
-	public function set( $args ) {
-		$input = $this->parse( $args );
-		$days  = null;
+	public function set( $args, $assoc_args = array() ) {
+		$remove = $this->parse_removals( $assoc_args );
+		$input  = $this->parse( $args );
+		$slug   = $this->settings->get_provider_slug();
+		$days   = null;
+
+		if ( ! $input && ! $remove ) {
+			\WP_CLI::error( __( 'Nothing to change. Pass at least one key=value setting or --remove-secret=<key>.', 'smtp' ) );
+		}
 
 		if ( isset( $input[ self::LOG_RETENTION_KEY ] ) ) {
 			$days = $this->validate_retention( $input[ self::LOG_RETENTION_KEY ] );
 			unset( $input[ self::LOG_RETENTION_KEY ] );
 		}
-
-		$slug = $this->settings->get_provider_slug();
 
 		if ( isset( $input['provider'] ) ) {
 			if ( null === $this->registry->get( $input['provider'] ) ) {
@@ -139,10 +150,7 @@ class Settings_Command {
 				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY ) ) ) ) );
 			}
 
-			if ( $this->settings->is_locked( $fields[ $key ] ) ) {
-				/* translators: 1: setting key, 2: constant name */
-				\WP_CLI::error( sprintf( __( 'The setting "%1$s" is defined by the constant %2$s.', 'smtp' ), $key, $fields[ $key ]['constant'] ) );
-			}
+			$this->assert_not_locked( $key, $fields[ $key ] );
 
 			$values[ $key ] = $this->validate( $key, $value, $fields[ $key ] );
 
@@ -154,6 +162,26 @@ class Settings_Command {
 			}
 		}
 
+		foreach ( $remove as $key ) {
+			if ( ! isset( $fields[ $key ] ) || 'password' !== $fields[ $key ]['type'] ) {
+				$passwords = array_keys( wp_list_filter( $fields, array( 'type' => 'password' ) ) );
+
+				// The rejected key is not printed, since it could be a password passed by mistake.
+				/* translators: %s: comma-separated list of setting keys */
+				\WP_CLI::error( sprintf( __( '--remove-secret only accepts the keys of passwords. Available keys: %s.', 'smtp' ), implode( ', ', $passwords ) ) );
+			}
+
+			$this->assert_not_locked( $key, $fields[ $key ] );
+
+			if ( isset( $values[ $key ] ) ) {
+				/* translators: %s: setting key */
+				\WP_CLI::error( sprintf( __( 'The setting "%s" cannot be set and removed at the same time.', 'smtp' ), $key ) );
+			}
+
+			$values['remove_secrets'][ $key ] = true;
+		}
+
+		// Read last, so nothing is asked when another argument is not valid.
 		if ( '' !== $secret ) {
 			$values[ $secret ] = $this->read_secret( $fields[ $secret ]['label'] );
 		}
@@ -219,6 +247,42 @@ class Settings_Command {
 		}
 
 		return $input;
+	}
+
+	/**
+	 * Returns the keys given to `--remove-secret`.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $assoc_args Associative arguments.
+	 * @return string[] Setting keys, empty when the flag is not used.
+	 */
+	private function parse_removals( array $assoc_args ): array {
+		if ( ! array_key_exists( 'remove-secret', $assoc_args ) ) {
+			return array();
+		}
+
+		// WP-CLI passes a boolean when the flag has no value.
+		if ( ! is_string( $assoc_args['remove-secret'] ) ) {
+			\WP_CLI::error( __( 'Use --remove-secret=<key>.', 'smtp' ) );
+		}
+
+		return explode( ',', $assoc_args['remove-secret'] );
+	}
+
+	/**
+	 * Fails when a setting is defined by a constant.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $key   Setting key.
+	 * @param array  $field Normalized field.
+	 */
+	private function assert_not_locked( string $key, array $field ) {
+		if ( $this->settings->is_locked( $field ) ) {
+			/* translators: 1: setting key, 2: constant name */
+			\WP_CLI::error( sprintf( __( 'The setting "%1$s" is defined by the constant %2$s.', 'smtp' ), $key, $field['constant'] ) );
+		}
 	}
 
 	/**

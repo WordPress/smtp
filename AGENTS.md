@@ -11,7 +11,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - A test email tab that shows the connection log with credentials redacted.
-- An Alerts tab that notifies external channels (Slack first) when an email fails, extensible through the `smtp_alert_channels` filter.
+- An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS, Discord) when an email fails, extensible through the `smtp_alert_channels` filter.
 
 Existing users of the legacy SMTP plugin keep their settings through an automatic import (see "Legacy plugin migration").
 
@@ -49,7 +49,10 @@ smtp/
 │   │   ├── Alert_Dispatcher.php       # wp_mail_failed listener, throttling, delivery state
 │   │   ├── Alert_Message.php          # Format-neutral text of an alert, and a truncate helper
 │   │   ├── Http_Channel.php           # Base class of channels that POST to an HTTP API
-│   │   └── Slack_Channel.php          # Slack Incoming Webhook channel
+│   │   ├── Slack_Channel.php          # Slack Incoming Webhook channel
+│   │   ├── WhatsApp_Channel.php       # Meta WhatsApp Cloud API channel, template messages only
+│   │   ├── Twilio_Channel.php         # SMS through the Twilio Messaging API
+│   │   └── Discord_Channel.php        # Discord channel webhook, mentions turned off
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
@@ -61,6 +64,7 @@ smtp/
 │       ├── Alerts_Tab.php    # Alerts tab (channel select, fields shown per channel), admin-post handler for the test alert
 │       ├── Log_List_Table.php
 │       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
+│       ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
 │       └── Test_Email.php    # admin-post handler for the test email
 ├── tests/
 │   └── phpunit/
@@ -145,17 +149,19 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - Only metadata is stored: recipient, subject, status, error, provider and connection. **Never store the message body, headers or attachments.**
 - The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings and Test tabs warn when another plugin controls outgoing email.
 - Entries older than the retention are deleted daily by the `smtp_purge_logs` cron event. `Log_Settings` is the only class that knows the retention: `SMTP_LOG_RETENTION_DAYS` constant (locks the field), then the value saved in the `smtp_log_settings` option from the Email log tab or `wp smtp settings set log_retention_days=N`, then 30. `0` keeps entries forever. The `smtp_log_retention_days` filter runs last. `Logger` and `Privacy` both read it from `Log_Settings`, so the privacy policy text stays in sync.
+- `Log_Actions` handles the delete requests of the Email log tab (row action link, bulk action and Clear log, all inside the table form) on `load-tools_page_smtp`. Each checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
 - `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user meta, and it comes back when a newer email fails.
 - `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by recipient address, and adds suggested text to the privacy policy guide. Keep that text in sync with what the log stores.
 
 ### Alerts
 
 - A channel implements `Alerts\Alert_Channel` and is registered through the `smtp_alert_channels` filter. Channels only format and deliver an `Alert`; the dispatcher decides when.
-- A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. **Never send a channel request any other way.**
+- A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. Pass a secret that a header only holds encoded (HTTP Basic) as the last argument of `post_form()`. **Never send a channel request any other way.**
 - Channels read the texts of an alert from `Alerts\Alert_Message` and only add their own markup and escaping. The title has a `%s` placeholder for the site.
 - `Privacy::get_policy_text()` names the enabled and configured channel with its `get_label()`.
 - **A channel must never use `wp_mail()`**: alerts exist because email may be broken. A static guard in `Alert_Dispatcher` stops a failure raised while dispatching from triggering another alert.
 - Options: `smtp_alert_settings` (`channel`: the selected channel ID or `''` for none, and `channels`: the non-secret fields of every channel) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert_{channel}_{field}`.
+- A channel field can name a `constant` (Slack: `SMTP_SLACK_WEBHOOK_URL`, WhatsApp: `SMTP_WHATSAPP_ACCESS_TOKEN`, Twilio: `SMTP_TWILIO_SECRET`). `Alert_Settings::is_locked()` and `get_channel_values()` handle it: a defined constant wins, the field is disabled and never saved. Constants skip `sanitize_settings()`, so `is_configured()` must validate the value. A constant does not select the channel.
 - Alerts are throttled per channel (15 minutes by default); failures in between are reported in the next alert.
 - Alert messages contain the same metadata as the log (error, recipients, subject), never the body.
 

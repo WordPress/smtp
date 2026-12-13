@@ -40,6 +40,7 @@ class Slack_Channel extends Http_Channel {
 	 * Returns the settings fields.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 The webhook URL can be defined with `SMTP_SLACK_WEBHOOK_URL`.
 	 *
 	 * @return array[] Fields keyed by field key.
 	 */
@@ -49,6 +50,7 @@ class Slack_Channel extends Http_Channel {
 				'label'       => __( 'Webhook URL', 'smtp' ),
 				'type'        => 'password',
 				'description' => __( 'The Incoming Webhook URL of your Slack channel. It starts with https://hooks.slack.com/ and is stored as a secret.', 'smtp' ),
+				'constant'    => 'SMTP_SLACK_WEBHOOK_URL',
 			),
 		);
 	}

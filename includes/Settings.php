@@ -349,8 +349,10 @@ class Settings {
 	 * merged over the current ones first. Locked fields and secrets that are not passed are left alone.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Accepts `remove_secrets`.
 	 *
-	 * @param array $values Values to change, keyed by field key. May include `provider`.
+	 * @param array $values Values to change, keyed by field key. May include `provider` and
+	 *                      `remove_secrets`, see Settings::sanitize().
 	 */
 	public function update( array $values ) {
 		$slug = isset( $values['provider'] ) && is_string( $values['provider'] ) && null !== $this->registry->get( $values['provider'] )

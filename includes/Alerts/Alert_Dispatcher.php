@@ -181,7 +181,8 @@ class Alert_Dispatcher {
 		$failures = $state['suppressed'] + 1;
 
 		// Saved before sending: the request can take seconds, and failures in the meantime must be
-		// throttled. This is best effort, without a lock two failures at the same moment can both send.
+		// throttled, also when a channel accepts the alert for one recipient and rejects it for
+		// another. This is best effort, without a lock two failures at the same moment can both send.
 		$state['last_sent']  = $now;
 		$state['suppressed'] = 0;
 		$this->save_state( $id, $state );

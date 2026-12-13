@@ -135,7 +135,7 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'retention_days' => 90 ), $result );
 	}
 
-	public function test_update_saves_a_number_without_autoload() {
+	public function test_update_saves_the_number_of_days() {
 		( new Log_Settings() )->update( 14 );
 
 		$this->assertSame( array( 'retention_days' => 14 ), get_option( Log_Settings::OPTION ) );
