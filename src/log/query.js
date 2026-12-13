@@ -19,3 +19,22 @@ export function buildQuery( { page, perPage, status } ) {
 
 	return params.toString();
 }
+
+/**
+ * Returns an admin URL with the selected status, preserving the other parameters.
+ *
+ * @param {string} currentUrl Current URL.
+ * @param {string} status     Status filter, empty for All.
+ * @return {string} Relative URL for history.replaceState().
+ */
+export function getStatusUrl( currentUrl, status ) {
+	const url = new URL( currentUrl );
+
+	if ( [ 'sent', 'failed' ].includes( status ) ) {
+		url.searchParams.set( 'status', status );
+	} else {
+		url.searchParams.delete( 'status' );
+	}
+
+	return `${ url.pathname }${ url.search }${ url.hash }`;
+}

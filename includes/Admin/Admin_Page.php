@@ -32,7 +32,7 @@ class Admin_Page {
 	/**
 	 * ID of the element the email log app mounts on.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	const LOG_APP_ID = 'smtp-log-app';
 
@@ -259,6 +259,7 @@ class Admin_Page {
 	 * fields that can not take effect.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Enqueues the email log app when its tab is open.
 	 *
 	 * @param string $hook_suffix Current admin page.
 	 */
@@ -283,7 +284,7 @@ class Admin_Page {
 	 * The app is built with @wordpress/scripts. Its asset file lists the WordPress packages it needs,
 	 * so the dependencies stay in sync with the bundle.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	private function enqueue_log_assets() {
 		$build_dir  = plugin_dir_path( $this->main_file ) . 'assets/build/';
@@ -302,6 +303,7 @@ class Admin_Page {
 			$asset['version'],
 			true
 		);
+		wp_set_script_translations( 'smtp-log', 'smtp' );
 
 		if ( file_exists( $build_dir . 'dataviews.css' ) ) {
 			wp_enqueue_style(
@@ -333,13 +335,15 @@ class Admin_Page {
 	/**
 	 * Returns the configuration of the email log app.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return array Configuration.
 	 */
 	private function get_log_config(): array {
 		return array(
 			'restPath'       => '/' . Log_Controller::REST_NAMESPACE . Log_Controller::ROUTE,
+			'logUrl'         => self::get_url( 'log' ),
+			'deleteNonce'    => wp_create_nonce( 'bulk-emails' ),
 			'perPage'        => Log_Controller::PER_PAGE,
 			'showConnection' => $this->connections_tab ? $this->connections_tab->get_connections()->has_extra() : false,
 		);
@@ -432,7 +436,7 @@ class Admin_Page {
 	 *
 	 * An unknown tab opens the first one, which is the log once the plugin is configured.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return string Tab slug.
 	 */
@@ -548,9 +552,15 @@ class Admin_Page {
 	 * built assets ship with the plugin; a checkout that was not built gets a hint instead.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Renders the DataViews app.
 	 */
 	private function render_log_tab() {
 		$this->render_other_mailer_notice();
+
+		$notice = Log_Actions::get_notice();
+		if ( $notice ) {
+			printf( '<div class="notice notice-%1$s inline is-dismissible"><p>%2$s</p></div>', esc_attr( $notice['type'] ), esc_html( $notice['message'] ) );
+		}
 		?>
 		<p>
 			<?php esc_html_e( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>

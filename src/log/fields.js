@@ -1,3 +1,4 @@
+import { createElement } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -43,7 +44,14 @@ export function getFields( { showConnection = false } = {} ) {
 			enableSorting: false,
 			enableGlobalSearch: false,
 			filterBy: false,
-			render: ( { item } ) => item.status_label,
+			render: ( { item } ) =>
+				createElement(
+					'span',
+					{
+						className: `smtp-log-status smtp-log-status--${ item.status }`,
+					},
+					item.status_label
+				),
 		},
 		{
 			id: 'error',

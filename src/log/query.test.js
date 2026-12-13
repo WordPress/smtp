@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildQuery } from './query';
+import { buildQuery, getStatusUrl } from './query';
 
 describe( 'buildQuery', () => {
 	it( 'builds the page and the page size', () => {
@@ -19,5 +19,25 @@ describe( 'buildQuery', () => {
 			'page=1&per_page=20'
 		);
 		expect( buildQuery( {} ) ).toBe( 'page=1&per_page=20' );
+	} );
+} );
+
+describe( 'getStatusUrl', () => {
+	it( 'sets the status and keeps the other parameters', () => {
+		expect(
+			getStatusUrl(
+				'https://example.org/wp-admin/tools.php?page=smtp&tab=log',
+				'failed'
+			)
+		).toBe( '/wp-admin/tools.php?page=smtp&tab=log&status=failed' );
+	} );
+
+	it( 'removes the status for All and keeps the hash', () => {
+		expect(
+			getStatusUrl(
+				'https://example.org/wp-admin/tools.php?tab=log&status=failed#top',
+				''
+			)
+		).toBe( '/wp-admin/tools.php?tab=log#top' );
 	} );
 } );

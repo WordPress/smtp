@@ -538,6 +538,17 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'never stored', $html );
 	}
 
+	public function test_render_page_shows_the_log_delete_result() {
+		$_GET['smtp_log_deleted'] = '2';
+
+		$html = $this->render( 'log' );
+
+		unset( $_GET['smtp_log_deleted'] );
+
+		$this->assertStringContainsString( 'notice-success', $html );
+		$this->assertStringContainsString( '2 log entries deleted.', $html );
+	}
+
 	public function test_the_settings_tab_warns_when_saved_settings_are_incomplete() {
 		$this->admin_page->register_settings();
 		$this->assertStringNotContainsString( 'is not fully configured', $this->render( 'settings' ) );
@@ -924,6 +935,8 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( '"showConnection":false', $config );
 		$this->assertStringContainsString( '"perPage":20', $config );
+		$this->assertStringContainsString( '"logUrl":"', $config );
+		$this->assertStringContainsString( '"deleteNonce":"', $config );
 	}
 
 	public function test_the_log_app_is_only_enqueued_on_the_log_tab() {
@@ -940,6 +953,16 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertSame( $before + 1, $this->count_log_configs() );
 		$this->assertTrue( wp_style_is( 'smtp-log-dataviews', 'enqueued' ) );
 		$this->assertSame( 'replace', wp_styles()->get_data( 'smtp-log-dataviews', 'rtl' ) );
+	}
+
+	public function test_the_log_app_loads_the_smtp_script_translations() {
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$script = wp_scripts()->registered['smtp-log'];
+
+		$this->assertSame( 'smtp', $script->textdomain );
+		$this->assertContains( 'wp-i18n', $script->deps );
 	}
 
 	/**
