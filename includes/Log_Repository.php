@@ -194,33 +194,31 @@ class Log_Repository {
 	 * Returns a page of log entries, newest first.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Added the `$search` argument.
 	 *
 	 * @param string $status   Status to filter by, or an empty string for all.
 	 * @param int    $per_page Entries per page.
 	 * @param int    $offset   Offset.
+	 * @param string $search   Optional. Text to look for in the recipient, subject and error columns. Default empty.
 	 * @return array[] Entries.
 	 */
-	public function get_items( string $status, int $per_page, int $offset ): array {
+	public function get_items( string $status, int $per_page, int $offset, string $search = '' ): array {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $status, $search );
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} WHERE status = %s ORDER BY id DESC LIMIT %d OFFSET %d",
-				$status,
-				$per_page,
-				$offset
-			);
-		} else {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} ORDER BY id DESC LIMIT %d OFFSET %d",
-				$per_page,
-				$offset
-			);
-		}
+		$values[] = $per_page;
+		$values[] = $offset;
 
-		$items = $wpdb->get_results( $query, ARRAY_A );
+		$items = $wpdb->get_results(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per filter value, plus limit and offset.
+			$wpdb->prepare(
+				"SELECT * FROM {$table}{$where} ORDER BY id DESC LIMIT %d OFFSET %d",
+				$values
+			),
+			ARRAY_A
+		);
 
 		return is_array( $items ) ? $items : array();
 	}
@@ -229,22 +227,64 @@ class Log_Repository {
 	 * Counts log entries.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Added the `$search` argument.
 	 *
 	 * @param string $status Status to filter by, or an empty string for all.
+	 * @param string $search Optional. Text to look for in the recipient, subject and error columns. Default empty.
 	 * @return int Number of entries.
 	 */
-	public function count( string $status = '' ): int {
+	public function count( string $status = '', string $search = '' ): int {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $status, $search );
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE status = %s", $status );
-		} else {
-			$query = "SELECT COUNT(*) FROM {$table}";
+		$query = "SELECT COUNT(*) FROM {$table}{$where}";
+
+		if ( array() !== $values ) {
+			$query = $wpdb->prepare( $query, $values );
 		}
 
 		return (int) $wpdb->get_var( $query );
+	}
+
+	/**
+	 * Returns the WHERE clause of a query, with the values for its placeholders.
+	 *
+	 * The search matches the text anywhere in the recipient, the subject and the error, so a
+	 * partial address or subject is enough. `esc_like()` keeps `%` and `_` typed by the user
+	 * literal instead of turning them into wildcards.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $status Status to filter by, or an empty string for all.
+	 * @param string $search Text to look for in the recipient, subject and error columns, or an empty string for all.
+	 * @return array{0: string, 1: string[]} Clause with its leading `WHERE` (empty when nothing is filtered), and the values.
+	 */
+	private function get_where( string $status, string $search ): array {
+		global $wpdb;
+
+		$conditions = array();
+		$values     = array();
+
+		if ( '' !== $status ) {
+			$conditions[] = 'status = %s';
+			$values[]     = $status;
+		}
+
+		if ( '' !== $search ) {
+			$like         = '%' . $wpdb->esc_like( $search ) . '%';
+			$conditions[] = '(recipient LIKE %s OR subject LIKE %s OR error LIKE %s)';
+			$values[]     = $like;
+			$values[]     = $like;
+			$values[]     = $like;
+		}
+
+		if ( array() === $conditions ) {
+			return array( '', array() );
+		}
+
+		return array( ' WHERE ' . implode( ' AND ', $conditions ), $values );
 	}
 
 	/**
