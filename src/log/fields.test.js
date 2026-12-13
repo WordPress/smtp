@@ -19,6 +19,34 @@ describe( 'getFields', () => {
 		).toContain( 'connection' );
 	} );
 
+	it( 'offers only the providers that appear in the log', () => {
+		const providers = [
+			{ value: 'default', label: 'WordPress default' },
+			{ value: 'smtp', label: 'Generic SMTP' },
+		];
+
+		const field = getFields( { providers } ).find(
+			( candidate ) => candidate.id === 'provider'
+		);
+
+		expect( field.elements ).toEqual( providers );
+		expect( field.filterBy ).toEqual( {
+			operators: [ 'is' ],
+			isPrimary: true,
+		} );
+	} );
+
+	it( 'filters the date by a range', () => {
+		const field = getFields().find(
+			( candidate ) => candidate.id === 'date'
+		);
+
+		expect( field.filterBy ).toEqual( {
+			operators: [ 'between' ],
+			isPrimary: true,
+		} );
+	} );
+
 	it( 'renders the labels computed by the server', () => {
 		const fields = Object.fromEntries(
 			getFields( { showConnection: true } ).map( ( field ) => [

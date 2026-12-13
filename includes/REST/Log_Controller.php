@@ -132,6 +132,21 @@ class Log_Controller {
 						'default'     => '',
 						'enum'        => array( '', 'sent', 'failed' ),
 					),
+					'after'    => array(
+						'description'       => __( 'Only entries from this day, in the site timezone.', 'smtp' ),
+						'type'              => 'string',
+						'validate_callback' => array( $this, 'validate_date' ),
+					),
+					'before'   => array(
+						'description'       => __( 'Only entries until this day, in the site timezone.', 'smtp' ),
+						'type'              => 'string',
+						'validate_callback' => array( $this, 'validate_date' ),
+					),
+					'provider' => array(
+						'description'       => __( 'Only entries delivered by this provider.', 'smtp' ),
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_key',
+					),
 				),
 			)
 		);
@@ -149,6 +164,29 @@ class Log_Controller {
 	}
 
 	/**
+	 * Validates a date range bound.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param mixed $value Date in the Y-m-d format.
+	 * @return true|\WP_Error Whether the date is valid.
+	 */
+	public function validate_date( $value ) {
+		if ( null === $value || '' === $value ) {
+			return true;
+		}
+
+		if ( ! is_string( $value ) || null === $this->parse_local_date( $value ) ) {
+			return new \WP_Error(
+				'rest_invalid_param',
+				__( 'Use a valid date in the YYYY-MM-DD format.', 'smtp' )
+			);
+		}
+
+		return true;
+	}
+
+	/**
 	 * Returns a page of the log.
 	 *
 	 * @since 1.3.0
@@ -161,7 +199,13 @@ class Log_Controller {
 		$per_page = min( self::MAX_PER_PAGE, max( 1, (int) $request['per_page'] ) );
 		$status   = (string) $request['status'];
 
-		$args  = array( 'status' => $status );
+		$args = array(
+			'status'   => $status,
+			'provider' => (string) $request['provider'],
+			'after'    => $this->get_gmt_start( (string) $request['after'] ),
+			'before'   => $this->get_gmt_end( (string) $request['before'] ),
+		);
+
 		$total = $this->repository->count( $args );
 
 		$items = $this->repository->get_items(
@@ -179,9 +223,92 @@ class Log_Controller {
 			'total'       => $total,
 			'total_pages' => (int) ceil( $total / $per_page ),
 			'counts'      => $this->repository->get_status_counts( $args ),
+			'providers'   => $this->get_provider_options(),
 		);
 
 		return rest_ensure_response( $response );
+	}
+
+	/**
+	 * Converts the local start of a day to GMT.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $date Local date in the Y-m-d format.
+	 * @return string GMT datetime, or an empty string when no valid date was given.
+	 */
+	private function get_gmt_start( string $date ): string {
+		$local = $this->parse_local_date( $date );
+
+		if ( ! $local ) {
+			return '';
+		}
+
+		return $local->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+	}
+
+	/**
+	 * Converts the local end of a day, the next midnight, to GMT.
+	 *
+	 * Using the next local midnight keeps a whole day inclusive across daylight saving
+	 * changes, where the day does not always last 24 hours.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $date Local date in the Y-m-d format.
+	 * @return string GMT datetime, or an empty string when no valid date was given.
+	 */
+	private function get_gmt_end( string $date ): string {
+		$local = $this->parse_local_date( $date );
+
+		if ( ! $local ) {
+			return '';
+		}
+
+		return $local->modify( 'tomorrow' )->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+	}
+
+	/**
+	 * Parses a local calendar day.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $date Date in the Y-m-d format.
+	 * @return \DateTimeImmutable|null The date at local midnight, or null when invalid.
+	 */
+	private function parse_local_date( string $date ): ?\DateTimeImmutable {
+		if ( '' === $date ) {
+			return null;
+		}
+
+		$parsed = \DateTimeImmutable::createFromFormat( '!Y-m-d', $date, wp_timezone() );
+
+		// createFromFormat rolls over dates like 2026-02-30, so the round trip has to match.
+		if ( false === $parsed || $parsed->format( 'Y-m-d' ) !== $date ) {
+			return null;
+		}
+
+		return $parsed;
+	}
+
+	/**
+	 * Returns the providers that appear in the log, for the provider filter.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return array[] Options with `value` and `label`.
+	 */
+	private function get_provider_options(): array {
+		$options = array();
+
+		foreach ( $this->repository->get_providers() as $provider ) {
+			$options[] = array(
+				'value' => $provider,
+				'label' => $this->get_provider_label( $provider ),
+			);
+		}
+
+		return $options;
 	}
 
 	/**

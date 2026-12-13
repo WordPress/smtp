@@ -3,11 +3,12 @@ import { __ } from '@wordpress/i18n';
 /**
  * Returns the columns of the email log.
  *
- * @param {Object}  options                Options.
- * @param {boolean} options.showConnection Whether to add the Connection column.
+ * @param {Object}   options                Options.
+ * @param {boolean}  options.showConnection Whether to add the Connection column.
+ * @param {Object[]} options.providers      Providers that appear in the log.
  * @return {Object[]} DataViews fields.
  */
-export function getFields( { showConnection = false } = {} ) {
+export function getFields( { showConnection = false, providers = [] } = {} ) {
 	const fields = [
 		{
 			id: 'date',
@@ -16,7 +17,10 @@ export function getFields( { showConnection = false } = {} ) {
 			enableSorting: false,
 			enableHiding: false,
 			enableGlobalSearch: false,
-			filterBy: false,
+			filterBy: {
+				operators: [ 'between' ],
+				isPrimary: true,
+			},
 			getValue: ( { item } ) => item.date,
 			render: ( { item } ) => item.date_formatted,
 		},
@@ -59,7 +63,11 @@ export function getFields( { showConnection = false } = {} ) {
 			type: 'text',
 			enableSorting: false,
 			enableGlobalSearch: false,
-			filterBy: false,
+			elements: providers,
+			filterBy: {
+				operators: [ 'is' ],
+				isPrimary: true,
+			},
 			render: ( { item } ) => item.provider_label,
 		},
 	];

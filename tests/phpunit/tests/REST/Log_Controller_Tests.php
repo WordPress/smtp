@@ -224,4 +224,157 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 		$this->assertSame( '—', $items[1]['connection_label'] );
 		$this->assertSame( 'Sponsors team', $items[2]['connection_label'] );
 	}
+
+	public function test_the_date_range_uses_the_site_timezone() {
+		update_option( 'timezone_string', 'America/New_York' );
+
+		$this->insert_at( 'Before the day', '2026-12-01 04:59:59' );
+		$this->insert_at( 'At local midnight', '2026-12-01 05:00:00' );
+		$this->insert_at( 'Next local midnight', '2026-12-02 05:00:00' );
+
+		$data = $this->request(
+			array(
+				'after'  => '2026-12-01',
+				'before' => '2026-12-01',
+			)
+		)->get_data();
+
+		$this->assertSame( array( 'At local midnight' ), wp_list_pluck( $data['items'], 'subject' ) );
+	}
+
+	public function test_the_date_range_supports_a_positive_offset() {
+		update_option( 'timezone_string', 'Asia/Kathmandu' );
+
+		$this->insert_at( 'Before the day', '2026-11-30 18:14:59' );
+		$this->insert_at( 'At local midnight', '2026-11-30 18:15:00' );
+
+		$data = $this->request(
+			array(
+				'after'  => '2026-12-01',
+				'before' => '2026-12-01',
+			)
+		)->get_data();
+
+		$this->assertSame( array( 'At local midnight' ), wp_list_pluck( $data['items'], 'subject' ) );
+	}
+
+	public function test_the_end_of_the_day_follows_a_daylight_saving_change() {
+		// Daylight saving ends in New York on 2026-11-01, so that local day lasts 25 hours.
+		update_option( 'timezone_string', 'America/New_York' );
+
+		$this->insert_at( 'Previous day', '2026-11-01 03:59:59' );
+		$this->insert_at( 'Start of the day', '2026-11-01 04:00:00' );
+		$this->insert_at( 'End of the day', '2026-11-02 04:59:59' );
+		$this->insert_at( 'Next day', '2026-11-02 05:00:00' );
+
+		$data = $this->request(
+			array(
+				'after'  => '2026-11-01',
+				'before' => '2026-11-01',
+			)
+		)->get_data();
+
+		$this->assertSame( array( 'End of the day', 'Start of the day' ), wp_list_pluck( $data['items'], 'subject' ) );
+	}
+
+	public function test_the_end_of_the_day_is_the_next_existing_local_midnight() {
+		// Chile starts daylight saving on 2026-09-06: 00:00 does not exist, the day starts at 01:00.
+		update_option( 'timezone_string', 'America/Santiago' );
+
+		$this->insert_at( 'Start of the day', '2026-09-06 04:00:00' );
+		$this->insert_at( 'End of the day', '2026-09-07 02:59:59' );
+		$this->insert_at( 'Next day', '2026-09-07 03:00:00' );
+
+		$data = $this->request(
+			array(
+				'after'  => '2026-09-06',
+				'before' => '2026-09-06',
+			)
+		)->get_data();
+
+		$this->assertSame( array( 'End of the day', 'Start of the day' ), wp_list_pluck( $data['items'], 'subject' ) );
+	}
+
+	public function test_a_date_bound_must_be_a_real_date() {
+		$this->assertSame( 400, $this->request( array( 'after' => '2026-02-30' ) )->get_status() );
+		$this->assertSame( 400, $this->request( array( 'before' => 'yesterday' ) )->get_status() );
+	}
+
+	public function test_get_items_filters_by_provider() {
+		$this->insert( 'SMTP', 'sent', 'smtp' );
+		$this->insert( 'Brevo', 'sent', 'brevo' );
+
+		$data = $this->request( array( 'provider' => 'brevo' ) )->get_data();
+
+		$this->assertSame( array( 'Brevo' ), wp_list_pluck( $data['items'], 'subject' ) );
+		$this->assertSame( 1, $data['total'] );
+		$this->assertSame(
+			array(
+				'all'    => 1,
+				'sent'   => 1,
+				'failed' => 0,
+			),
+			$data['counts']
+		);
+	}
+
+	public function test_the_provider_list_contains_only_the_providers_in_the_log() {
+		$this->insert( 'SMTP', 'sent', 'smtp' );
+		$this->insert( 'Brevo', 'sent', 'brevo' );
+
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'brevo',
+					'label' => $this->registry->get( 'brevo' )['label'],
+				),
+				array(
+					'value' => 'smtp',
+					'label' => $this->registry->get( 'smtp' )['label'],
+				),
+			),
+			$this->request()->get_data()['providers']
+		);
+	}
+
+	public function test_the_status_date_and_provider_filters_compose() {
+		update_option( 'timezone_string', 'UTC' );
+
+		$this->insert_at( 'Match', '2026-11-02 10:00:00', 'failed', 'smtp' );
+		$this->insert_at( 'Wrong status', '2026-11-02 11:00:00', 'sent', 'smtp' );
+		$this->insert_at( 'Wrong provider', '2026-11-02 12:00:00', 'failed', 'brevo' );
+		$this->insert_at( 'Wrong date', '2026-11-03 10:00:00', 'failed', 'smtp' );
+
+		$data = $this->request(
+			array(
+				'status'   => 'failed',
+				'provider' => 'smtp',
+				'after'    => '2026-11-02',
+				'before'   => '2026-11-02',
+			)
+		)->get_data();
+
+		$this->assertSame( array( 'Match' ), wp_list_pluck( $data['items'], 'subject' ) );
+		$this->assertSame( 1, $data['total'] );
+		$this->assertSame(
+			array(
+				'all'    => 2,
+				'sent'   => 1,
+				'failed' => 1,
+			),
+			$data['counts']
+		);
+	}
+
+	private function insert_at( string $subject, string $gmt, string $status = 'sent', string $provider = 'smtp' ) {
+		global $wpdb;
+
+		$this->insert( $subject, $status, $provider );
+
+		$wpdb->update(
+			$this->repository->get_table_name(),
+			array( 'created_at' => $gmt ),
+			array( 'subject' => $subject )
+		);
+	}
 }

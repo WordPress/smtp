@@ -200,6 +200,10 @@ class Log_Repository {
 	 *     Query arguments.
 	 *
 	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
+	 *     @type string $after    Optional. GMT datetime. Entries at or after it.
+	 *     @type string $before   Optional. GMT datetime. Entries before it. Exclusive, so the
+	 *                            caller can pass the next local midnight for a whole day.
+	 *     @type string $provider Optional. Provider that delivered the email.
 	 *     @type int    $per_page Optional. Entries per page. Default 20.
 	 *     @type int    $offset   Optional. Offset. Default 0.
 	 * }
@@ -313,9 +317,41 @@ class Log_Repository {
 			$params[]  = $args['status'];
 		}
 
+		if ( ! empty( $args['after'] ) ) {
+			$clauses[] = 'created_at >= %s';
+			$params[]  = $args['after'];
+		}
+
+		// The upper bound is exclusive, so a local day ends at its next midnight.
+		if ( ! empty( $args['before'] ) ) {
+			$clauses[] = 'created_at < %s';
+			$params[]  = $args['before'];
+		}
+
+		if ( ! empty( $args['provider'] ) ) {
+			$clauses[] = 'provider = %s';
+			$params[]  = $args['provider'];
+		}
+
 		$where = array() === $clauses ? '' : ' WHERE ' . implode( ' AND ', $clauses );
 
 		return array( $where, $params );
+	}
+
+	/**
+	 * Returns the providers that appear in the log.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string[] Provider slugs, sorted alphabetically.
+	 */
+	public function get_providers(): array {
+		global $wpdb;
+
+		$table     = $this->get_table_name();
+		$providers = $wpdb->get_col( "SELECT DISTINCT provider FROM {$table} ORDER BY provider ASC" );
+
+		return is_array( $providers ) ? $providers : array();
 	}
 
 	/**

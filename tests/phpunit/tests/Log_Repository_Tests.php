@@ -45,6 +45,27 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	private function insert( string $subject, string $status = 'sent', string $provider = 'smtp' ) {
+		$this->repository->insert(
+			array_merge(
+				$this->entry( $status, $subject ),
+				array( 'provider' => $provider )
+			)
+		);
+	}
+
+	private function insert_at( string $subject, string $gmt, string $status = 'sent', string $provider = 'smtp' ) {
+		global $wpdb;
+
+		$this->insert( $subject, $status, $provider );
+
+		$wpdb->update(
+			$this->repository->get_table_name(),
+			array( 'created_at' => $gmt ),
+			array( 'subject' => $subject )
+		);
+	}
+
 	public function test_table_name_uses_the_site_prefix() {
 		global $wpdb;
 
@@ -182,6 +203,72 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'Mail 5', 'Mail 4' ), wp_list_pluck( $first_page, 'subject' ) );
 		$this->assertSame( array( 'Mail 3', 'Mail 2' ), wp_list_pluck( $second_page, 'subject' ) );
 		$this->assertSame( array( 'Mail 1' ), wp_list_pluck( $last_page, 'subject' ) );
+	}
+
+	public function test_get_items_filters_by_a_gmt_date_range() {
+		$this->insert_at( 'Before', '2026-11-01 09:59:59' );
+		$this->insert_at( 'Inside', '2026-11-01 10:00:00' );
+		$this->insert_at( 'Later', '2026-11-02 12:00:00' );
+
+		$items = $this->repository->get_items(
+			array(
+				'after'  => '2026-11-01 10:00:00',
+				'before' => '2026-11-02 12:00:00',
+			)
+		);
+
+		$this->assertSame( array( 'Inside' ), wp_list_pluck( $items, 'subject' ) );
+	}
+
+	public function test_get_items_treats_the_before_bound_as_exclusive() {
+		$this->insert_at( 'Last second', '2026-11-02 11:59:59' );
+		$this->insert_at( 'At the bound', '2026-11-02 12:00:00' );
+
+		$items = $this->repository->get_items( array( 'before' => '2026-11-02 12:00:00' ) );
+
+		$this->assertSame( array( 'Last second' ), wp_list_pluck( $items, 'subject' ) );
+	}
+
+	public function test_get_items_filters_by_provider() {
+		$this->insert( 'SMTP', 'sent', 'smtp' );
+		$this->insert( 'Brevo', 'sent', 'brevo' );
+
+		$items = $this->repository->get_items( array( 'provider' => 'brevo' ) );
+
+		$this->assertSame( array( 'Brevo' ), wp_list_pluck( $items, 'subject' ) );
+	}
+
+	public function test_count_and_status_counts_share_the_filters() {
+		$this->insert_at( 'Old SMTP', '2026-11-01 10:00:00', 'sent', 'smtp' );
+		$this->insert_at( 'New SMTP', '2026-11-02 10:00:00', 'failed', 'smtp' );
+		$this->insert_at( 'New Brevo', '2026-11-02 11:00:00', 'sent', 'brevo' );
+
+		$args = array(
+			'provider' => 'smtp',
+			'after'    => '2026-11-01 00:00:00',
+		);
+
+		$this->assertSame( 2, $this->repository->count( $args ) );
+		$this->assertSame(
+			array(
+				'all'    => 2,
+				'sent'   => 1,
+				'failed' => 1,
+			),
+			$this->repository->get_status_counts( $args )
+		);
+	}
+
+	public function test_get_providers_lists_only_the_providers_in_the_log() {
+		$this->insert( 'SMTP', 'sent', 'smtp' );
+		$this->insert( 'SMTP again', 'sent', 'smtp' );
+		$this->insert( 'Brevo', 'sent', 'brevo' );
+
+		$this->assertSame( array( 'brevo', 'smtp' ), $this->repository->get_providers() );
+	}
+
+	public function test_get_providers_is_empty_without_entries() {
+		$this->assertSame( array(), $this->repository->get_providers() );
 	}
 
 	public function test_purge_deletes_only_old_entries() {

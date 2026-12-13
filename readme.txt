@@ -106,6 +106,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 * Email log: the table is built with DataViews. The columns, status filter, pagination and empty state are unchanged.
 * WordPress 6.6 is now required.
+* Email log: filter entries by date range and provider. Only the providers that appear in the log are offered.
 * Multiple connections: add mailboxes with their own provider, credentials, From address and sending limits, and pick one per email with `wp_smtp_mail()` or the `smtp_connection_for_email` filter. The existing settings become the default connection.
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
