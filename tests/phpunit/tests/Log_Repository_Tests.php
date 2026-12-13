@@ -94,19 +94,59 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'failed' ) );
 
 		$this->assertSame( 3, $this->repository->count() );
-		$this->assertSame( 2, $this->repository->count( 'sent' ) );
-		$this->assertSame( 1, $this->repository->count( 'failed' ) );
+		$this->assertSame( 2, $this->repository->count( array( 'status' => 'sent' ) ) );
+		$this->assertSame( 1, $this->repository->count( array( 'status' => 'failed' ) ) );
 	}
 
 	public function test_count_is_zero_for_an_empty_log() {
 		$this->assertSame( 0, $this->repository->count() );
 	}
 
+	public function test_get_status_counts_counts_every_status() {
+		$this->repository->insert( $this->entry( 'sent' ) );
+		$this->repository->insert( $this->entry( 'sent' ) );
+		$this->repository->insert( $this->entry( 'failed' ) );
+
+		$this->assertSame(
+			array(
+				'all'    => 3,
+				'sent'   => 2,
+				'failed' => 1,
+			),
+			$this->repository->get_status_counts()
+		);
+	}
+
+	public function test_get_status_counts_ignores_the_status_filter() {
+		$this->repository->insert( $this->entry( 'sent' ) );
+		$this->repository->insert( $this->entry( 'failed' ) );
+
+		$this->assertSame(
+			array(
+				'all'    => 2,
+				'sent'   => 1,
+				'failed' => 1,
+			),
+			$this->repository->get_status_counts( array( 'status' => 'failed' ) )
+		);
+	}
+
+	public function test_get_status_counts_is_zero_for_an_empty_log() {
+		$this->assertSame(
+			array(
+				'all'    => 0,
+				'sent'   => 0,
+				'failed' => 0,
+			),
+			$this->repository->get_status_counts()
+		);
+	}
+
 	public function test_get_items_returns_the_newest_first() {
 		$this->repository->insert( $this->entry( 'sent', 'First' ) );
 		$this->repository->insert( $this->entry( 'sent', 'Second' ) );
 
-		$items = $this->repository->get_items( '', 10, 0 );
+		$items = $this->repository->get_items();
 
 		$this->assertSame( array( 'Second', 'First' ), wp_list_pluck( $items, 'subject' ) );
 	}
@@ -115,7 +155,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'Ok' ) );
 		$this->repository->insert( $this->entry( 'failed', 'Bad' ) );
 
-		$items = $this->repository->get_items( 'failed', 10, 0 );
+		$items = $this->repository->get_items( array( 'status' => 'failed' ) );
 
 		$this->assertSame( array( 'Bad' ), wp_list_pluck( $items, 'subject' ) );
 	}
@@ -125,9 +165,19 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 			$this->repository->insert( $this->entry( 'sent', "Mail {$i}" ) );
 		}
 
-		$first_page  = $this->repository->get_items( '', 2, 0 );
-		$second_page = $this->repository->get_items( '', 2, 2 );
-		$last_page   = $this->repository->get_items( '', 2, 4 );
+		$first_page  = $this->repository->get_items( array( 'per_page' => 2 ) );
+		$second_page = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 2,
+			)
+		);
+		$last_page   = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 4,
+			)
+		);
 
 		$this->assertSame( array( 'Mail 5', 'Mail 4' ), wp_list_pluck( $first_page, 'subject' ) );
 		$this->assertSame( array( 'Mail 3', 'Mail 2' ), wp_list_pluck( $second_page, 'subject' ) );

@@ -17,6 +17,7 @@ use WordPress\SMTP\Alerts\Alert_Dispatcher;
 use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\CLI\Command;
 use WordPress\SMTP\CLI\Settings_Command;
+use WordPress\SMTP\REST\Log_Controller;
 
 /**
  * Main class for the plugin.
@@ -69,6 +70,10 @@ class Plugin_Main {
 		$tracker->add_hooks();
 
 		$connections = new Connections( $registry, $credentials, $settings );
+
+		// Registered outside is_admin(): the admin screen reads the log through the REST API.
+		$log_controller = new Log_Controller( $repository, $registry, $connections );
+		$log_controller->add_hooks();
 
 		$mailer = new Mailer( $settings, $registry, $tracker, $connections );
 		$mailer->add_hooks();

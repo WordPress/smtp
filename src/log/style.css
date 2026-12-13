@@ -1,0 +1,15 @@
+/**
+ * Styles of the email log app.
+ */
+
+.smtp-log {
+	margin-top: 1em;
+}
+
+.smtp-log .nav-tab {
+	cursor: pointer;
+}
+
+.smtp-log .dataviews-view-table {
+	background: #fff;
+}

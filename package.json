@@ -7,11 +7,20 @@
     "url": "git+https://github.com/WordPress/smtp.git"
   },
   "engines": {
-    "node": ">=20.10.0",
-    "npm": ">=10.2.3"
+    "node": ">=24.0.0",
+    "npm": ">=11.0.0"
   },
   "devDependencies": {
-    "@wordpress/env": "^12.2.0"
+    "@wordpress/api-fetch": "^8.3.0",
+    "@wordpress/dataviews": "22.2.0",
+    "@wordpress/element": "^10.3.0",
+    "@wordpress/env": "^12.2.0",
+    "@wordpress/i18n": "^7.3.0",
+    "@wordpress/scripts": "37.3.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "wp-env": "wp-env",
@@ -20,6 +29,14 @@
     "test-php": "wp-env --config=.wp-env.tests.json run cli --env-cwd=/var/www/html/wp-content/plugins/$(basename \"$(pwd)\") vendor/bin/phpunit -c phpunit.xml.dist",
     "test-php-multisite": "wp-env --config=.wp-env.tests.json run cli --env-cwd=/var/www/html/wp-content/plugins/$(basename \"$(pwd)\") vendor/bin/phpunit -c phpunit-multisite.xml",
     "test-php-coverage": "wp-env --config=.wp-env.tests.json run cli --env-cwd=/var/www/html/wp-content/plugins/$(basename \"$(pwd)\") vendor/bin/phpunit -c phpunit.xml.dist --coverage-clover build/logs/php-coverage.xml",
-    "test-php-multisite-coverage": "wp-env --config=.wp-env.tests.json run cli --env-cwd=/var/www/html/wp-content/plugins/$(basename \"$(pwd)\") vendor/bin/phpunit -c phpunit-multisite.xml --coverage-clover build/logs/php-coverage-multisite.xml"
+    "test-php-multisite-coverage": "wp-env --config=.wp-env.tests.json run cli --env-cwd=/var/www/html/wp-content/plugins/$(basename \"$(pwd)\") vendor/bin/phpunit -c phpunit-multisite.xml --coverage-clover build/logs/php-coverage-multisite.xml",
+    "start": "wp-scripts start --output-path=assets/build",
+    "prestart": "npm run copy:log-styles",
+    "build": "wp-scripts build --output-path=assets/build",
+    "postbuild": "npm run copy:log-styles",
+    "copy:log-styles": "mkdir -p assets/build && cp node_modules/@wordpress/dataviews/build-style/style.css assets/build/dataviews.css && cp node_modules/@wordpress/dataviews/build-style/style-rtl.css assets/build/dataviews-rtl.css",
+    "lint:js": "wp-scripts lint-js src",
+    "lint:css": "wp-scripts lint-style 'src/**/*.css'",
+    "test:js": "wp-scripts test-unit-js --run"
   }
 }
