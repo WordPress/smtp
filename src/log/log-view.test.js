@@ -15,7 +15,12 @@ vi.mock( '@wordpress/dataviews/wp', () => ( {
 		),
 } ) );
 
-import LogView, { getEmptyMessage, resolveResult } from './log-view.jsx';
+import LogView, {
+	getEmptyMessage,
+	hasActiveFilters,
+	resolveResult,
+	withPrimaryFilters,
+} from './log-view.jsx';
 
 const config = {
 	restPath: '/smtp/v1/logs',
@@ -63,8 +68,40 @@ describe( 'LogView', () => {
 		expect( getEmptyMessage( 'failed', [] ) ).toBe(
 			'No emails match the selected filters.'
 		);
-		expect( getEmptyMessage( '', [ { field: 'provider' } ] ) ).toBe(
-			'No emails match the selected filters.'
-		);
+		expect(
+			getEmptyMessage( '', [ { field: 'provider', value: 'brevo' } ] )
+		).toBe( 'No emails match the selected filters.' );
+	} );
+
+	it( 'ignores the primary filters until they hold a value', () => {
+		const emptyFilters = withPrimaryFilters();
+
+		expect( hasActiveFilters( '', emptyFilters ) ).toBe( false );
+		expect(
+			hasActiveFilters( '', [
+				{ field: 'date', value: [ '', '2026-12-13' ] },
+			] )
+		).toBe( true );
+		expect(
+			hasActiveFilters( '', [ { field: 'date', value: [ '', '' ] } ] )
+		).toBe( false );
+	} );
+
+	it( 'keeps both primary filters in the view', () => {
+		expect( withPrimaryFilters() ).toEqual( [
+			{ field: 'date', operator: 'between', value: undefined },
+			{ field: 'provider', operator: 'is', value: undefined },
+		] );
+
+		const active = {
+			field: 'date',
+			operator: 'between',
+			value: [ '2026-12-01', '2026-12-13' ],
+		};
+
+		expect( withPrimaryFilters( [ active ] ) ).toEqual( [
+			active,
+			{ field: 'provider', operator: 'is', value: undefined },
+		] );
 	} );
 } );

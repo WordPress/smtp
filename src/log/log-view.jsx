@@ -40,6 +40,32 @@ export function resolveResult( result, queryKey ) {
 }
 
 /**
+ * Returns whether the log is narrowed by a status or a filter value.
+ *
+ * A primary filter is always in the view, so only a set value counts.
+ *
+ * @param {string}   status  Status filter, empty for all.
+ * @param {Object[]} filters Active DataViews filters.
+ * @return {boolean} Whether a filter narrows the log.
+ */
+export function hasActiveFilters( status, filters = [] ) {
+	if ( '' !== status ) {
+		return true;
+	}
+
+	return filters.some( ( { value } ) => {
+		if ( Array.isArray( value ) ) {
+			return value.some(
+				( bound ) =>
+					bound !== undefined && bound !== null && bound !== ''
+			);
+		}
+
+		return value !== undefined && value !== null && value !== '';
+	} );
+}
+
+/**
  * Returns the empty state message of the log.
  *
  * @param {string}   status  Status filter, empty for all.
@@ -47,11 +73,36 @@ export function resolveResult( result, queryKey ) {
  * @return {string} Message.
  */
 export function getEmptyMessage( status, filters ) {
-	const hasFilters = '' !== status || ( filters?.length ?? 0 ) > 0;
-
-	return hasFilters
+	return hasActiveFilters( status, filters )
 		? __( 'No emails match the selected filters.', 'smtp' )
 		: __( 'No emails logged yet.', 'smtp' );
+}
+
+/**
+ * Primary filters of the log, shown as chips in the toolbar.
+ */
+const PRIMARY_FILTERS = [
+	{ field: 'date', operator: 'between', value: undefined },
+	{ field: 'provider', operator: 'is', value: undefined },
+];
+
+/**
+ * Returns the filters of a view with the primary filters always present.
+ *
+ * DataViews shows a primary filter as a chip, but it only renders the chip
+ * content when the field has an entry in view.filters. It also drops the entry
+ * when the filter is reset, so the entry is restored here.
+ *
+ * @param {Object[]} filters Filters of the view.
+ * @return {Object[]} Filters with both primary filters present.
+ */
+export function withPrimaryFilters( filters = [] ) {
+	return PRIMARY_FILTERS.map(
+		( primary ) =>
+			filters.find( ( filter ) => filter.field === primary.field ) ?? {
+				...primary,
+			}
+	);
 }
 
 /**
@@ -68,7 +119,7 @@ export default function LogView( { config } ) {
 		type: 'table',
 		page: 1,
 		perPage,
-		filters: [],
+		filters: withPrimaryFilters(),
 		// DataViews renders only the ids in view.fields, so all columns are listed.
 		fields: getFields( { showConnection } ).map( ( field ) => field.id ),
 	} ) );
@@ -137,11 +188,16 @@ export default function LogView( { config } ) {
 
 	const onChangeView = useCallback(
 		( nextView ) => {
+			const nextFilters = withPrimaryFilters( nextView.filters );
 			const filtersChanged =
-				JSON.stringify( nextView.filters ?? [] ) !==
+				JSON.stringify( nextFilters ) !==
 				JSON.stringify( view.filters ?? [] );
 
-			setView( filtersChanged ? { ...nextView, page: 1 } : nextView );
+			setView(
+				filtersChanged
+					? { ...nextView, filters: nextFilters, page: 1 }
+					: { ...nextView, filters: nextFilters }
+			);
 		},
 		[ view.filters ]
 	);

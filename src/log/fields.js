@@ -1,4 +1,5 @@
 import { __ } from '@wordpress/i18n';
+import DateRangeFilter from './date-filter';
 
 /**
  * Returns the columns of the email log.
@@ -23,6 +24,7 @@ export function getFields( { showConnection = false, providers = [] } = {} ) {
 			},
 			getValue: ( { item } ) => item.date,
 			render: ( { item } ) => item.date_formatted,
+			Edit: DateRangeFilter,
 		},
 		{
 			id: 'recipient',
