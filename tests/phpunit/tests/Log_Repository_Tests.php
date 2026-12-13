@@ -195,6 +195,53 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertFalse( $result );
 	}
 
+	public function test_clear_deletes_every_entry_in_batches() {
+		global $wpdb;
+
+		$table  = $this->repository->get_table_name();
+		$values = implode( ',', array_fill( 0, Log_Repository::PURGE_BATCH_SIZE + 1, "(NOW(), 'to@example.org', 'Mail', 'sent', '', 'smtp')" ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$wpdb->query( "INSERT INTO {$table} (created_at, recipient, subject, status, error, provider) VALUES {$values}" );
+
+		$deletes = array();
+		$record  = static function ( $query ) use ( &$deletes ) {
+			if ( 0 === stripos( $query, 'DELETE' ) ) {
+				$deletes[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $record );
+		$deleted = $this->repository->clear();
+		remove_filter( 'query', $record );
+
+		$this->assertSame( Log_Repository::PURGE_BATCH_SIZE + 1, $deleted );
+		$this->assertCount( 2, $deletes );
+		$this->assertStringContainsString( 'LIMIT', $deletes[0] );
+		$this->assertStringNotContainsString( 'TRUNCATE', implode( ' ', $deletes ) );
+		$this->assertSame( 0, $this->repository->count() );
+	}
+
+	public function test_clear_returns_zero_for_an_empty_log() {
+		$this->assertSame( 0, $this->repository->clear() );
+	}
+
+	public function test_clear_returns_false_when_a_query_fails() {
+		global $wpdb;
+
+		$this->repository->insert( $this->entry() );
+
+		$break = static function ( $query ) {
+			return 0 === stripos( $query, 'DELETE' ) ? 'DELETE FROM smtp_no_such_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors();
+		$result   = $this->repository->clear();
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+
+		$this->assertFalse( $result );
+	}
+
 	public function test_count_failed_since_counts_only_newer_failures() {
 		global $wpdb;
 
