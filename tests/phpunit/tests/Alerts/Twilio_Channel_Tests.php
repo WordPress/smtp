@@ -95,6 +95,7 @@ class Twilio_Channel_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'twilio', $this->channel->get_id() );
 		$this->assertSame( array( 'account_sid', 'api_key_sid', 'secret', 'from', 'to' ), array_keys( $fields ) );
 		$this->assertSame( array( 'secret' ), array_keys( wp_list_filter( $fields, array( 'type' => 'password' ) ) ) );
+		$this->assertSame( 'SMTP_TWILIO_SECRET', $fields['secret']['constant'] );
 	}
 
 	public function test_sanitize_settings_keeps_valid_values_and_formats_numbers() {
