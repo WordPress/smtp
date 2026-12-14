@@ -158,6 +158,16 @@ Slug `brevo`. Fields and constants:
 
 Sends through the [Brevo transactional email API](https://developers.brevo.com/reference/sendtransacemail) (`POST /v3/smtp/email`), with the API key in the `api-key` header. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To (only the first one, Brevo accepts one), custom headers, content and attachments. Inline (`cid:`) images are sent as regular attachments. The From email must be a sender or domain verified in Brevo.
 
+### SendLayer
+
+Slug `sendlayer`. Fields and constants:
+
+| Field | Constant | Type |
+| --- | --- | --- |
+| `sendlayer_api_key` | `SMTP_SENDLAYER_API_KEY` | password |
+
+Sends through the [SendLayer email API](https://developers.sendlayer.com/api-reference/endpoint/email) (`POST /api/v1/email`), with the API key as a Bearer token. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To addresses, custom headers, content and attachments. SendLayer drops inline attachments, so inline (`cid:`) images are sent as regular attachments. The From email must use a domain verified in SendLayer.
+
 ## Multiple connections
 
 A connection is a provider with its own settings, credentials, From address and sending limits. The settings saved under _Tools > SMTP > Settings_ are the **default connection**, so existing sites keep working unchanged. Add the others from the same _Settings_ tab with **Add connection**: the ID used in code (such as `sponsors`) is generated from the name.
