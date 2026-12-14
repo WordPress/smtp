@@ -123,8 +123,13 @@ class Webhook_Channel extends Http_Channel {
 		$host    = (string) wp_parse_url( $values['url'], PHP_URL_HOST );
 		$secrets = array( $host, strtolower( $host ), strtoupper( $host ) );
 
-		// A service can return one label, without the rest of the host name.
+		// A service can return one label, without the rest of the host name. Only a label that looks
+		// like a token is removed, so words like "api" or "hooks" stay readable in an error.
 		foreach ( explode( '.', $host ) as $label ) {
+			if ( strlen( $label ) < 10 && ! preg_match( '/[0-9]/', $label ) ) {
+				continue;
+			}
+
 			$secrets[] = $label;
 			$secrets[] = strtolower( $label );
 			$secrets[] = strtoupper( $label );

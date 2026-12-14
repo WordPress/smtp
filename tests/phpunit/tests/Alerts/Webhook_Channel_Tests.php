@@ -339,6 +339,15 @@ class Webhook_Channel_Tests extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->requests );
 	}
 
+	public function test_an_error_keeps_a_word_that_is_a_short_host_label() {
+		$this->response = $this->response( 400, 'Unknown api hooks' );
+
+		$result = $this->hostname_channel()->send( $this->failure_alert(), array( 'url' => 'https://api.hooks.example.net/notify' ) );
+
+		$this->assertWPError( $result );
+		$this->assertStringContainsString( 'Unknown api hooks', $result->get_error_message() );
+	}
+
 	public function test_a_long_error_never_shows_part_of_the_host() {
 		// The error is cut after 200 characters, which would split a host that is still in it.
 		$this->response = $this->response( 400, str_repeat( 'x', 185 ) . ' secret-token.example.net' );
