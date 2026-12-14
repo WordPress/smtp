@@ -18,9 +18,10 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Simple settings:** host, port, encryption, authentication, From email and From name, Return-Path and Reply-To under _Tools > SMTP_.
 * **Google (Gmail API):** send through a Google Workspace or Gmail account over the Gmail API with OAuth 2.0, without SMTP passwords.
 * **Brevo:** send through the Brevo API with an API key, also where SMTP ports are blocked.
-* **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
-* **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days.
-* **Alerts:** get a Slack, WhatsApp, Twilio SMS or Discord message when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret and the Discord webhook URL can be defined with constants. Developers can add more channels.
+* **SendLayer:** send through the SendLayer API with an API key, also where SMTP ports are blocked.
+* **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` (and `SMTP_LOG_RETENTION_DAYS` for the email log) in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
+* **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days by default. Change it in the Email log tab, with `SMTP_LOG_RETENTION_DAYS` or `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
+* **Alerts:** get a Slack, WhatsApp, Twilio SMS, Discord or Telegram message when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL and the Telegram bot token can be defined with constants. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -60,6 +61,14 @@ Gmail sends from the account of the refresh token. Another From address only wor
 
 The plugin sends through the Brevo API, not over SMTP, so it also works on hosts that block SMTP ports. To use the Brevo SMTP relay instead, pick _Generic SMTP_ with `smtp-relay.brevo.com`, port 587, your SMTP login and SMTP key.
 
+= How do I send through SendLayer? =
+
+1. In SendLayer, verify the domain of your From email.
+2. Under _Settings > API Keys_, copy an API key or create one.
+3. Under _Tools > SMTP_, pick _SendLayer (API)_ and enter the API key, or define `SMTP_SENDLAYER_API_KEY` in `wp-config.php`.
+
+The plugin sends through the SendLayer API, not over SMTP, so it also works on hosts that block SMTP ports.
+
 = How do I get alerts on WhatsApp? =
 
 Alerts are sent through the Meta WhatsApp Cloud API, with no other service in between. Meta may charge for each message.
@@ -72,7 +81,7 @@ Recipients: {{3}}
 Subject: {{4}}
 Failures since the previous alert: {{5}}
 Open {{6}} to see the email log.`
-3. Under _Tools > SMTP > Alerts_, pick _WhatsApp_ and enter the access token (or define `SMTP_WHATSAPP_ACCESS_TOKEN` in `wp-config.php`), the phone number ID, up to 3 recipient numbers, the template name and its language code.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via WhatsApp_ and enter the access token (or define `SMTP_WHATSAPP_ACCESS_TOKEN` in `wp-config.php`), the phone number ID, up to 3 recipient numbers, the template name and its language code.
 4. Save, then send a test alert.
 
 The body of the template needs exactly these six variables: site name, error, recipients of the failed email, its subject, number of failures and link to the email log. Meta limits the length of the whole message, so keep your own text short. A successful test means WhatsApp accepted the message; delivery problems are shown in WhatsApp Manager.
@@ -85,7 +94,7 @@ Alerts are sent through the Twilio Messaging API, with no other service in betwe
 
 1. In the Twilio Console, copy the Account SID, then create an API key. The Auth Token of the account also works.
 2. Buy a phone number that can send SMS. To use a Messaging Service instead, create it and add such a number to its sender pool. Some countries require a registered sender before messages are delivered.
-3. Under _Tools > SMTP > Alerts_, pick _Twilio SMS_ and enter the Account SID, the API key SID and secret (or define `SMTP_TWILIO_SECRET` in `wp-config.php`), the sender and up to 3 recipient numbers.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Twilio SMS_ and enter the Account SID, the API key SID and secret (or define `SMTP_TWILIO_SECRET` in `wp-config.php`), the sender and up to 3 recipient numbers.
 4. Save, then send a test alert.
 
 A message has at most 306 characters, usually two SMS parts. It can take more parts with characters such as brackets, emoji or non-Latin letters, or with some senders such as US toll-free numbers. Twilio charges for each part. A successful test means Twilio accepted the message; delivery problems are shown in the Twilio Console. Trial accounts can only send to verified numbers, and current trials cannot send custom message bodies, so upgrade the account before testing delivery.
@@ -96,16 +105,30 @@ When an alert is sent, the site name, the error, the recipients and subject of t
 
 1. In Discord, open the settings of the channel, go to _Integrations_ > _Webhooks_ and create a webhook.
 2. Copy the webhook URL. It starts with `https://discord.com/api/webhooks/`.
-3. Under _Tools > SMTP > Alerts_, pick _Discord_ and paste the URL, or define `SMTP_DISCORD_WEBHOOK_URL` in `wp-config.php`.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Discord_ and paste the URL, or define `SMTP_DISCORD_WEBHOOK_URL` in `wp-config.php`.
 4. Save, then send a test alert.
 
 Anyone who has the URL can post in the channel, so keep it private. The alert never mentions people or roles. Webhooks of forum channels are not supported.
 
 When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Discord. See the [Discord Privacy Policy](https://discord.com/privacy).
 
+= How do I get alerts on Telegram? =
+
+Alerts are sent through the Telegram Bot API, with no other service in between.
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather), create a bot with `/newbot` and copy its token.
+2. Open a chat with the bot and press _Start_, or add the bot to your group. For a channel, add the bot as an administrator that can post messages.
+3. Find the chat ID. A public channel or group can use its `@name`. For other chats, send a message in the chat (in a group, send `/start@your_bot_name`, as a bot does not see every group message), then open `https://api.telegram.org/bot<token>/getUpdates` (put your token in place of `<token>`) and copy the `id` of the `chat`. Do not share this address, as it contains the token.
+4. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Telegram_ and enter the bot token and the chat ID. The token can also be defined with `SMTP_TELEGRAM_BOT_TOKEN` in `wp-config.php`.
+5. Save, then send a test alert.
+
+A bot can not write to a person who has not started it. When a group is upgraded to a supergroup, its chat ID changes and must be updated.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Telegram. See the [Telegram Bot Platform terms](https://telegram.org/tos/bot-developers) and the [Telegram Privacy Policy](https://telegram.org/privacy).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
-Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API) and Brevo. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
+Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API), Brevo and SendLayer. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
 
 == Contributing ==
 
@@ -115,6 +138,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 = 1.3.0 =
 
+* Choose how many days email log entries are kept in the Email log tab, with the `SMTP_LOG_RETENTION_DAYS` constant or with `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
 * Multiple connections: add mailboxes with their own provider, credentials, From address and sending limits, and pick one per email with `wp_smtp_mail()` or the `smtp_connection_for_email` filter. The existing settings become the default connection.
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
@@ -122,7 +146,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Administrators can delete email log entries from the Email log tab: a Delete row action, a bulk Delete action and a Clear log button.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * WP-CLI: delete a saved password with `wp smtp settings set --remove-secret=password`.
-* Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
+* Every configured alert channel has its own test button, so you can test a channel before you switch it on.
 * Failure alerts are now sent in the background through WP-Cron, so a slow channel no longer delays the page where the email failed. Sites where WP-Cron does not run can use the `smtp_alert_background` filter.
 * Alerts tab: get notified on WhatsApp through the Meta WhatsApp Cloud API when an email fails to send.
 * The suggested privacy policy text names the service that alerts are sent to.
@@ -132,6 +156,9 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * The Slack webhook URL, the WhatsApp access token, the Twilio secret and the Discord webhook URL can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET` and `SMTP_DISCORD_WEBHOOK_URL` constants in `wp-config.php`. Developers can offer constants for the fields of their own alert channels.
 * Alerts tab: get a Discord message when an email fails to send.
 * New Werkmail provider: send over SMTP through Werkmail, an email service in the European Union.
+* New SendLayer provider: send through the SendLayer API with an API key.
+* Alerts can go to several channels at once: every channel has its own on/off switch, and each one that is switched on and configured receives the alert.
+* Alerts tab: get a Telegram message from your own bot when an email fails to send. The bot token can be defined with `SMTP_TELEGRAM_BOT_TOKEN`.
 
 = 1.2.0 =
 
