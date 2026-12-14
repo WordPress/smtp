@@ -22,9 +22,28 @@ const config = {
 	deleteNonce: 'nonce',
 };
 
+describe( 'log view action', () => {
+	it( 'opens the details of one entry', () => {
+		const action = getLogActions( config ).find(
+			( { id } ) => 'view' === id
+		);
+		const html = renderToStaticMarkup(
+			createElement( action.RenderModal, {
+				items: [ { id: 1, subject: 'Hello' } ],
+				closeModal: () => {},
+			} )
+		);
+
+		expect( action.supportsBulk ).toBeFalsy();
+		expect( html ).toContain( 'Hello' );
+	} );
+} );
+
 describe( 'log delete actions', () => {
 	it( 'offers bulk delete with a native POST form', () => {
-		const action = getLogActions( config )[ 0 ];
+		const action = getLogActions( config ).find(
+			( { id } ) => 'delete' === id
+		);
 		const html = renderToStaticMarkup(
 			createElement( action.RenderModal, {
 				items: [ { id: 1 }, { id: 2 } ],

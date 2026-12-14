@@ -12,6 +12,7 @@ use WP_REST_Response;
 use WP_REST_Server;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
+use WordPress\SMTP\Error_Hints;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Provider_Registry;
 
@@ -205,6 +206,7 @@ class Log_Controller {
 			'status'         => (string) $item['status'],
 			'status_label'   => 'sent' === $item['status'] ? __( 'Sent', 'smtp' ) : __( 'Failed', 'smtp' ),
 			'error'          => (string) $item['error'],
+			'hint'           => 'failed' === $item['status'] ? Error_Hints::get_for_error( (string) $item['error'] ) : '',
 			'provider'       => (string) $item['provider'],
 			'provider_label' => $this->get_provider_label( (string) $item['provider'] ),
 		);

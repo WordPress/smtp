@@ -2,6 +2,9 @@ import { Button, Modal } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
+import { getFields } from './fields';
+import LogDetails from './log-details';
+
 /**
  * Renders a native POST form for the existing log delete handler.
  *
@@ -77,6 +80,17 @@ export function LogDeleteForm( { config, items, clear = false, onCancel } ) {
  */
 export function getLogActions( config ) {
 	return [
+		{
+			id: 'view',
+			label: __( 'View', 'smtp' ),
+			modalHeader: __( 'Email details', 'smtp' ),
+			RenderModal: ( { items } ) => (
+				<LogDetails
+					item={ items[ 0 ] }
+					fields={ getFields( config ) }
+				/>
+			),
+		},
 		{
 			id: 'delete',
 			label: __( 'Delete', 'smtp' ),

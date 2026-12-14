@@ -56,7 +56,7 @@ smtp/
 │   │   ├── Twilio_Channel.php         # SMS through the Twilio Messaging API
 │   │   ├── Discord_Channel.php        # Discord channel webhook, mentions turned off
 │   │   └── Telegram_Channel.php       # Message from a bot through the Telegram Bot API
-│   ├── Error_Hints.php       # Explains failed sends, based on the connection log
+│   ├── Error_Hints.php       # Explains failed sends, from the connection log or a logged error message
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
 │   │   └── Settings_Command.php # wp smtp settings set
@@ -153,6 +153,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - Only metadata is stored: recipient, subject, status, error, provider and connection. **Never store the message body, headers or attachments.**
 - The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings and Test tabs warn when another plugin controls outgoing email.
 - Entries older than the retention are deleted daily by the `smtp_purge_logs` cron event. `Log_Settings` is the only class that knows the retention: `SMTP_LOG_RETENTION_DAYS` constant (locks the field), then the value saved in the `smtp_log_settings` option from the Email log tab or `wp smtp settings set log_retention_days=N`, then 30. `0` keeps entries forever. The `smtp_log_retention_days` filter runs last. `Logger` and `Privacy` both read it from `Log_Settings`, so the privacy policy text stays in sync.
+- The View action of the log shows the row it already has (`src/log/log-details.jsx`), so a new stored field needs a DataViews field in `src/log/fields.js`. The REST list adds `hint` to failed entries with `Error_Hints::get_for_error()`. Connect failures store the same message for an unknown host and a closed port, and a rejected login stores no SMTP code.
 - `Log_Actions` handles the delete requests of the Email log tab (row, bulk and Clear log) on `load-tools_page_smtp`. The DataViews delete action, bulk Delete and Clear log submit POST forms. Each request checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
 - `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user meta, and it comes back when a newer email fails.
 - `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by recipient address, and adds suggested text to the privacy policy guide. Keep that text in sync with what the log stores.

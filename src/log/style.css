@@ -57,3 +57,18 @@
 	gap: 0.5em;
 	margin-top: 1em;
 }
+
+.smtp-log-details {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 0.5em 1.5em;
+}
+
+.smtp-log-details dt {
+	font-weight: 600;
+}
+
+.smtp-log-details dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}

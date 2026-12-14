@@ -193,6 +193,26 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'connection_label', $item );
 	}
 
+	public function test_get_items_adds_a_hint_only_to_a_known_failure() {
+		$this->repository->insert(
+			array(
+				'recipient' => 'to@example.org',
+				'subject'   => 'Known',
+				'status'    => 'failed',
+				'error'     => 'SMTP Error: Could not authenticate.',
+				'provider'  => 'smtp',
+			)
+		);
+		$this->insert( 'Unknown', 'failed' );
+		$this->insert( 'Sent' );
+
+		$hints = wp_list_pluck( $this->request()->get_data()['items'], 'hint', 'subject' );
+
+		$this->assertSame( '', $hints['Sent'] );
+		$this->assertSame( '', $hints['Unknown'] );
+		$this->assertStringContainsString( 'rejected the login', $hints['Known'] );
+	}
+
 	public function test_provider_labels_cover_the_wordpress_mailer_and_other_plugins() {
 		$this->insert( 'WP', 'sent', Delivery_Tracker::PROVIDER_DEFAULT );
 		$this->insert( 'Other', 'sent', Delivery_Tracker::PROVIDER_OTHER );
