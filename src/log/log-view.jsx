@@ -203,7 +203,7 @@ export default function LogView( { config } ) {
 	return (
 		<>
 			{ error && (
-				<div className="notice notice-error inline">
+				<div className="notice notice-error inline" role="alert">
 					<p>{ error }</p>
 				</div>
 			) }
