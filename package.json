@@ -18,6 +18,7 @@
     "@wordpress/env": "^12.2.0",
     "@wordpress/i18n": "^7.3.0",
     "@wordpress/scripts": "37.3.0",
+    "@wordpress/ui": "^0.28.0",
     "jsdom": "^27.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

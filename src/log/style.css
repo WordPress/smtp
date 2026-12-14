@@ -4,21 +4,28 @@
 
 .smtp-log {
 	margin-top: 1em;
-}
-
-.smtp-log .nav-tab {
-	cursor: pointer;
-}
-
-.smtp-log .dataviews-view-table {
 	background: #fff;
+	border: 1px solid #ddd;
 }
 
 .smtp-log-toolbar {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	margin: 1em 0;
+	gap: 0.5em;
+	padding-inline: 8px 24px;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.smtp-log-count {
+	margin-inline-start: 0.25em;
+	color: #757575;
+}
+
+/* Free composition has no scroll container, so a wide table would spill out. */
+.smtp-log [role="tabpanel"] {
+	overflow-x: auto;
 }
 
 .smtp-log-toolbar-end {
