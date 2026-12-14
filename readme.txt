@@ -81,7 +81,7 @@ Recipients: {{3}}
 Subject: {{4}}
 Failures since the previous alert: {{5}}
 Open {{6}} to see the email log.`
-3. Under _Tools > SMTP > Alerts_, pick _WhatsApp_ and enter the access token (or define `SMTP_WHATSAPP_ACCESS_TOKEN` in `wp-config.php`), the phone number ID, up to 3 recipient numbers, the template name and its language code.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via WhatsApp_ and enter the access token (or define `SMTP_WHATSAPP_ACCESS_TOKEN` in `wp-config.php`), the phone number ID, up to 3 recipient numbers, the template name and its language code.
 4. Save, then send a test alert.
 
 The body of the template needs exactly these six variables: site name, error, recipients of the failed email, its subject, number of failures and link to the email log. Meta limits the length of the whole message, so keep your own text short. A successful test means WhatsApp accepted the message; delivery problems are shown in WhatsApp Manager.
@@ -94,7 +94,7 @@ Alerts are sent through the Twilio Messaging API, with no other service in betwe
 
 1. In the Twilio Console, copy the Account SID, then create an API key. The Auth Token of the account also works.
 2. Buy a phone number that can send SMS. To use a Messaging Service instead, create it and add such a number to its sender pool. Some countries require a registered sender before messages are delivered.
-3. Under _Tools > SMTP > Alerts_, pick _Twilio SMS_ and enter the Account SID, the API key SID and secret (or define `SMTP_TWILIO_SECRET` in `wp-config.php`), the sender and up to 3 recipient numbers.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Twilio SMS_ and enter the Account SID, the API key SID and secret (or define `SMTP_TWILIO_SECRET` in `wp-config.php`), the sender and up to 3 recipient numbers.
 4. Save, then send a test alert.
 
 A message has at most 306 characters, usually two SMS parts. It can take more parts with characters such as brackets, emoji or non-Latin letters, or with some senders such as US toll-free numbers. Twilio charges for each part. A successful test means Twilio accepted the message; delivery problems are shown in the Twilio Console. Trial accounts can only send to verified numbers, and current trials cannot send custom message bodies, so upgrade the account before testing delivery.
@@ -105,7 +105,7 @@ When an alert is sent, the site name, the error, the recipients and subject of t
 
 1. In Discord, open the settings of the channel, go to _Integrations_ > _Webhooks_ and create a webhook.
 2. Copy the webhook URL. It starts with `https://discord.com/api/webhooks/`.
-3. Under _Tools > SMTP > Alerts_, pick _Discord_ and paste the URL, or define `SMTP_DISCORD_WEBHOOK_URL` in `wp-config.php`.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Discord_ and paste the URL, or define `SMTP_DISCORD_WEBHOOK_URL` in `wp-config.php`.
 4. Save, then send a test alert.
 
 Anyone who has the URL can post in the channel, so keep it private. The alert never mentions people or roles. Webhooks of forum channels are not supported.
@@ -132,7 +132,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Administrators can delete email log entries from the Email log tab: a Delete row action, a bulk Delete action and a Clear log button.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * WP-CLI: delete a saved password with `wp smtp settings set --remove-secret=password`.
-* Every configured alert channel has its own test button, so you can test a channel before you save it as the selected one.
+* Every configured alert channel has its own test button, so you can test a channel before you switch it on.
 * Alerts tab: get notified on WhatsApp through the Meta WhatsApp Cloud API when an email fails to send.
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
@@ -142,6 +142,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Alerts tab: get a Discord message when an email fails to send.
 * New Werkmail provider: send over SMTP through Werkmail, an email service in the European Union.
 * New SendLayer provider: send through the SendLayer API with an API key.
+* Alerts can go to several channels at once: every channel has its own on/off switch, and each one that is switched on and configured receives the alert.
 
 = 1.2.0 =
 
