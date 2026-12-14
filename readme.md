@@ -14,7 +14,7 @@ Send WordPress emails through an SMTP server, with an extensible provider API an
 
 This is the technical documentation for developers. The user-facing description lives in [`readme.txt`](readme.txt).
 
-- Requires WordPress 6.3+ and PHP 7.4+.
+- Requires WordPress 6.6+ and PHP 7.4+.
 - Namespace `WordPress\SMTP\`, slug and text domain `smtp`.
 - Repository: [github.com/wordpress/smtp](https://github.com/wordpress/smtp)
 
@@ -157,6 +157,16 @@ Slug `brevo`. Fields and constants:
 | `brevo_api_key` | `SMTP_BREVO_API_KEY` | password |
 
 Sends through the [Brevo transactional email API](https://developers.brevo.com/reference/sendtransacemail) (`POST /v3/smtp/email`), with the API key in the `api-key` header. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To (only the first one, Brevo accepts one), custom headers, content and attachments. Inline (`cid:`) images are sent as regular attachments. The From email must be a sender or domain verified in Brevo.
+
+### SendLayer
+
+Slug `sendlayer`. Fields and constants:
+
+| Field | Constant | Type |
+| --- | --- | --- |
+| `sendlayer_api_key` | `SMTP_SENDLAYER_API_KEY` | password |
+
+Sends through the [SendLayer email API](https://developers.sendlayer.com/api-reference/endpoint/email) (`POST /api/v1/email`), with the API key as a Bearer token. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To addresses, custom headers, content and attachments. SendLayer drops inline attachments, so inline (`cid:`) images are sent as regular attachments. The From email must use a domain verified in SendLayer.
 
 ## Multiple connections
 
@@ -307,14 +317,15 @@ Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table wit
 
 ## Alerts
 
-The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook), WhatsApp (Meta WhatsApp Cloud API), Twilio SMS and Discord (channel webhook).
+The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook), WhatsApp (Meta WhatsApp Cloud API), Twilio SMS, Discord (channel webhook) and Telegram (bot message).
 
-- Pick the channel in _Send failure alerts via_ (`None` by default). Only the fields of the selected channel are shown, and alerts are sent once it is configured. The fields of the other channels are kept.
-- The Slack webhook URL, the WhatsApp access token, the Twilio secret and the Discord webhook URL are stored as secrets through `Credentials` and never printed back.
-- They can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET` and `SMTP_DISCORD_WEBHOOK_URL` constants in `wp-config.php` instead, which locks the field. Alerts still need the channel to be picked in the tab.
+- Every channel has its own _Send failure alerts via_ switch (all off by default), and several can be on at once. Only the fields of the channels that are switched on are shown, and each one receives alerts once it is configured. The fields of the channels that are off are kept.
+- The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL and the Telegram bot token are stored as secrets through `Credentials` and never printed back.
+- They can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET`, `SMTP_DISCORD_WEBHOOK_URL` and `SMTP_TELEGRAM_BOT_TOKEN` constants in `wp-config.php` instead, which locks the field. Alerts still need the channel to be switched on in the tab.
 - WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 3 numbers. A success means the API accepted the message, not that it was delivered.
 - Twilio SMS sends one plain text message of at most 306 characters to each of up to 3 numbers, without the log link. It signs in with an API key, or with the Account SID and Auth Token. A success means Twilio accepted the message, not that it was delivered.
 - Discord messages cannot mention anyone: the text is escaped and `allowed_mentions` is empty. Webhooks of forum channels (with a thread) are not supported.
+- Telegram sends the alert to one chat: a user, a group or a channel. The user must start the bot first, and a channel must have the bot as an administrator.
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
 - When an alert cannot be delivered, the error is shown in the tab. It never triggers another alert.
 - The message contains the error, the recipients and the subject (the same metadata as the email log). Slack messages also link to the failed entries of the log.
