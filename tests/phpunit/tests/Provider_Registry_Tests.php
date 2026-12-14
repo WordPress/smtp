@@ -116,6 +116,19 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'SMTP_BREVO_API_KEY', $provider['fields']['brevo_api_key']['constant'] );
 	}
 
+	public function test_sendlayer_is_registered_as_an_api_provider() {
+		$provider = $this->registry->get( 'sendlayer' );
+
+		$this->assertIsArray( $provider );
+		$this->assertSame( 'SendLayer (API)', $provider['label'] );
+		$this->assertNull( $provider['configure'] );
+		$this->assertTrue( is_callable( $provider['send'] ) );
+		$this->assertSame( array( 'sendlayer_api_key' ), $provider['required'] );
+		$this->assertSame( 'password', $provider['fields']['sendlayer_api_key']['type'] );
+		$this->assertSame( 'SMTP_SENDLAYER_API_KEY', $provider['fields']['sendlayer_api_key']['constant'] );
+		$this->assertContains( 'sendlayer', Provider_Registry::BUILT_IN );
+	}
+
 	public function test_the_default_provider_is_still_generic_smtp() {
 		$this->assertSame( 'smtp', $this->registry->get_default_slug() );
 	}
@@ -166,7 +179,7 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 			}
 		);
 
-		$this->assertSame( array( 'smtp', 'google', 'brevo', 'werkmail' ), array_keys( $this->registry->get_all() ) );
+		$this->assertSame( array( 'smtp', 'google', 'brevo', 'werkmail', 'sendlayer' ), array_keys( $this->registry->get_all() ) );
 	}
 
 	public function test_filter_returning_a_non_array_leaves_no_providers() {
