@@ -11,6 +11,7 @@ use WordPress\SMTP\Admin\Admin_Page;
 use WordPress\SMTP\Admin\Alerts_Tab;
 use WordPress\SMTP\Admin\Connections_Tab;
 use WordPress\SMTP\Admin\Failure_Notice;
+use WordPress\SMTP\Admin\Log_Actions;
 use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Dispatcher;
@@ -73,18 +74,23 @@ class Plugin_Main {
 		$mailer = new Mailer( $settings, $registry, $tracker, $connections );
 		$mailer->add_hooks();
 
-		$logger = new Logger( $repository, $tracker );
+		$log_settings = new Log_Settings();
+
+		$logger = new Logger( $repository, $tracker, $log_settings );
 		$logger->add_hooks();
 
-		$privacy = new Privacy( $repository );
+		$alert_settings = new Alert_Settings( new Alert_Channel_Registry(), $credentials );
+
+		$privacy = new Privacy( $repository, $alert_settings, $log_settings );
 		$privacy->add_hooks();
 
-		$alert_settings   = new Alert_Settings( new Alert_Channel_Registry(), $credentials );
 		$alert_dispatcher = new Alert_Dispatcher( $alert_settings );
 		$alert_dispatcher->add_hooks();
 
 		// Sites updating from the 1.x plugin never run the activation hook, and cron or front-end
 		// requests send mail without admin_init. Priority 0 creates the table before most mail is sent.
+		// The settings first: they tell a new site from an existing one by the log table version.
+		add_action( 'init', array( $settings, 'maybe_upgrade' ), 0 );
 		add_action( 'init', array( $repository, 'maybe_upgrade' ), 0 );
 		add_action( 'init', array( $this, 'schedule_purge' ) );
 
@@ -95,18 +101,21 @@ class Plugin_Main {
 			$connections_tab = new Connections_Tab( $connections, $registry, $credentials );
 			$connections_tab->add_hooks();
 
-			$admin = new Admin_Page( $settings, $registry, $repository, $this->main_file, $tracker, $alerts_tab, $connections_tab );
+			$admin = new Admin_Page( $settings, $registry, $repository, $this->main_file, $tracker, $alerts_tab, $connections_tab, $log_settings );
 			$admin->add_hooks();
 
 			$test_email = new Test_Email( $settings, $tracker, $connections );
 			$test_email->add_hooks();
+
+			$log_actions = new Log_Actions( $repository );
+			$log_actions->add_hooks();
 
 			$failure_notice = new Failure_Notice( $repository );
 			$failure_notice->add_hooks();
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			$this->register_cli_commands( $settings, $registry, $tracker );
+			$this->register_cli_commands( $settings, $registry, $tracker, $log_settings );
 		}
 	}
 
@@ -118,10 +127,13 @@ class Plugin_Main {
 	 * @param Settings          $settings Settings.
 	 * @param Provider_Registry $registry Provider registry.
 	 * @param Delivery_Tracker  $tracker  Delivery tracker.
+	 * @param Log_Settings|null $log_settings Optional. Log settings. Default the stored settings.
 	 */
-	public function register_cli_commands( Settings $settings, Provider_Registry $registry, Delivery_Tracker $tracker ) {
-		\WP_CLI::add_command( 'smtp', new Command( $settings, new Test_Email( $settings, $tracker ) ) );
-		\WP_CLI::add_command( 'smtp settings', new Settings_Command( $settings, $registry ) );
+	public function register_cli_commands( Settings $settings, Provider_Registry $registry, Delivery_Tracker $tracker, ?Log_Settings $log_settings = null ) {
+		$log_settings = $log_settings ?? new Log_Settings();
+
+		\WP_CLI::add_command( 'smtp', new Command( $settings, new Test_Email( $settings, $tracker ), $log_settings ) );
+		\WP_CLI::add_command( 'smtp settings', new Settings_Command( $settings, $registry, null, $log_settings ) );
 	}
 
 	/**
@@ -141,6 +153,7 @@ class Plugin_Main {
 	 * @since 1.2.0
 	 */
 	public static function activate() {
+		( new Settings( new Provider_Registry(), new Credentials() ) )->maybe_upgrade();
 		( new Log_Repository() )->maybe_upgrade();
 		( new Migration( new Credentials() ) )->maybe_migrate();
 

@@ -6,12 +6,12 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 
 **SMTP** is a minimal, community-maintained WordPress plugin that sends the emails of a site through an SMTP server. It is designed to follow WordPress.org canonical plugin conventions (slug and text domain `smtp`, owned by `wordpressdotorg`).
 
-- Settings under _Tools > SMTP_: provider, host, port, encryption, authentication, From email, From name and "Force from".
-- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`). A constant overrides the saved value and locks the field.
+- Settings under _Tools > SMTP_: provider, host, port, encryption, authentication, From email and name (each can be forced), Return-Path and Reply-To.
+- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`, `SMTP_LOG_RETENTION_DAYS`). A constant overrides the saved value and locks the field.
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - A test email tab that shows the connection log with credentials redacted.
-- An Alerts tab that notifies external channels (Slack first) when an email fails, extensible through the `smtp_alert_channels` filter.
+- An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS, Discord and Telegram) when an email fails, extensible through the `smtp_alert_channels` filter.
 
 Existing users of the legacy SMTP plugin keep their settings through an automatic import (see "Legacy plugin migration").
 
@@ -25,6 +25,7 @@ smtp/
 ├── uninstall.php             # Removes options, the log table and the cron event
 ├── readme.txt                # WordPress.org readme (Stable tag, changelog)
 ├── assets/js/alerts.js       # Shows the fields of the selected alert channel, enqueued by Alerts_Tab
+├── assets/js/fields.js       # Disables settings fields that can not take effect (`enabled_by`, `disabled_by`), enqueued by Admin_Page
 ├── includes/                 # PSR-4 autoloaded under WordPress\SMTP\
 │   ├── Plugin_Main.php       # Wires every component, activation/deactivation, purge schedule
 │   ├── Provider_Registry.php # smtp_providers filter, provider validation, Generic SMTP provider
@@ -37,6 +38,7 @@ smtp/
 │   ├── Transport_PHPMailer.php # PHPMailer that hands the email to a provider send callback
 │   ├── Delivery_Tracker.php  # Detects when another plugin delivers the email instead of this one
 │   ├── Log_Repository.php    # Log table schema (dbDelta) and queries
+│   ├── Log_Settings.php      # Days to keep log entries: constant > saved value (smtp_log_settings) > 30, then the smtp_log_retention_days filter
 │   ├── Logger.php            # wp_mail_succeeded / wp_mail_failed listeners and retention purge
 │   ├── Privacy.php           # Personal data exporter and eraser for the log, privacy policy text
 │   ├── Alerts/               # Failure alerts sent outside of email
@@ -45,7 +47,13 @@ smtp/
 │   │   ├── Alert_Channel_Registry.php # smtp_alert_channels filter
 │   │   ├── Alert_Settings.php         # smtp_alert_settings option, channel secrets through Credentials
 │   │   ├── Alert_Dispatcher.php       # wp_mail_failed listener, throttling, delivery state
-│   │   └── Slack_Channel.php          # Slack Incoming Webhook channel
+│   │   ├── Alert_Message.php          # Format-neutral text of an alert, and a truncate helper
+│   │   ├── Http_Channel.php           # Base class of channels that POST to an HTTP API
+│   │   ├── Slack_Channel.php          # Slack Incoming Webhook channel
+│   │   ├── WhatsApp_Channel.php       # Meta WhatsApp Cloud API channel, template messages only
+│   │   ├── Twilio_Channel.php         # SMS through the Twilio Messaging API
+│   │   ├── Discord_Channel.php        # Discord channel webhook, mentions turned off
+│   │   └── Telegram_Channel.php       # Message from a bot through the Telegram Bot API
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
@@ -54,9 +62,10 @@ smtp/
 │       ├── Admin_Page.php    # Tabs (the Email log tab comes first once configured), Settings API registration, field rendering
 │       ├── Connections_Tab.php # Settings tab connections: switch, add, edit and delete connections
 │       ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
-│       ├── Alerts_Tab.php    # Alerts tab (channel select, fields shown per channel), admin-post handler for the test alert
+│       ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
 │       ├── Log_List_Table.php
 │       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
+│       ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
 │       └── Test_Email.php    # admin-post handler for the test email
 ├── tests/
 │   └── phpunit/
@@ -77,7 +86,7 @@ smtp/
 A provider is an array registered through the `smtp_providers` filter:
 
 - `label` (string): human readable name.
-- `fields` (array): settings fields keyed by field key. Each field accepts `label`, `type` (`text`, `number`, `email`, `password`, `select`, `checkbox`), `default`, `options`, `description`, `constant` and `max` (highest accepted value of a `number` field, shared by the settings screen, the CLI and the HTML input).
+- `fields` (array): settings fields keyed by field key. Each field accepts `label`, `type` (`text`, `number`, `email`, `password`, `select`, `checkbox`), `default`, `options`, `description`, `constant`, `max` (highest accepted value of a `number` field, shared by the settings screen, the CLI and the HTML input) and `enabled_by` (key of a field that must be checked or filled in for this one to be editable on the settings screen).
 - `required` (string[]): field keys that must have a value before the provider is used.
 - `required_if` (array): `field => condition field` pairs. The field must have a value when the condition field is enabled. Generic SMTP uses it for `username` and `password` when `auth` is on.
 - `configure` (callable): receives the `PHPMailer` instance and the resolved field values.
@@ -109,8 +118,15 @@ When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mai
 - A field value resolves in this order: constant, secret (for `password` fields) or saved option, field default. See `Settings::resolve()`.
 - Options: `smtp_settings` (everything except secrets) and `smtp_credentials` (secrets, not autoloaded).
 - **Never read or write secrets outside `Credentials`.** WordPress 7.2 is expected to add a credentials encryption API, and `Credentials` is the single place that will change.
-- **Never print a saved secret into HTML.** Password fields render empty with a placeholder, and an empty submission keeps the current secret.
+- **Never print a saved secret into HTML.** Password fields render empty, the description says when one is saved, and an empty submission keeps the current secret.
 - The plugin must do nothing until the active provider has its `required` and `required_if` fields (`Settings::is_configured()`), so activating it never breaks a site's email.
+
+### Sender
+
+- `force_from_email` and `force_from_name` force each part of the From separately. `Settings::maybe_upgrade()` turns the `force_from` setting of 1.2 into both, once.
+- `return_path` sets `$phpmailer->Sender` to the From address of each email. On by default for new sites; sites upgraded from 1.2 or imported from the legacy plugin keep it off.
+- Reply-To order, highest first: forced Reply-To (`force_reply_to` with `reply_to`), the Reply-To of the email, the original sender (`reply_to_sender`, only when Force From email replaced it), the default Reply-To (`reply_to`). See `Mailer::apply_sender()`.
+- On the settings screen the fields are grouped by their `section` (`Field_Renderer::get_sections()`), and a checkbox with a `parent` is rendered in the row of that field. `enabled_by` and `disabled_by` make `assets/js/fields.js` disable a field that can not take effect.
 
 ### Legacy plugin migration
 
@@ -133,15 +149,20 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - Table `{prefix}smtp_logs`, created with `dbDelta()` by `Log_Repository::maybe_upgrade()` (schema version in the `smtp_db_version` option).
 - Only metadata is stored: recipient, subject, status, error, provider and connection. **Never store the message body, headers or attachments.**
 - The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings and Test tabs warn when another plugin controls outgoing email.
-- Entries older than 30 days are deleted daily by the `smtp_purge_logs` cron event.
+- Entries older than the retention are deleted daily by the `smtp_purge_logs` cron event. `Log_Settings` is the only class that knows the retention: `SMTP_LOG_RETENTION_DAYS` constant (locks the field), then the value saved in the `smtp_log_settings` option from the Email log tab or `wp smtp settings set log_retention_days=N`, then 30. `0` keeps entries forever. The `smtp_log_retention_days` filter runs last. `Logger` and `Privacy` both read it from `Log_Settings`, so the privacy policy text stays in sync.
+- `Log_Actions` handles the delete requests of the Email log tab (row action link, bulk action and Clear log, all inside the table form) on `load-tools_page_smtp`. Each checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
 - `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user meta, and it comes back when a newer email fails.
 - `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by recipient address, and adds suggested text to the privacy policy guide. Keep that text in sync with what the log stores.
 
 ### Alerts
 
 - A channel implements `Alerts\Alert_Channel` and is registered through the `smtp_alert_channels` filter. Channels only format and deliver an `Alert`; the dispatcher decides when.
+- A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. Pass a secret that a header only holds encoded (HTTP Basic) as the last argument of `post_form()`. **Never send a channel request any other way.**
+- Channels read the texts of an alert from `Alerts\Alert_Message` and only add their own markup and escaping. The title has a `%s` placeholder for the site.
+- `Privacy::get_policy_text()` names the enabled and configured channel with its `get_label()`.
 - **A channel must never use `wp_mail()`**: alerts exist because email may be broken. A static guard in `Alert_Dispatcher` stops a failure raised while dispatching from triggering another alert.
-- Options: `smtp_alert_settings` (`channel`: the selected channel ID or `''` for none, and `channels`: the non-secret fields of every channel) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert_{channel}_{field}`.
+- Options: `smtp_alert_settings` (`channels`: the non-secret fields of every channel, with its `enabled` switch, `'1'` or `'0'`; each channel that is switched on and configured receives the alert. The `channel` key of 1.2.0, a single selected channel ID, still counts as that channel's switch until the settings are saved again) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert_{channel}_{field}`.
+- A channel field can name a `constant` (Slack: `SMTP_SLACK_WEBHOOK_URL`, WhatsApp: `SMTP_WHATSAPP_ACCESS_TOKEN`, Twilio: `SMTP_TWILIO_SECRET`, Discord: `SMTP_DISCORD_WEBHOOK_URL`, Telegram: `SMTP_TELEGRAM_BOT_TOKEN`). `Alert_Settings::is_locked()` and `get_channel_values()` handle it: a defined constant wins, the field is disabled and never saved. Constants skip `sanitize_settings()`, so `is_configured()` must validate the value. A constant does not switch the channel on.
 - Alerts are throttled per channel (15 minutes by default); failures in between are reported in the next alert.
 - Alert messages contain the same metadata as the log (error, recipients, subject), never the body.
 
@@ -149,11 +170,11 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 - `smtp_providers` (filter): add or modify providers.
 - `smtp_log_enabled` (filter): return `false` to skip logging an email. Receives the mail data and the status.
-- `smtp_log_retention_days` (filter): days to keep log entries. Default `30`; `0` or less disables the purge.
+- `smtp_log_retention_days` (filter): days to keep log entries. Receives the days from the constant, the saved setting or the default `30`, and runs last; `0` or less disables the purge.
 - `smtp_failure_notice_period` (filter): seconds the recent failures admin notice looks back. Default one day.
 - `smtp_rate_limits` (filter): change the sending limits of a provider. Receives the limits, the provider slug and the connection ID.
 - `smtp_connection_for_email` (filter): pick the connection an email is sent through. Receives the connection ID (`default`) and the mail data.
-- `smtp_connection_fallback` (action): an email asked for an unknown or incomplete connection and goes through the default one. Receives the ID asked for, the reason (`unknown` or `incomplete`) and the mail data.
+- `smtp_connection_fallback` (action): an email asked for an unknown or incomplete connection and goes through the default one. Receives the ID asked for, the reason (`unknown` or `incomplete`) and the mail data. It does not fire for emails sent while one of its listeners runs.
 - `smtp_timeout` (filter): seconds PHPMailer waits for the SMTP server to connect and to answer each command. Default `15`; `0` or less keeps the PHPMailer default (300). Receives the provider slug.
 - `smtp_alert_channels` (filter): add alert channels (`Alert_Channel` instances).
 - `smtp_alert_enabled` (filter): return `false` to skip the alert for a failed email. Receives the `Alert`.
@@ -203,7 +224,7 @@ npm run test-php -- --filter Settings_Tests::test_sanitize_is_idempotent
 ## Tests
 
 - `tests/phpunit/tests/` — all PHPUnit test classes, one per class in `includes/` and named `<Class>_Tests` (for example `Settings_Tests`, `Admin/Admin_Page_Tests`). Files end in `_Tests.php`, which is what `phpunit.xml.dist` picks up.
-- `tests/phpunit/utils/` — shared helpers, as traits (`With_Log_Table`, `With_PHPMailer`), and `Alerts\Fake_Channel`, an alert channel that records what it receives.
+- `tests/phpunit/utils/` — shared helpers, as traits (`With_Log_Table`, `With_PHPMailer`), `Alerts\Fake_Channel`, an alert channel that records what it receives, and `Alerts\Fake_Http_Channel`, which exposes the request helpers of `Http_Channel`.
 - `tests/phpunit/utils/` — shared helpers, as traits (`With_Log_Table`, `With_PHPMailer`), and `wp-cli-stub.php`, a stand-in for WP-CLI, which is not loaded in the test stack.
 - `tests/phpunit/bootstrap.php` — loads the Composer autoloader and the WordPress test suite, and forces the plugin to be active.
 - Test classes extend `WP_UnitTestCase` and use `set_up()` / `tear_down()`.

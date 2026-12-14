@@ -8,6 +8,7 @@
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Logger;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
@@ -349,6 +350,39 @@ class Logger_Tests extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->get_logged_entries() );
 	}
 
+	public function test_purge_honors_the_saved_retention() {
+		$this->insert_old_entry();
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 60 ) );
+
+		$this->logger->purge();
+
+		$this->assertCount( 1, $this->get_logged_entries() );
+	}
+
+	public function test_purge_keeps_everything_when_the_saved_retention_is_zero() {
+		$this->insert_old_entry();
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 0 ) );
+
+		$this->logger->purge();
+
+		$this->assertCount( 1, $this->get_logged_entries() );
+	}
+
+	public function test_the_filter_overrides_the_saved_retention() {
+		$this->insert_old_entry();
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 0 ) );
+		add_filter(
+			'smtp_log_retention_days',
+			static function () {
+				return 30;
+			}
+		);
+
+		$this->logger->purge();
+
+		$this->assertCount( 0, $this->get_logged_entries() );
+	}
+
 	public function test_purge_keeps_everything_when_retention_is_disabled() {
 		$this->insert_old_entry();
 
@@ -357,6 +391,21 @@ class Logger_Tests extends WP_UnitTestCase {
 		$this->logger->purge();
 
 		$this->assertCount( 1, $this->get_logged_entries() );
+	}
+
+	public function test_purge_reports_a_failed_query() {
+		global $wpdb;
+
+		$this->setExpectedIncorrectUsage( 'WordPress\SMTP\Logger::purge' );
+
+		$break = static function ( $query ) {
+			return 0 === stripos( $query, 'DELETE' ) ? 'DELETE FROM smtp_no_such_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors();
+		$this->logger->purge();
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
 	}
 
 	public function test_log_leaves_the_connection_empty_for_the_default_connection() {

@@ -63,9 +63,34 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$table = new Log_List_Table( $this->repository, new Provider_Registry() );
 
 		$this->assertSame(
-			array( 'created_at', 'recipient', 'subject', 'status', 'error', 'provider' ),
+			array( 'cb', 'created_at', 'recipient', 'subject', 'status', 'error', 'provider' ),
 			array_keys( $table->get_columns() )
 		);
+	}
+
+	public function test_entries_have_a_checkbox_and_a_delete_row_action() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->add_entry( 'sent', 'Welcome' );
+		$id = (int) $this->repository->get_items( '', 1, 0 )[0]['id'];
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'name="email[]" value="' . $id . '"', $html );
+		$this->assertStringContainsString( 'action=smtp_delete_log_entry', $html );
+		$this->assertStringContainsString( 'entry=' . $id, $html );
+		$this->assertStringContainsString( '_wpnonce=', $html );
+		$this->assertStringContainsString( '<option value="delete">Delete</option>', $html );
+	}
+
+	public function test_clear_log_button_is_shown_only_with_entries() {
+		$this->assertStringNotContainsString( 'name="smtp_clear_log"', $this->render_table() );
+
+		$this->add_entry();
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'name="smtp_clear_log"', $html );
+		$this->assertStringContainsString( 'confirm(', $html );
 	}
 
 	public function test_empty_log_shows_a_message() {
@@ -197,7 +222,7 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$table = new Log_List_Table( $this->repository, new Provider_Registry(), $connections );
 
 		$this->assertSame(
-			array( 'created_at', 'recipient', 'subject', 'status', 'error', 'provider', 'connection' ),
+			array( 'cb', 'created_at', 'recipient', 'subject', 'status', 'error', 'provider', 'connection' ),
 			array_keys( $table->get_columns() )
 		);
 	}

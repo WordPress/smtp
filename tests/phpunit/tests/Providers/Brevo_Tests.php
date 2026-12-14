@@ -235,6 +235,33 @@ class Brevo_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( '[redacted]', $mailer->ErrorInfo );
 	}
 
+	public function test_an_api_key_at_the_truncation_boundary_is_redacted() {
+		$this->response = self::response( 502, str_repeat( 'x', 190 ) . ' xkeysib-secret' );
+
+		list( , $mailer ) = $this->send();
+
+		// The key is redacted before the message is cut to 200 characters, so no part of it is left.
+		$this->assertStringNotContainsString( 'xkeysib', $mailer->ErrorInfo );
+		$this->assertStringContainsString( '[redacted', $mailer->ErrorInfo );
+	}
+
+	public function test_text_in_another_charset_is_sent_as_utf8() {
+		$this->send(
+			static function ( $mailer ) {
+				$mailer->CharSet  = 'ISO-8859-1';
+				$mailer->FromName = mb_convert_encoding( 'José', 'ISO-8859-1', 'UTF-8' );
+				$mailer->Subject  = mb_convert_encoding( 'Señal', 'ISO-8859-1', 'UTF-8' );
+				$mailer->Body     = mb_convert_encoding( 'Año', 'ISO-8859-1', 'UTF-8' );
+			}
+		);
+
+		$body = $this->get_body();
+
+		$this->assertSame( 'José', $body['sender']['name'] );
+		$this->assertSame( 'Señal', $body['subject'] );
+		$this->assertSame( 'Año', $body['textContent'] );
+	}
+
 	public function test_an_http_error_is_returned() {
 		$this->response = null;
 

@@ -66,34 +66,68 @@ class Alert_Settings {
 	}
 
 	/**
-	 * Returns the ID of the channel that receives alerts.
+	 * Whether a channel is switched on.
 	 *
-	 * @since 1.2.0
+	 * Sites that saved settings before every channel had its own switch have a single `channel` option:
+	 * it counts as the switch of that channel until the settings are saved again.
 	 *
-	 * @return string Channel ID, or an empty string when alerts are off or the channel no longer exists.
+	 * @since 1.3.0
+	 *
+	 * @param string $id Channel ID.
+	 * @return bool True when the channel exists and is switched on.
 	 */
-	public function get_selected_channel_id(): string {
-		$options = $this->get_saved_options();
-		$id      = isset( $options['channel'] ) && is_string( $options['channel'] ) ? $options['channel'] : '';
+	public function is_channel_enabled( string $id ): bool {
+		if ( null === $this->registry->get( $id ) ) {
+			return false;
+		}
 
-		return '' !== $id && null !== $this->registry->get( $id ) ? $id : '';
+		$options = $this->get_saved_options();
+
+		if ( isset( $options['channels'][ $id ] ) && is_array( $options['channels'][ $id ] ) && isset( $options['channels'][ $id ]['enabled'] ) ) {
+			return '1' === (string) $options['channels'][ $id ]['enabled'];
+		}
+
+		return isset( $options['channel'] ) && $id === $options['channel'];
 	}
 
 	/**
-	 * Whether alerts are turned on, meaning a channel is selected.
+	 * Whether alerts are turned on, meaning at least one channel is switched on.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Several channels can be switched on.
 	 *
-	 * @return bool True when a channel is selected.
+	 * @return bool True when a channel is switched on.
 	 */
 	public function is_enabled(): bool {
-		return '' !== $this->get_selected_channel_id();
+		foreach ( array_keys( $this->registry->get_all() ) as $id ) {
+			if ( $this->is_channel_enabled( $id ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
-	 * Returns the saved values of a channel, secrets included.
+	 * Whether the value of a channel field is defined by a constant.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param mixed $field Channel field, as the channel declares it.
+	 * @return bool True when locked by a constant.
+	 */
+	public function is_locked( $field ): bool {
+		// Channels come from a filter, and a fatal error here would break the request that sends email.
+		return is_array( $field ) && ! empty( $field['constant'] ) && is_string( $field['constant'] ) && defined( $field['constant'] );
+	}
+
+	/**
+	 * Returns the values of a channel, secrets included.
+	 *
+	 * A defined constant wins over the saved value.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Fields can be defined by a constant.
 	 *
 	 * @param Alert_Channel $channel Channel.
 	 * @return string[] Values keyed by field key.
@@ -104,7 +138,10 @@ class Alert_Settings {
 		$values  = array();
 
 		foreach ( $channel->get_fields() as $key => $field ) {
-			if ( 'password' === ( $field['type'] ?? '' ) ) {
+			if ( $this->is_locked( $field ) ) {
+				$constant       = constant( $field['constant'] );
+				$values[ $key ] = is_scalar( $constant ) ? (string) $constant : '';
+			} elseif ( 'password' === ( $field['type'] ?? '' ) ) {
 				$values[ $key ] = $this->credentials->get( self::get_secret_key( $channel->get_id(), $key ) );
 			} else {
 				$values[ $key ] = isset( $saved[ $key ] ) && is_scalar( $saved[ $key ] ) ? (string) $saved[ $key ] : '';
@@ -115,31 +152,34 @@ class Alert_Settings {
 	}
 
 	/**
-	 * Returns the channels that will receive alerts: the selected one, when it is configured.
+	 * Returns the channels that will receive alerts: the ones that are switched on and configured.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Returns every channel that is switched on.
 	 *
 	 * @return Alert_Channel[] Channels keyed by channel ID.
 	 */
 	public function get_active_channels(): array {
-		$id = $this->get_selected_channel_id();
+		$active = array();
 
-		if ( '' === $id ) {
-			return array();
+		foreach ( $this->registry->get_all() as $id => $channel ) {
+			if ( $this->is_channel_enabled( $id ) && $channel->is_configured( $this->get_channel_values( $channel ) ) ) {
+				$active[ $id ] = $channel;
+			}
 		}
 
-		$channel = $this->registry->get( $id );
-
-		return $channel && $channel->is_configured( $this->get_channel_values( $channel ) ) ? array( $id => $channel ) : array();
+		return $active;
 	}
 
 	/**
 	 * Sanitizes the submitted alert settings.
 	 *
-	 * The fields of every channel are kept, so switching channels does not lose them.
-	 * An empty secret keeps the saved one.
+	 * The fields of every channel are kept, so switching a channel off does not lose them.
+	 * An empty secret keeps the saved one, unless it is listed in the `remove_secrets` of its channel.
+	 * Fields defined by a constant are not saved, and their saved secrets are left alone.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Accepts `remove_secrets` and a switch per channel, instead of a single `channel`, and skips fields defined by a constant.
 	 *
 	 * @param mixed $input Submitted settings.
 	 * @return array Sanitized settings.
@@ -147,11 +187,7 @@ class Alert_Settings {
 	public function sanitize( $input ): array {
 		$input    = is_array( $input ) ? $input : array();
 		$channels = $this->registry->get_all();
-		$selected = isset( $input['channel'] ) && is_string( $input['channel'] ) ? $input['channel'] : '';
-		$clean    = array(
-			'channel'  => isset( $channels[ $selected ] ) ? $selected : '',
-			'channels' => array(),
-		);
+		$clean    = array( 'channels' => array() );
 
 		foreach ( $channels as $id => $channel ) {
 			$raw = isset( $input['channels'][ $id ] ) && is_array( $input['channels'][ $id ] ) ? $input['channels'][ $id ] : array();
@@ -163,14 +199,20 @@ class Alert_Settings {
 
 			$values = $channel->sanitize_settings( $submitted );
 
-			$clean['channels'][ $id ] = array();
+			$clean['channels'][ $id ] = array( 'enabled' => empty( $raw['enabled'] ) ? '0' : '1' );
 
 			foreach ( $channel->get_fields() as $key => $field ) {
+				if ( $this->is_locked( $field ) ) {
+					continue;
+				}
+
 				$value = isset( $values[ $key ] ) && is_string( $values[ $key ] ) ? $values[ $key ] : '';
 
 				if ( 'password' === ( $field['type'] ?? '' ) ) {
 					if ( '' !== $value ) {
 						$this->credentials->set( self::get_secret_key( $id, $key ), $value );
+					} elseif ( ! empty( $raw['remove_secrets'][ $key ] ) ) {
+						$this->credentials->delete( self::get_secret_key( $id, $key ) );
 					}
 					continue;
 				}

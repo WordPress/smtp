@@ -45,8 +45,12 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		update_option(
 			Alert_Settings::OPTION,
 			array(
-				'channel'  => $selected ? 'fake' : '',
-				'channels' => array( 'fake' => array( 'room' => '#alerts' ) ),
+				'channels' => array(
+					'fake' => array(
+						'enabled' => $selected ? '1' : '0',
+						'room'    => '#alerts',
+					),
+				),
 			)
 		);
 
@@ -159,6 +163,29 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->dispatcher->get_state( 'fake' )['suppressed'] );
 	}
 
+	public function test_the_alert_is_marked_as_sent_before_the_channel_delivers_it() {
+		global $wpdb;
+
+		$this->enable();
+
+		$saved_before = null;
+		// Another request reads the state while the channel waits for Slack, and counts its own failure.
+		$this->fake->on_send = static function () use ( $wpdb, &$saved_before ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$stored       = maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", Alert_Dispatcher::STATE_OPTION ) ) );
+			$saved_before = $stored['fake']['last_sent'] ?? 0;
+
+			$stored['fake']['suppressed'] = 1;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( $stored ) ), array( 'option_name' => Alert_Dispatcher::STATE_OPTION ) );
+		};
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertGreaterThan( 0, $saved_before );
+		$this->assertSame( 1, $this->dispatcher->get_state( 'fake' )['suppressed'] );
+	}
+
 	public function test_the_throttle_can_be_disabled_with_a_filter() {
 		$this->enable();
 		add_filter( 'smtp_alert_throttle', '__return_zero' );
@@ -167,6 +194,17 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->dispatcher->handle_failure( $this->mail_error() );
 
 		$this->assertCount( 2, $this->fake->sent );
+	}
+
+	public function test_a_failed_channel_still_throttles_the_next_failure() {
+		$this->enable();
+
+		$this->fake->result = new WP_Error( 'down', 'Twilio did not accept one message.' );
+		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertCount( 1, $this->fake->sent );
+		$this->assertSame( 1, $this->dispatcher->get_state( 'fake' )['suppressed'] );
 	}
 
 	public function test_a_delivery_error_is_recorded_and_cleared_by_the_next_success() {
@@ -226,5 +264,82 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 
 		$this->assertWPError( $this->dispatcher->send_test( $this->fake ) );
 		$this->assertSame( array(), $this->fake->sent );
+	}
+
+	private function enable_two_channels(): Fake_Channel {
+		$other = new Fake_Channel( 'other' );
+		add_filter(
+			'smtp_alert_channels',
+			function ( $channels ) use ( $other ) {
+				$channels[] = $other;
+				return $channels;
+			}
+		);
+
+		update_option(
+			Alert_Settings::OPTION,
+			array(
+				'channels' => array(
+					'fake'  => array( 'enabled' => '1' ),
+					'other' => array( 'enabled' => '1' ),
+				),
+			)
+		);
+		( new Credentials() )->set( 'alert_fake_token', 'secret-token' );
+		( new Credentials() )->set( 'alert_other_token', 'other-token' );
+
+		return $other;
+	}
+
+	public function test_a_failure_is_sent_to_every_active_channel() {
+		$other = $this->enable_two_channels();
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertCount( 1, $this->fake->sent );
+		$this->assertCount( 1, $other->sent );
+		$this->assertSame( 'other-token', $other->sent[0]['values']['token'] );
+	}
+
+	public function test_a_channel_that_fails_does_not_block_the_others() {
+		$other = $this->enable_two_channels();
+
+		$this->fake->result = new WP_Error( 'down', 'Slack is down' );
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertCount( 1, $other->sent );
+		$this->assertSame( 'Slack is down', $this->dispatcher->get_state( 'fake' )['last_error'] );
+		$this->assertSame( '', $this->dispatcher->get_state( 'other' )['last_error'] );
+	}
+
+	public function test_channels_are_throttled_separately() {
+		$other = $this->enable_two_channels();
+		update_option(
+			Alert_Dispatcher::STATE_OPTION,
+			array( 'fake' => array_merge( $this->dispatcher->get_state( 'fake' ), array( 'last_sent' => time() ) ) )
+		);
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertCount( 0, $this->fake->sent );
+		$this->assertCount( 1, $other->sent );
+	}
+
+	public function test_a_channel_switched_off_gets_no_alert_while_another_is_on() {
+		$other = $this->enable_two_channels();
+		update_option(
+			Alert_Settings::OPTION,
+			array(
+				'channels' => array(
+					'fake'  => array( 'enabled' => '0' ),
+					'other' => array( 'enabled' => '1' ),
+				),
+			)
+		);
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+
+		$this->assertCount( 0, $this->fake->sent );
+		$this->assertCount( 1, $other->sent );
 	}
 }
