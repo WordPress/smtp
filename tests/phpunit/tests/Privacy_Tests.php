@@ -9,6 +9,7 @@ use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Privacy;
 use WordPress\SMTP\Test_Utils\Alerts\Fake_Channel;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
@@ -172,6 +173,16 @@ class Privacy_Tests extends WP_UnitTestCase {
 		);
 
 		$this->assertStringContainsString( '7 days', $this->privacy->get_policy_text() );
+	}
+
+	public function test_policy_text_follows_the_saved_retention() {
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
+
+		$this->assertStringContainsString( '90 days', $this->privacy->get_policy_text() );
+
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 0 ) );
+
+		$this->assertStringContainsString( 'not deleted automatically', $this->privacy->get_policy_text() );
 	}
 
 	public function test_policy_text_without_retention() {
