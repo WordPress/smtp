@@ -29,6 +29,7 @@ smtp/
 ├── includes/                 # PSR-4 autoloaded under WordPress\SMTP\
 │   ├── Plugin_Main.php       # Wires every component, activation/deactivation, purge schedule
 │   ├── Provider_Registry.php # smtp_providers filter, provider validation, Generic SMTP provider
+│   ├── Providers/            # API and preset providers; Api_Request_Helpers is the trait shared by the API ones
 │   ├── Rate_Limits.php       # Sending limits of a provider: declared, saved override, smtp_rate_limits filter
 │   ├── Connections.php       # Stored connections (smtp_connections), smtp_connection_for_email, resolve()
 │   ├── Settings.php          # Field resolution (constant > saved value > default) and sanitization
