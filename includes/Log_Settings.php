@@ -10,8 +10,8 @@ namespace WordPress\SMTP;
 /**
  * Reads and sanitizes the settings of the email log.
  *
- * Only the number of days to keep entries for, for now. It applies to the whole site, not to one
- * connection, so it is not part of `Settings`.
+ * The number of days to keep entries for, and whether the message body is stored. They apply to the
+ * whole site, not to one connection, so they are not part of `Settings`.
  *
  * @since 1.3.0
  */
@@ -32,6 +32,34 @@ class Log_Settings {
 	const RETENTION_CONSTANT = 'SMTP_LOG_RETENTION_DAYS';
 
 	/**
+	 * Name of the constant that defines whether the message body is stored, in `wp-config.php`.
+	 *
+	 * @since 1.4.0
+	 */
+	const CONTENT_CONSTANT = 'SMTP_LOG_CONTENT';
+
+	/**
+	 * Store no message body. The default.
+	 *
+	 * @since 1.4.0
+	 */
+	const CONTENT_OFF = 'off';
+
+	/**
+	 * Store the message body of failed emails only.
+	 *
+	 * @since 1.4.0
+	 */
+	const CONTENT_FAILED = 'failed';
+
+	/**
+	 * Store the message body of every email.
+	 *
+	 * @since 1.4.0
+	 */
+	const CONTENT_ALL = 'all';
+
+	/**
 	 * Name of the constant that is checked.
 	 *
 	 * @since 1.3.0
@@ -40,14 +68,85 @@ class Log_Settings {
 	private $constant;
 
 	/**
+	 * Name of the constant that defines the content mode.
+	 *
+	 * @since 1.4.0
+	 * @var string
+	 */
+	private $content_constant;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Added the `$content_constant` parameter.
 	 *
-	 * @param string $constant Optional. Constant that defines the retention. Default `SMTP_LOG_RETENTION_DAYS`, other names are for tests.
+	 * @param string $constant         Optional. Constant that defines the retention. Default `SMTP_LOG_RETENTION_DAYS`, other names are for tests.
+	 * @param string $content_constant Optional. Constant that defines the content mode. Default `SMTP_LOG_CONTENT`, other names are for tests.
 	 */
-	public function __construct( string $constant = self::RETENTION_CONSTANT ) {
-		$this->constant = $constant;
+	public function __construct( string $constant = self::RETENTION_CONSTANT, string $content_constant = self::CONTENT_CONSTANT ) {
+		$this->constant         = $constant;
+		$this->content_constant = $content_constant;
+	}
+
+	/**
+	 * Returns the content modes.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string[] Mode slugs.
+	 */
+	public static function get_content_modes(): array {
+		return array( self::CONTENT_OFF, self::CONTENT_FAILED, self::CONTENT_ALL );
+	}
+
+	/**
+	 * Whether the content mode is defined by a constant.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool True when locked by a constant.
+	 */
+	public function is_content_locked(): bool {
+		return defined( $this->content_constant );
+	}
+
+	/**
+	 * Returns whether the message body is stored: `off`, `failed` or `all`.
+	 *
+	 * Order: constant, saved value, `off`. A value that is not a mode, in the constant too, means `off`,
+	 * so a typo never starts storing email.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string Mode slug.
+	 */
+	public function get_content_mode(): string {
+		if ( $this->is_content_locked() ) {
+			$mode = constant( $this->content_constant );
+		} else {
+			$saved = get_option( self::OPTION, array() );
+			$mode  = is_array( $saved ) && isset( $saved['content'] ) ? $saved['content'] : self::CONTENT_OFF;
+		}
+
+		return is_string( $mode ) && in_array( $mode, self::get_content_modes(), true ) ? $mode : self::CONTENT_OFF;
+	}
+
+	/**
+	 * Returns where the content mode comes from.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string One of `constant`, `database` or `default`.
+	 */
+	public function get_content_source(): string {
+		if ( $this->is_content_locked() ) {
+			return 'constant';
+		}
+
+		$saved = get_option( self::OPTION, array() );
+
+		return is_array( $saved ) && isset( $saved['content'] ) ? 'database' : 'default';
 	}
 
 	/**
@@ -142,12 +241,20 @@ class Log_Settings {
 	public function sanitize( $input ): array {
 		$saved = get_option( self::OPTION, array() );
 		$saved = is_array( $saved ) ? $saved : array();
+		$input = is_array( $input ) ? $input : array();
 
-		if ( $this->is_locked() ) {
-			return $saved;
+		// A value defined by a constant keeps what was saved.
+		$content = $saved['content'] ?? null;
+		if ( ! $this->is_content_locked() && isset( $input['content'] ) ) {
+			$submitted = is_string( $input['content'] ) ? $input['content'] : '';
+			$content   = in_array( $submitted, self::get_content_modes(), true ) ? $submitted : self::CONTENT_OFF;
 		}
 
-		$days = is_array( $input ) && isset( $input['retention_days'] ) ? $input['retention_days'] : '';
+		if ( $this->is_locked() ) {
+			return null === $content ? $saved : array_merge( $saved, array( 'content' => $content ) );
+		}
+
+		$days = isset( $input['retention_days'] ) ? $input['retention_days'] : '';
 
 		// Anything but a whole number of days, including a negative one, goes back to the default.
 		if ( ! is_scalar( $days ) || ! preg_match( '/^\d{1,5}$/', trim( (string) $days ) ) ) {
@@ -163,7 +270,13 @@ class Log_Settings {
 			$days = Logger::DEFAULT_RETENTION_DAYS;
 		}
 
-		return array( 'retention_days' => (int) $days );
+		$value = array( 'retention_days' => (int) $days );
+
+		if ( null !== $content ) {
+			$value['content'] = $content;
+		}
+
+		return $value;
 	}
 
 	/**
@@ -174,6 +287,25 @@ class Log_Settings {
 	 * @param int $days Number of days. `0` keeps entries forever.
 	 */
 	public function update( int $days ) {
-		update_option( self::OPTION, array( 'retention_days' => max( 0, $days ) ) );
+		$saved                   = get_option( self::OPTION, array() );
+		$saved                   = is_array( $saved ) ? $saved : array();
+		$saved['retention_days'] = max( 0, $days );
+
+		update_option( self::OPTION, $saved );
+	}
+
+	/**
+	 * Saves the content mode, for WP-CLI.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $mode One of the content modes. Anything else is saved as `off`.
+	 */
+	public function update_content_mode( string $mode ) {
+		$saved            = get_option( self::OPTION, array() );
+		$saved            = is_array( $saved ) ? $saved : array();
+		$saved['content'] = in_array( $mode, self::get_content_modes(), true ) ? $mode : self::CONTENT_OFF;
+
+		update_option( self::OPTION, $saved );
 	}
 }

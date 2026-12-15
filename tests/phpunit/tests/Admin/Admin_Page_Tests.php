@@ -347,7 +347,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render();
 
 		$this->assertSame( array( 'log', 'settings', 'test' ), $this->get_tab_slugs( $html ) );
-		$this->assertStringContainsString( 'No emails logged yet.', $html );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $html );
 		$this->assertStringNotContainsString( 'name="smtp_settings[host]"', $html );
 	}
 
@@ -360,7 +360,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertStringContainsString( 'No emails logged yet.', $this->render( 'unknown' ) );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $this->render( 'unknown' ) );
 	}
 
 	public function test_the_settings_tab_stays_reachable_once_configured() {
@@ -535,8 +535,19 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 	public function test_render_page_shows_the_log_tab() {
 		$html = $this->render( 'log' );
 
-		$this->assertStringContainsString( 'No emails logged yet.', $html );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $html );
 		$this->assertStringContainsString( 'never stored', $html );
+	}
+
+	public function test_render_page_shows_the_log_delete_result() {
+		$_GET['smtp_log_deleted'] = '2';
+
+		$html = $this->render( 'log' );
+
+		unset( $_GET['smtp_log_deleted'] );
+
+		$this->assertStringContainsString( 'notice-success', $html );
+		$this->assertStringContainsString( '2 log entries deleted.', $html );
 	}
 
 	public function test_the_log_tab_has_a_retention_form() {
@@ -573,6 +584,41 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		);
 
 		$this->assertStringContainsString( 'Another plugin keeps entries for 5 days instead.', $this->render( 'log' ) );
+	}
+
+	public function test_the_log_tab_has_a_store_email_content_field_that_defaults_to_off() {
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'name="smtp_log_settings[content]"', $html );
+		$this->assertStringContainsString( 'Store email content', $html );
+		$this->assertMatchesRegularExpression( '/<option value="off"\s+selected=\'selected\'>Off<\/option>/', $html );
+		$this->assertStringContainsString( '<option value="failed" >Failed emails only</option>', $html );
+		$this->assertStringContainsString( '<option value="all" >All emails</option>', $html );
+	}
+
+	public function test_the_log_tab_shows_the_saved_content_mode() {
+		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+
+		$this->assertMatchesRegularExpression( '/<option value="all"\s+selected=\'selected\'>All emails<\/option>/', $this->render( 'log' ) );
+	}
+
+	public function test_the_log_tab_locks_the_content_mode_defined_by_a_constant() {
+		define( 'SMTP_TESTS_ADMIN_CONTENT_LOCKED', 'failed' );
+		$settings         = new Settings( new Provider_Registry(), new Credentials() );
+		$this->admin_page = new Admin_Page( $settings, new Provider_Registry(), new Log_Repository(), WP_SMTP_MAIN_FILE, new Delivery_Tracker( $settings ), null, null, new Log_Settings( Log_Settings::RETENTION_CONSTANT, 'SMTP_TESTS_ADMIN_CONTENT_LOCKED' ) );
+
+		$html = $this->render( 'log' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-log-content"[^>]*disabled/s', $html );
+		$this->assertStringContainsString( '<code>SMTP_LOG_CONTENT</code>', $html );
+		$this->assertMatchesRegularExpression( '/<option value="failed"\s+selected=\'selected\'>/', $html );
+	}
+
+	public function test_the_content_field_has_its_own_save_button_when_only_the_retention_is_locked() {
+		define( 'SMTP_TESTS_ADMIN_RETENTION_ONLY', 7 );
+		$this->admin_page = $this->create_admin_page_with_log_settings( new Log_Settings( 'SMTP_TESTS_ADMIN_RETENTION_ONLY' ) );
+
+		$this->assertStringContainsString( 'value="Save"', $this->render( 'log' ) );
 	}
 
 	public function test_registers_the_log_settings_option() {
@@ -955,10 +1001,73 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Sponsors team', $html );
 	}
 
-	public function test_the_log_tab_shows_the_connection_column_when_there_are_several_connections() {
+	public function test_the_log_app_configuration_shows_the_connection_when_there_are_several_connections() {
 		$connections = $this->use_connections_tab();
 		$connections->save( 'sponsors', 'Sponsors team', array( 'host' => 'smtp.example.com' ) );
 
-		$this->assertStringContainsString( '>Connection<', $this->render( 'log' ) );
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertStringContainsString( '"showConnection":true', $this->get_log_configuration() );
+	}
+
+	public function test_the_log_app_configuration_hides_the_connection_for_a_single_connection() {
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$config = $this->get_log_configuration();
+
+		$this->assertStringContainsString( '"showConnection":false', $config );
+		$this->assertStringContainsString( '"perPage":20', $config );
+		$this->assertStringContainsString( '"logUrl":"', $config );
+		$this->assertStringContainsString( '"deleteNonce":"', $config );
+	}
+
+	public function test_the_log_app_is_only_enqueued_on_the_log_tab() {
+		$_GET['tab'] = 'settings';
+		$before      = $this->count_log_configs();
+
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertSame( $before, $this->count_log_configs() );
+
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertSame( $before + 1, $this->count_log_configs() );
+		$this->assertTrue( wp_style_is( 'smtp-log-dataviews', 'enqueued' ) );
+		$this->assertSame( 'replace', wp_styles()->get_data( 'smtp-log-dataviews', 'rtl' ) );
+	}
+
+	public function test_the_log_app_loads_the_smtp_script_translations() {
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$script = wp_scripts()->registered['smtp-log'];
+
+		$this->assertSame( 'smtp', $script->textdomain );
+		$this->assertContains( 'wp-i18n', $script->deps );
+	}
+
+	/**
+	 * Counts the inline configurations added for the log app.
+	 */
+	private function count_log_configs(): int {
+		$data = (array) wp_scripts()->get_data( 'smtp-log', 'before' );
+
+		return count(
+			array_filter(
+				$data,
+				static function ( $line ): bool {
+					return false !== strpos( (string) $line, 'window.smtpLog' );
+				}
+			)
+		);
+	}
+
+	private function get_log_configuration(): string {
+		$this->assertTrue( wp_script_is( 'smtp-log', 'enqueued' ) );
+
+		return implode( "\n", (array) wp_scripts()->get_data( 'smtp-log', 'before' ) );
 	}
 }

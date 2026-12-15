@@ -116,6 +116,12 @@ class Command {
 			'source' => $days === $this->log_settings->get_configured_days() ? $this->log_settings->get_source() : 'filter',
 		);
 
+		$rows[] = array(
+			'field'  => 'log_content',
+			'value'  => $this->log_settings->get_content_mode(),
+			'source' => $this->log_settings->get_content_source(),
+		);
+
 		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'field', 'value', 'source' ) );
 	}
 

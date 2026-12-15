@@ -10,7 +10,8 @@ namespace WordPress\SMTP;
 /**
  * Records the outcome of every email sent through `wp_mail()`.
  *
- * Only metadata is stored: the message body and attachments are never logged.
+ * Only metadata is stored, plus the message body when the Store email content setting asks for it. Emails with
+ * a login link never have their body stored. Attachments are never logged.
  *
  * @since 1.2.0
  */
@@ -48,19 +49,30 @@ class Logger {
 	private $settings;
 
 	/**
+	 * Detects emails whose body is never stored.
+	 *
+	 * @since 1.4.0
+	 * @var Protected_Emails
+	 */
+	private $protected_emails;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added the `$settings` parameter.
+	 * @since 1.4.0 Added the `$protected_emails` parameter.
 	 *
-	 * @param Log_Repository    $repository Log repository.
-	 * @param Delivery_Tracker  $tracker    Delivery tracker.
-	 * @param Log_Settings|null $settings   Optional. Log settings. Default the stored settings.
+	 * @param Log_Repository        $repository       Log repository.
+	 * @param Delivery_Tracker      $tracker          Delivery tracker.
+	 * @param Log_Settings|null     $settings         Optional. Log settings. Default the stored settings.
+	 * @param Protected_Emails|null $protected_emails Optional. Detector of protected emails. Default a new one.
 	 */
-	public function __construct( Log_Repository $repository, Delivery_Tracker $tracker, ?Log_Settings $settings = null ) {
-		$this->repository = $repository;
-		$this->tracker    = $tracker;
-		$this->settings   = $settings ?? new Log_Settings();
+	public function __construct( Log_Repository $repository, Delivery_Tracker $tracker, ?Log_Settings $settings = null, ?Protected_Emails $protected_emails = null ) {
+		$this->repository       = $repository;
+		$this->tracker          = $tracker;
+		$this->settings         = $settings ?? new Log_Settings();
+		$this->protected_emails = $protected_emails ?? new Protected_Emails();
 	}
 
 	/**
@@ -154,6 +166,12 @@ class Logger {
 			$connection_id = '';
 		}
 
+		// The Cc, Bcc, Reply-To and From addresses are not in the email data, they come from PHPMailer.
+		$details = array();
+		foreach ( $this->tracker->get_mail_details() as $key => $value ) {
+			$details[ $key ] = is_string( $value ) ? $this->clean_text( $value ) : $value;
+		}
+
 		$this->repository->insert(
 			array(
 				'recipient'     => $this->clean_text( implode( ', ', $recipients ) ),
@@ -162,7 +180,53 @@ class Logger {
 				'error'         => $this->clean_text( $error ),
 				'provider'      => $provider,
 				'connection_id' => $connection_id,
-			)
+			) + $this->get_content( $status, $mail_data ) + $details
+		);
+	}
+
+	/**
+	 * Returns the message body to store and its status, by the Store email content setting.
+	 *
+	 * Nothing is stored when the setting is off, and the status stays empty. An email with a login link,
+	 * or one the `smtp_log_store_content` filter refuses, is logged without its body and marked protected,
+	 * whatever the setting says.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $status    Either `sent` or `failed`.
+	 * @param array  $mail_data Email data.
+	 * @return array Entry columns `message` and `content_status`, or an empty array.
+	 */
+	private function get_content( string $status, array $mail_data ): array {
+		$mode = $this->settings->get_content_mode();
+
+		if ( Log_Settings::CONTENT_OFF === $mode || ( Log_Settings::CONTENT_FAILED === $mode && 'failed' !== $status ) ) {
+			return array();
+		}
+
+		$message = isset( $mail_data['message'] ) && is_string( $mail_data['message'] ) ? $mail_data['message'] : '';
+
+		/**
+		 * Filters whether the message body of an email is stored in the log.
+		 *
+		 * Only runs when the Store email content setting would store this email. Return false for emails
+		 * that hold a secret, such as the one-time sign-in link of a plugin. The email is still logged,
+		 * without its body, and marked "content not stored". WordPress emails with a login link (password
+		 * reset, new user, email change) are never stored, and this filter cannot change that.
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param bool   $store     Whether to store the body. Default true.
+		 * @param array  $mail_data Email data with `to`, `subject`, `message`, `headers` and `attachments`.
+		 * @param string $status    Either `sent` or `failed`.
+		 */
+		if ( $this->protected_emails->is_protected( $mail_data ) || ! apply_filters( 'smtp_log_store_content', true, $mail_data, $status ) ) {
+			return array( 'content_status' => Log_Repository::CONTENT_PROTECTED );
+		}
+
+		return array(
+			'message'        => $this->scrub_utf8( $message ),
+			'content_status' => Log_Repository::CONTENT_STORED,
 		);
 	}
 
