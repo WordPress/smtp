@@ -3,7 +3,7 @@
 Contributors:      wordpressdotorg
 Tested up to:      7.2
 Stable tag:        1.2.0
-Requires at least: 6.3
+Requires at least: 6.6
 Requires PHP:      7.4
 License:           GPLv2 or later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -138,12 +138,15 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 = 1.3.0 =
 
+* Email log: the table is built with DataViews. The columns, status filter, pagination and empty state are unchanged.
+* WordPress 6.6 is now required.
 * Choose how many days email log entries are kept in the Email log tab, with the `SMTP_LOG_RETENTION_DAYS` constant or with `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
 * Multiple connections: add mailboxes with their own provider, credentials, From address and sending limits, and pick one per email with `wp_smtp_mail()` or the `smtp_connection_for_email` filter. The existing settings become the default connection.
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
 * New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
 * Administrators can delete email log entries from the Email log tab: a Delete row action, a bulk Delete action and a Clear log button.
+* Developers can let other roles, such as Shop Manager, read the email log with the `smtp_log_capability` filter. They see only the Email log tab and can not delete entries.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * WP-CLI: delete a saved password with `wp smtp settings set --remove-secret=password`.
 * Every configured alert channel has its own test button, so you can test a channel before you switch it on.
