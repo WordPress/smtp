@@ -224,4 +224,39 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 		$this->assertSame( '—', $items[1]['connection_label'] );
 		$this->assertSame( 'Sponsors team', $items[2]['connection_label'] );
 	}
+
+	public function test_the_log_capability_filter_lets_other_roles_read_the_log() {
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'edit_posts';
+			}
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame( 200, $this->request()->get_status() );
+	}
+
+	public function test_the_filtered_capability_still_rejects_users_without_it() {
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'edit_posts';
+			}
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertSame( 403, $this->request()->get_status() );
+	}
+
+	public function test_administrators_read_the_log_when_the_filtered_capability_is_one_they_lack() {
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'smtp_read_logs';
+			}
+		);
+
+		$this->assertSame( 200, $this->request()->get_status() );
+	}
 }

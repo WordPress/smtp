@@ -10,6 +10,7 @@ namespace WordPress\SMTP\Admin;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Error_Hints;
+use WordPress\SMTP\Log_Capability;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
@@ -155,7 +156,7 @@ class Admin_Page {
 		add_management_page(
 			__( 'SMTP', 'smtp' ),
 			__( 'SMTP', 'smtp' ),
-			'manage_options',
+			Log_Capability::get_menu_capability(),
 			self::PAGE_SLUG,
 			array( $this, 'render_page' )
 		);
@@ -372,7 +373,8 @@ class Admin_Page {
 		return array(
 			'restPath'       => '/' . Log_Controller::REST_NAMESPACE . Log_Controller::ROUTE,
 			'logUrl'         => self::get_url( 'log' ),
-			'deleteNonce'    => wp_create_nonce( 'bulk-emails' ),
+			'canDelete'      => Log_Capability::can_manage(),
+			'deleteNonce'    => Log_Capability::can_manage() ? wp_create_nonce( 'bulk-emails' ) : '',
 			'perPage'        => Log_Controller::PER_PAGE,
 			'showConnection' => $this->connections_tab ? $this->connections_tab->get_connections()->has_extra() : false,
 		);
@@ -393,7 +395,7 @@ class Admin_Page {
 	 * @since 1.2.0
 	 */
 	public function render_page() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! Log_Capability::can_view() ) {
 			return;
 		}
 
@@ -443,6 +445,11 @@ class Admin_Page {
 	 * @return string[] Tab labels keyed by tab slug.
 	 */
 	private function get_tabs(): array {
+		// Users who can only read the log see nothing else.
+		if ( ! Log_Capability::can_manage() ) {
+			return array( 'log' => __( 'Email log', 'smtp' ) );
+		}
+
 		$tabs = array(
 			'settings' => __( 'Settings', 'smtp' ),
 			'log'      => __( 'Email log', 'smtp' ),
@@ -594,7 +601,11 @@ class Admin_Page {
 		<p>
 			<?php esc_html_e( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
 		</p>
-		<?php $this->render_retention_form(); ?>
+		<?php
+		if ( Log_Capability::can_manage() ) {
+			$this->render_retention_form();
+		}
+		?>
 		<div id="<?php echo esc_attr( self::LOG_APP_ID ); ?>" class="smtp-log">
 			<noscript>
 				<p><?php esc_html_e( 'The email log needs JavaScript. Enable it in your browser to read the log.', 'smtp' ); ?></p>

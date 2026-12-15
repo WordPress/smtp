@@ -76,6 +76,10 @@ export function LogDeleteForm( { config, items, clear = false, onCancel } ) {
  * @return {Object[]} DataViews actions.
  */
 export function getLogActions( config ) {
+	if ( ! config.canDelete ) {
+		return [];
+	}
+
 	return [
 		{
 			id: 'delete',
@@ -103,7 +107,7 @@ export function getLogActions( config ) {
 export function ClearLog( { config, total } ) {
 	const [ isOpen, setIsOpen ] = useState( false );
 
-	if ( ! total ) {
+	if ( ! total || ! config.canDelete ) {
 		return null;
 	}
 

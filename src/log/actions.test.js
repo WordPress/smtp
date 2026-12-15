@@ -20,6 +20,7 @@ vi.mock( '@wordpress/components', () => ( {
 const config = {
 	logUrl: 'https://example.org/wp-admin/tools.php?page=smtp&tab=log',
 	deleteNonce: 'nonce',
+	canDelete: true,
 };
 
 describe( 'log delete actions', () => {
@@ -70,6 +71,17 @@ describe( 'log delete actions', () => {
 		expect( html ).toContain( 'name="smtp_clear_log" value="1"' );
 		expect( html ).toContain( 'Delete every entry of the email log?' );
 		expect( html ).not.toContain( 'name="email[]"' );
+	} );
+
+	it( 'offers no delete to users who can only read the log', () => {
+		const readOnly = { ...config, canDelete: false };
+
+		expect( getLogActions( readOnly ) ).toEqual( [] );
+		expect(
+			renderToStaticMarkup(
+				createElement( ClearLog, { config: readOnly, total: 2 } )
+			)
+		).toBe( '' );
 	} );
 
 	it( 'hides Clear log when the log is empty', () => {

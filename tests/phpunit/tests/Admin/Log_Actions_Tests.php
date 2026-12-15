@@ -270,4 +270,24 @@ class Log_Actions_Tests extends WP_UnitTestCase {
 	public function test_no_notice_without_a_result() {
 		$this->assertSame( array(), Log_Actions::get_notice() );
 	}
+
+	public function test_a_log_reader_still_deletes_nothing() {
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'edit_posts';
+			}
+		);
+		$id = $this->log();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->request_row_delete( $id );
+
+		$this->expectException( WPDieException::class );
+		try {
+			$this->run_handler();
+		} finally {
+			$this->assertCount( 1, $this->subjects() );
+		}
+	}
 }

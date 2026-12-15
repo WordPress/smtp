@@ -12,6 +12,7 @@ use WP_REST_Response;
 use WP_REST_Server;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
+use WordPress\SMTP\Log_Capability;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Provider_Registry;
 
@@ -145,7 +146,7 @@ class Log_Controller {
 	 * @return bool Whether the user has the capability.
 	 */
 	public function check_permission(): bool {
-		return current_user_can( 'manage_options' );
+		return Log_Capability::can_view();
 	}
 
 	/**

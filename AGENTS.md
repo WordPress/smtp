@@ -40,6 +40,7 @@ smtp/
 │   ├── Transport_PHPMailer.php # PHPMailer that hands the email to a provider send callback
 │   ├── Delivery_Tracker.php  # Detects when another plugin delivers the email instead of this one
 │   ├── Log_Repository.php    # Log table schema (dbDelta) and queries
+│   ├── Log_Capability.php    # Capability that reads the log (smtp_log_capability filter, default manage_options); deleting stays manage_options
 │   ├── Log_Settings.php      # Days to keep log entries: constant > saved value (smtp_log_settings) > 30, then the smtp_log_retention_days filter
 │   ├── Logger.php            # wp_mail_succeeded / wp_mail_failed listeners and retention purge
 │   ├── Privacy.php           # Personal data exporter and eraser for the log, privacy policy text
@@ -175,6 +176,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - `smtp_providers` (filter): add or modify providers.
 - `smtp_log_enabled` (filter): return `false` to skip logging an email. Receives the mail data and the status.
 - `smtp_log_retention_days` (filter): days to keep log entries. Receives the days from the constant, the saved setting or the default `30`, and runs last; `0` or less disables the purge.
+- `smtp_log_capability` (filter): capability that reads the email log, in the menu, the Email log tab and `GET /smtp/v1/logs`. Default `manage_options`. Users with it but without `manage_options` see only the Email log tab, and deleting and every other screen still need `manage_options`.
 - `smtp_failure_notice_period` (filter): seconds the recent failures admin notice looks back. Default one day.
 - `smtp_rate_limits` (filter): change the sending limits of a provider. Receives the limits, the provider slug and the connection ID.
 - `smtp_connection_for_email` (filter): pick the connection an email is sent through. Receives the connection ID (`default`) and the mail data.
