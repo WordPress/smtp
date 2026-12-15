@@ -7,6 +7,9 @@
 
 namespace WordPress\SMTP\Providers;
 
+use WordPress\SMTP\Connections;
+use WordPress\SMTP\Credentials;
+
 /**
  * Sends email through the Microsoft Graph API with OAuth 2.0, for Microsoft 365 and Outlook.com.
  *
@@ -14,6 +17,11 @@ namespace WordPress\SMTP\Providers;
  * refresh token with the `Mail.Send` and `offline_access` scopes. Before each email, the refresh
  * token is exchanged for an access token, cached until it expires, and the MIME message PHPMailer
  * built is posted to `/me/sendMail` as a base64 encoded MIME message.
+ *
+ * Microsoft answers every exchange with a new refresh token, and the old one expires after about
+ * 90 days. The newest one is stored through Credentials and used from then on, and a daily cron
+ * event exchanges it, so a site that sends no email for months keeps a valid token. The configured
+ * token is only the starting point: when it changes, the stored one is no longer used.
  *
  * @since 1.3.0
  */
@@ -55,6 +63,56 @@ class Microsoft {
 	const TOKEN_TRANSIENT_PREFIX = 'smtp_microsoft_token_';
 
 	/**
+	 * Prefix of the secrets that hold the newest refresh token Microsoft issued.
+	 *
+	 * @since 1.3.0
+	 */
+	const REFRESH_TOKEN_PREFIX = 'microsoft_rotated_refresh_token_';
+
+	/**
+	 * Name of the daily cron event that renews the refresh tokens.
+	 *
+	 * @since 1.3.0
+	 */
+	const REFRESH_HOOK = 'smtp_microsoft_refresh_tokens';
+
+	/**
+	 * Timeout of the token requests made by the cron event, in seconds.
+	 *
+	 * @since 1.3.0
+	 */
+	const CRON_TIMEOUT = 30;
+
+	/**
+	 * Stores the refresh tokens issued by Microsoft.
+	 *
+	 * @since 1.3.0
+	 * @var Credentials
+	 */
+	private $credentials;
+
+	/**
+	 * Connections, to renew their refresh tokens from the cron event.
+	 *
+	 * @since 1.3.0
+	 * @var Connections|null
+	 */
+	private $connections;
+
+	/**
+	 * Constructor.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param Credentials|null $credentials Optional. Secrets store. Default a new instance.
+	 * @param Connections|null $connections Optional. Connections renewed by the cron event. Default none.
+	 */
+	public function __construct( ?Credentials $credentials = null, ?Connections $connections = null ) {
+		$this->credentials = $credentials ?? new Credentials();
+		$this->connections = $connections;
+	}
+
+	/**
 	 * Returns the provider definition.
 	 *
 	 * @since 1.3.0
@@ -88,7 +146,7 @@ class Microsoft {
 					'label'       => __( 'Refresh token', 'smtp' ),
 					'type'        => 'password',
 					'constant'    => 'SMTP_MICROSOFT_REFRESH_TOKEN',
-					'description' => __( 'Refresh token of the Microsoft account that sends the email, with the Mail.Send and offline_access scopes. Microsoft sends from that account, or from an alias it is allowed to send as.', 'smtp' ),
+					'description' => __( 'Refresh token of the Microsoft account that sends the email, with the Mail.Send and offline_access scopes. Microsoft sends from that account, or from an alias it is allowed to send as. Microsoft replaces it on every use, and the site keeps the newest one: this one is only needed again when it is changed.', 'smtp' ),
 				),
 			),
 			'send'        => array( $this, 'send' ),
@@ -185,14 +243,17 @@ class Microsoft {
 	 *
 	 * @since 1.3.0
 	 *
+	 * Microsoft also issues a new refresh token, which is stored and used for the next exchange.
+	 *
 	 * @param array $values  Resolved field values.
 	 * @param int   $timeout Request timeout in seconds.
+	 * @param bool  $force   Optional. Whether to skip the cached token. Default false.
 	 * @return string|\WP_Error Access token, or an error when Microsoft did not issue one.
 	 */
-	private function get_access_token( array $values, int $timeout ) {
+	private function get_access_token( array $values, int $timeout, bool $force = false ) {
 		$transient = $this->get_token_transient( $values );
 
-		$cached = get_transient( $transient );
+		$cached = $force ? false : get_transient( $transient );
 		if ( is_string( $cached ) && '' !== $cached ) {
 			return $cached;
 		}
@@ -205,7 +266,7 @@ class Microsoft {
 					'grant_type'    => 'refresh_token',
 					'client_id'     => (string) $values['microsoft_client_id'],
 					'client_secret' => (string) $values['microsoft_client_secret'],
-					'refresh_token' => (string) $values['microsoft_refresh_token'],
+					'refresh_token' => $this->get_refresh_token( $values ),
 					'scope'         => self::SCOPE,
 				),
 			)
@@ -230,6 +291,10 @@ class Microsoft {
 			);
 		}
 
+		if ( isset( $body['refresh_token'] ) && is_string( $body['refresh_token'] ) && '' !== $body['refresh_token'] ) {
+			$this->credentials->set( $this->get_refresh_token_key( $values ), $body['refresh_token'] );
+		}
+
 		$expires_in = isset( $body['expires_in'] ) ? (int) $body['expires_in'] : 3600;
 		// Renews the token a minute early, so it does not expire while an email is sent.
 		$ttl = $expires_in - MINUTE_IN_SECONDS;
@@ -238,6 +303,80 @@ class Microsoft {
 		}
 
 		return $body['access_token'];
+	}
+
+	/**
+	 * Renews the refresh token of every connection that sends through Microsoft.
+	 *
+	 * Runs daily from the cron event, so the token never stays unused long enough to expire.
+	 * Connections that share the same credentials are renewed once. A refused token is left as it
+	 * is: the next email fails with the error of Microsoft, which the log and the alerts report.
+	 *
+	 * @since 1.3.0
+	 */
+	public function refresh_tokens() {
+		if ( null === $this->connections ) {
+			return;
+		}
+
+		$renewed = array();
+
+		foreach ( $this->connections->get_ids() as $id ) {
+			$settings = $this->connections->get_settings( $id );
+			if ( null === $settings || 'microsoft' !== $settings->get_provider_slug() || ! $settings->is_configured() ) {
+				continue;
+			}
+
+			$values = $settings->get_provider_values();
+			$key    = $this->get_refresh_token_key( $values );
+			if ( isset( $renewed[ $key ] ) ) {
+				continue;
+			}
+
+			$renewed[ $key ] = true;
+			$this->get_access_token( $values, self::CRON_TIMEOUT, true );
+		}
+	}
+
+	/**
+	 * Returns the refresh token to exchange: the newest one Microsoft issued, or the configured one.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $values Resolved field values.
+	 * @return string Refresh token.
+	 */
+	private function get_refresh_token( array $values ): string {
+		$stored = $this->credentials->get( $this->get_refresh_token_key( $values ) );
+
+		return '' === $stored ? (string) $values['microsoft_refresh_token'] : $stored;
+	}
+
+	/**
+	 * Returns the key of the secret that holds the newest refresh token of a set of credentials.
+	 *
+	 * The key depends on the configured refresh token, so a new token in the settings or in
+	 * `SMTP_MICROSOFT_REFRESH_TOKEN` starts over from it.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $values Resolved field values.
+	 * @return string Secret key.
+	 */
+	private function get_refresh_token_key( array $values ): string {
+		return self::REFRESH_TOKEN_PREFIX . md5( self::get_credentials_id( $values ) );
+	}
+
+	/**
+	 * Returns a text that identifies a set of credentials.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $values Resolved field values.
+	 * @return string Tenant, client ID and configured refresh token.
+	 */
+	private static function get_credentials_id( array $values ): string {
+		return self::get_tenant( $values ) . '|' . (string) ( $values['microsoft_client_id'] ?? '' ) . '|' . (string) ( $values['microsoft_refresh_token'] ?? '' );
 	}
 
 	/**
@@ -251,9 +390,7 @@ class Microsoft {
 	 * @return string Transient name.
 	 */
 	private function get_token_transient( array $values ): string {
-		$credentials = self::get_tenant( $values ) . '|' . (string) ( $values['microsoft_client_id'] ?? '' ) . '|' . (string) ( $values['microsoft_refresh_token'] ?? '' );
-
-		return self::TOKEN_TRANSIENT_PREFIX . md5( $credentials );
+		return self::TOKEN_TRANSIENT_PREFIX . md5( self::get_credentials_id( $values ) );
 	}
 
 	/**

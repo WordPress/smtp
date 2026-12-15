@@ -78,6 +78,8 @@ The plugin sends through the SendLayer API, not over SMTP, so it also works on h
 
 Microsoft sends from the account of the refresh token, or from an alias it may send as. Because it uses the Graph API, it does not depend on SMTP AUTH.
 
+Microsoft replaces the refresh token every time it is used, and an unused one expires after about 90 days. The plugin stores the newest one and renews it once a day, so the token you entered is only needed again if you change it. Emails sent through Graph are saved in the Sent Items folder of the account, and Graph accepts messages of up to 4 MB, so attachments larger than about 3 MB are refused.
+
 = How do I get alerts on WhatsApp? =
 
 Alerts are sent through the Meta WhatsApp Cloud API, with no other service in between. Meta may charge for each message.

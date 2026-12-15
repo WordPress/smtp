@@ -13,6 +13,7 @@ use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Migration;
 use WordPress\SMTP\Plugin_Main;
+use WordPress\SMTP\Providers\Microsoft;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
@@ -51,6 +52,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 			)
 		);
 		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Plugin_Main::PURGE_HOOK );
+		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Microsoft::REFRESH_HOOK );
 		$user_id = self::factory()->user->create();
 		update_user_meta( $user_id, 'smtp_failures_dismissed', '2026-01-01 00:00:00' );
 
@@ -77,6 +79,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		$this->assertFalse( get_option( Migration::NOTICE_OPTION ) );
 		$this->assertFalse( get_transient( Log_Repository::UPGRADE_LOCK ) );
 		$this->assertFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
+		$this->assertFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
 		$this->assertSame( '', get_user_meta( $user_id, 'smtp_failures_dismissed', true ) );
 
 		$this->assertNotEmpty(

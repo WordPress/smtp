@@ -5,6 +5,7 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Mailer;
@@ -302,6 +303,161 @@ class Microsoft_Tests extends WP_UnitTestCase {
 
 		$this->assertFalse( $sent );
 		$this->assertStringContainsString( $this->token_url, $mailer->ErrorInfo );
+	}
+
+	private function token_response( string $access_token, string $refresh_token = '' ): array {
+		$body = array(
+			'access_token' => $access_token,
+			'expires_in'   => 3599,
+		);
+		if ( '' !== $refresh_token ) {
+			$body['refresh_token'] = $refresh_token;
+		}
+
+		return self::response( 200, $body );
+	}
+
+	private function get_sent_refresh_tokens(): array {
+		return array_map(
+			static function ( $request ) {
+				return $request['args']['body']['refresh_token'];
+			},
+			$this->get_requests( $this->token_url )
+		);
+	}
+
+	public function test_the_rotated_refresh_token_is_stored_and_used_for_the_next_exchange() {
+		$this->responses[ $this->token_url ] = array(
+			$this->token_response( 'access-1', 'refresh-token-2' ),
+			$this->token_response( 'access-2', 'refresh-token-3' ),
+		);
+
+		$this->send();
+		delete_transient( Microsoft::TOKEN_TRANSIENT_PREFIX . md5( 'tenant-id|client-id|refresh-token' ) );
+		$this->send();
+
+		$this->assertSame( array( 'refresh-token', 'refresh-token-2' ), $this->get_sent_refresh_tokens() );
+
+		$secrets = get_option( Credentials::OPTION );
+		$this->assertContains( 'refresh-token-3', $secrets, 'The newest refresh token must be stored through Credentials.' );
+	}
+
+	public function test_the_configured_refresh_token_is_kept_when_microsoft_does_not_rotate_it() {
+		$this->send();
+		delete_transient( Microsoft::TOKEN_TRANSIENT_PREFIX . md5( 'tenant-id|client-id|refresh-token' ) );
+		$this->send();
+
+		$this->assertSame( array( 'refresh-token', 'refresh-token' ), $this->get_sent_refresh_tokens() );
+		$this->assertFalse( get_option( Credentials::OPTION ) );
+	}
+
+	public function test_a_new_configured_refresh_token_starts_over() {
+		$this->responses[ $this->token_url ] = array( $this->token_response( 'access-1', 'refresh-token-2' ) );
+		$this->send();
+
+		$changed                            = self::values();
+		$changed['microsoft_refresh_token'] = 'new-refresh-token';
+		$this->send( $changed );
+
+		$this->assertSame( array( 'refresh-token', 'new-refresh-token' ), $this->get_sent_refresh_tokens() );
+	}
+
+	public function test_each_account_keeps_its_own_rotated_refresh_token() {
+		$this->responses[ $this->token_url ] = array(
+			$this->token_response( 'access-1', 'rotated-a' ),
+			$this->token_response( 'access-2', 'rotated-b' ),
+			$this->token_response( 'access-3' ),
+		);
+		$other                               = self::values();
+		$other['microsoft_refresh_token']    = 'other-refresh-token';
+
+		$this->send();
+		$this->send( $other );
+		delete_transient( Microsoft::TOKEN_TRANSIENT_PREFIX . md5( 'tenant-id|client-id|other-refresh-token' ) );
+		$this->send( $other );
+
+		$this->assertSame( array( 'refresh-token', 'other-refresh-token', 'rotated-b' ), $this->get_sent_refresh_tokens() );
+	}
+
+	public function test_refresh_tokens_renews_every_microsoft_connection_once() {
+		update_option(
+			Settings::OPTION,
+			array(
+				'provider'            => 'microsoft',
+				'microsoft_tenant'    => 'tenant-id',
+				'microsoft_client_id' => 'client-id',
+			)
+		);
+		$credentials = new Credentials();
+		$credentials->set( 'microsoft_client_secret', 'client-secret' );
+		$credentials->set( 'microsoft_refresh_token', 'refresh-token' );
+
+		Connections::store_settings(
+			'copy',
+			array(
+				'label'               => 'Copy',
+				'provider'            => 'microsoft',
+				'microsoft_tenant'    => 'tenant-id',
+				'microsoft_client_id' => 'client-id',
+			)
+		);
+		$credentials->set( Connections::get_secret_prefix( 'copy' ) . 'microsoft_client_secret', 'client-secret' );
+		$credentials->set( Connections::get_secret_prefix( 'copy' ) . 'microsoft_refresh_token', 'refresh-token' );
+
+		Connections::store_settings(
+			'smtp',
+			array(
+				'label'    => 'SMTP',
+				'provider' => 'smtp',
+				'host'     => 'smtp.example.org',
+			)
+		);
+
+		$this->responses[ $this->token_url ] = array(
+			$this->token_response( 'access-1', 'refresh-token-2' ),
+			$this->token_response( 'access-2', 'refresh-token-3' ),
+		);
+
+		$registry    = new Provider_Registry();
+		$connections = new Connections( $registry, $credentials, new Settings( $registry, $credentials ) );
+		$microsoft   = new Microsoft( $credentials, $connections );
+
+		$microsoft->refresh_tokens();
+		$microsoft->refresh_tokens();
+
+		// One exchange per run, since both connections use the same account, and none from the cache.
+		$this->assertSame( array( 'refresh-token', 'refresh-token-2' ), $this->get_sent_refresh_tokens() );
+		$this->assertCount( 0, $this->get_requests( Microsoft::SEND_URL ) );
+	}
+
+	public function test_refresh_tokens_reports_a_refused_token() {
+		update_option(
+			Settings::OPTION,
+			array(
+				'provider'            => 'microsoft',
+				'microsoft_tenant'    => 'tenant-id',
+				'microsoft_client_id' => 'client-id',
+			)
+		);
+		$credentials = new Credentials();
+		$credentials->set( 'microsoft_client_secret', 'client-secret' );
+		$credentials->set( 'microsoft_refresh_token', 'refresh-token' );
+
+		$this->responses[ $this->token_url ] = array( self::response( 400, array( 'error' => 'invalid_grant' ) ) );
+
+		$registry    = new Provider_Registry();
+		$connections = new Connections( $registry, $credentials, new Settings( $registry, $credentials ) );
+
+		( new Microsoft( $credentials, $connections ) )->refresh_tokens();
+
+		$this->assertCount( 1, $this->get_requests( $this->token_url ) );
+		$this->assertSame( array( 'microsoft_client_secret', 'microsoft_refresh_token' ), array_keys( get_option( Credentials::OPTION ) ) );
+	}
+
+	public function test_refresh_tokens_does_nothing_without_connections() {
+		$this->microsoft->refresh_tokens();
+
+		$this->assertCount( 0, $this->requests );
 	}
 
 	public function test_the_mailer_sends_through_graph_when_microsoft_is_the_provider() {
