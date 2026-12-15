@@ -1,5 +1,5 @@
 import { createElement } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * Returns the columns of the email log.
@@ -86,4 +86,33 @@ export function getFields( { showConnection = false } = {} ) {
 	}
 
 	return fields;
+}
+
+/**
+ * Returns the details of an email that only the single entry view shows.
+ *
+ * They are not columns of the table: most of them are empty for entries logged before the details
+ * were stored, and the view leaves out the empty ones.
+ *
+ * @return {Object[]} Fields, with an `id` that is the key of the log entry.
+ */
+export function getDetailFields() {
+	return [
+		{ id: 'from_address', label: __( 'From', 'smtp' ) },
+		{ id: 'reply_to', label: __( 'Reply-To', 'smtp' ) },
+		{ id: 'cc', label: __( 'Cc', 'smtp' ) },
+		{ id: 'bcc', label: __( 'Bcc', 'smtp' ) },
+		{ id: 'content_type', label: __( 'Content type', 'smtp' ) },
+		{ id: 'message_id', label: __( 'Message ID', 'smtp' ) },
+		{
+			id: 'duration_ms',
+			label: __( 'Duration', 'smtp' ),
+			render: ( { item } ) =>
+				sprintf(
+					/* translators: %d: time in milliseconds */
+					__( '%d ms', 'smtp' ),
+					item.duration_ms
+				),
+		},
+	];
 }

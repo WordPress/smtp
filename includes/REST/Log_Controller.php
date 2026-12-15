@@ -209,6 +209,14 @@ class Log_Controller {
 			'hint'           => 'failed' === $item['status'] ? Error_Hints::get_for_error( (string) $item['error'] ) : '',
 			'provider'       => (string) $item['provider'],
 			'provider_label' => $this->get_provider_label( (string) $item['provider'] ),
+			// Details logged since schema version 3. Older entries, and emails that never reached PHPMailer, have none.
+			'cc'             => (string) ( $item['cc'] ?? '' ),
+			'bcc'            => (string) ( $item['bcc'] ?? '' ),
+			'reply_to'       => (string) ( $item['reply_to'] ?? '' ),
+			'from_address'   => (string) ( $item['from_address'] ?? '' ),
+			'content_type'   => (string) ( $item['content_type'] ?? '' ),
+			'message_id'     => (string) ( $item['message_id'] ?? '' ),
+			'duration_ms'    => isset( $item['duration_ms'] ) ? (int) $item['duration_ms'] : null,
 		);
 
 		$prepared['connection_label'] = $this->get_connection_label( $item );

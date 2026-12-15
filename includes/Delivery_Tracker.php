@@ -79,6 +79,39 @@ class Delivery_Tracker {
 	private $connection_settings = null;
 
 	/**
+	 * PHPMailer instance of the current email, until it finished. Its message ID is only known once it was built.
+	 *
+	 * @since 1.4.0
+	 * @var \PHPMailer\PHPMailer\PHPMailer|null
+	 */
+	private $phpmailer = null;
+
+	/**
+	 * Message ID PHPMailer had when `phpmailer_init` ran. WordPress sends every email with the same
+	 * PHPMailer, so an email that is never built still reports the ID of the previous one.
+	 *
+	 * @since 1.4.0
+	 * @var string
+	 */
+	private $previous_message_id = '';
+
+	/**
+	 * Time `phpmailer_init` finished for the current email, in seconds, or null when it did not run.
+	 *
+	 * @since 1.4.0
+	 * @var float|null
+	 */
+	private $started_at = null;
+
+	/**
+	 * Details of the current email that the log stores, see get_mail_details().
+	 *
+	 * @since 1.4.0
+	 * @var array
+	 */
+	private $mail_details = array();
+
+	/**
 	 * State of the emails being finished, innermost last, while their `wp_mail_succeeded` or
 	 * `wp_mail_failed` listeners run.
 	 *
@@ -113,6 +146,10 @@ class Delivery_Tracker {
 		// the stack, must not be read for this one. The state of an outer email is safe in the stack.
 		$this->snapshot            = null;
 		$this->state               = null;
+		$this->phpmailer           = null;
+		$this->previous_message_id = '';
+		$this->started_at          = null;
+		$this->mail_details        = array();
 		$this->connection_settings = Connections::DEFAULT_ID === $id ? null : $settings;
 	}
 
@@ -156,10 +193,13 @@ class Delivery_Tracker {
 	 * Checks, once every `phpmailer_init` callback ran, who is going to deliver the email.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Also keeps the addresses and content type of the email, and starts timing it.
 	 *
 	 * @param \PHPMailer\PHPMailer\PHPMailer $phpmailer PHPMailer instance.
 	 */
 	public function inspect( $phpmailer ) {
+		$this->capture_mail_details( $phpmailer );
+
 		if ( null !== $this->snapshot ) {
 			$this->state = $this->snapshot === $this->take_snapshot( $phpmailer ) ? 'handled' : self::PROVIDER_OTHER;
 			return;
@@ -176,9 +216,12 @@ class Delivery_Tracker {
 	 * finished, so the current one is still logged with the provider and connection that delivered it.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Also keeps the details of the email, with its message ID and how long it took.
 	 */
 	public function keep() {
-		$this->finishing[] = array( $this->snapshot, $this->state, $this->connection_settings );
+		$this->finish_mail_details();
+
+		$this->finishing[] = array( $this->snapshot, $this->state, $this->connection_settings, $this->mail_details );
 	}
 
 	/**
@@ -192,7 +235,23 @@ class Delivery_Tracker {
 		array_pop( $this->finishing );
 		$outer = end( $this->finishing );
 
-		list( $this->snapshot, $this->state, $this->connection_settings ) = false === $outer ? array( null, null, null ) : $outer;
+		list( $this->snapshot, $this->state, $this->connection_settings, $this->mail_details ) = false === $outer ? array( null, null, null, array() ) : $outer;
+	}
+
+	/**
+	 * Returns the details of the current email that the log stores.
+	 *
+	 * The details come from the PHPMailer instance, because `wp_mail_succeeded` and `wp_mail_failed` do not
+	 * pass the Cc, Bcc, Reply-To and From addresses. They only exist when PHPMailer was set up, so they are
+	 * missing for an email that failed before that or that another plugin sent without it.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return array Keys `cc`, `bcc`, `reply_to` and `from_address` (addresses as `Name <email>`, comma separated),
+	 *               `content_type`, `message_id` and `duration_ms` (milliseconds). Only the details that are known.
+	 */
+	public function get_mail_details(): array {
+		return $this->mail_details;
 	}
 
 	/**
@@ -232,6 +291,118 @@ class Delivery_Tracker {
 	 */
 	public function get_wp_mail_owner(): string {
 		return $this->get_function_owner( 'wp_mail' );
+	}
+
+	/**
+	 * Keeps the addresses and the content type of the email, and starts timing it.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param \PHPMailer\PHPMailer\PHPMailer $phpmailer PHPMailer instance.
+	 */
+	private function capture_mail_details( $phpmailer ) {
+		$this->mail_details = array();
+
+		if ( ! $phpmailer instanceof \PHPMailer\PHPMailer\PHPMailer ) {
+			return;
+		}
+
+		$this->phpmailer           = $phpmailer;
+		$this->previous_message_id = (string) $phpmailer->getLastMessageID();
+		$this->started_at          = microtime( true );
+
+		// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+		$details = $this->get_address_details( $phpmailer ) + array(
+			'from_address' => $this->format_addresses( array( array( $phpmailer->From, $phpmailer->FromName ) ) ),
+			'content_type' => (string) $phpmailer->ContentType,
+		);
+		// phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+
+		$this->mail_details = $this->remove_empty( $details );
+	}
+
+	/**
+	 * Returns the Cc, Bcc and Reply-To addresses PHPMailer has now.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param \PHPMailer\PHPMailer\PHPMailer $phpmailer PHPMailer instance.
+	 * @return string[] Keys `cc`, `bcc` and `reply_to`, empty strings for an empty list.
+	 */
+	private function get_address_details( $phpmailer ): array {
+		return array(
+			'cc'       => $this->format_addresses( $phpmailer->getCcAddresses() ),
+			'bcc'      => $this->format_addresses( $phpmailer->getBccAddresses() ),
+			'reply_to' => $this->format_addresses( array_values( $phpmailer->getReplyToAddresses() ) ),
+		);
+	}
+
+	/**
+	 * Removes the empty strings from a list of details.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $details Details.
+	 * @return array The details that have a value.
+	 */
+	private function remove_empty( array $details ): array {
+		return array_filter(
+			$details,
+			static function ( $value ) {
+				return '' !== $value;
+			}
+		);
+	}
+
+	/**
+	 * Adds the message ID and the send time to the details, once the email finished.
+	 *
+	 * @since 1.4.0
+	 */
+	private function finish_mail_details() {
+		if ( null !== $this->started_at ) {
+			$this->mail_details['duration_ms'] = (int) round( ( microtime( true ) - $this->started_at ) * 1000 );
+		}
+
+		if ( $this->phpmailer instanceof \PHPMailer\PHPMailer\PHPMailer ) {
+			// PHPMailer queues some addresses (internationalized domains) until it builds the email.
+			// An email that failed before that keeps the addresses read in inspect().
+			$this->mail_details = $this->remove_empty( $this->get_address_details( $this->phpmailer ) ) + $this->mail_details;
+
+			// The ID is set while PHPMailer builds the email. An email that was never built still has the
+			// ID of the previous one, so only a new ID counts.
+			$message_id = (string) $this->phpmailer->getLastMessageID();
+			if ( '' !== $message_id && $message_id !== $this->previous_message_id ) {
+				$this->mail_details['message_id'] = $message_id;
+			}
+		}
+
+		$this->phpmailer           = null;
+		$this->previous_message_id = '';
+		$this->started_at          = null;
+	}
+
+	/**
+	 * Formats the addresses of a PHPMailer list the way the log stores recipients.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array[] $addresses Addresses, each one `array( email, name )`.
+	 * @return string `Name <email>` or `email`, comma separated. Empty without addresses.
+	 */
+	private function format_addresses( array $addresses ): string {
+		$formatted = array();
+
+		foreach ( $addresses as $address ) {
+			$email = isset( $address[0] ) ? (string) $address[0] : '';
+			$name  = isset( $address[1] ) ? (string) $address[1] : '';
+
+			if ( '' !== $email ) {
+				$formatted[] = '' === $name ? $email : $name . ' <' . $email . '>';
+			}
+		}
+
+		return implode( ', ', $formatted );
 	}
 
 	/**

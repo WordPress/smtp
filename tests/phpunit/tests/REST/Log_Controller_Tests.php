@@ -77,6 +77,56 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 		return rest_do_request( $request );
 	}
 
+	public function test_get_items_returns_the_details_of_an_email() {
+		$this->repository->insert(
+			array(
+				'recipient'    => 'to@example.org',
+				'subject'      => 'Detailed',
+				'status'       => 'sent',
+				'error'        => '',
+				'provider'     => 'smtp',
+				'cc'           => 'Cc Person <cc@example.org>',
+				'bcc'          => 'bcc@example.org',
+				'reply_to'     => 'Reply Person <reply@example.org>',
+				'from_address' => 'WordPress <wordpress@example.org>',
+				'content_type' => 'text/html',
+				'message_id'   => '<abc123@example.org>',
+				'duration_ms'  => 245,
+			)
+		);
+
+		$item = $this->request()->get_data()['items'][0];
+
+		$this->assertSame( 'Cc Person <cc@example.org>', $item['cc'] );
+		$this->assertSame( 'bcc@example.org', $item['bcc'] );
+		$this->assertSame( 'Reply Person <reply@example.org>', $item['reply_to'] );
+		$this->assertSame( 'WordPress <wordpress@example.org>', $item['from_address'] );
+		$this->assertSame( 'text/html', $item['content_type'] );
+		$this->assertSame( '<abc123@example.org>', $item['message_id'] );
+		$this->assertSame( 245, $item['duration_ms'] );
+	}
+
+	public function test_get_items_returns_empty_details_for_an_entry_without_them() {
+		$this->insert( 'Old' );
+
+		$item = $this->request()->get_data()['items'][0];
+
+		foreach ( array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id' ) as $key ) {
+			$this->assertSame( '', $item[ $key ], $key );
+		}
+		$this->assertNull( $item['duration_ms'] );
+	}
+
+	public function test_get_items_does_not_return_the_columns_that_nothing_fills_yet() {
+		$this->insert( 'Plain' );
+
+		$item = $this->request()->get_data()['items'][0];
+
+		foreach ( array( 'headers', 'initiator', 'message', 'attachments' ) as $key ) {
+			$this->assertArrayNotHasKey( $key, $item );
+		}
+	}
+
 	public function test_add_hooks_registers_the_route_on_rest_init() {
 		$this->controller->add_hooks();
 

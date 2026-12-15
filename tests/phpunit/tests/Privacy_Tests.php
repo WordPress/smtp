@@ -88,6 +88,80 @@ class Privacy_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'Jane <JANE@example.com>', $values['To'] );
 	}
 
+	private function log_with( array $fields, string $subject = 'Subject' ) {
+		$this->repository->insert(
+			$fields + array(
+				'recipient' => 'someone@example.org',
+				'subject'   => $subject,
+				'status'    => 'sent',
+				'error'     => '',
+				'provider'  => 'smtp',
+			)
+		);
+	}
+
+	public function test_export_finds_the_entries_that_list_the_address_in_cc_bcc_reply_to_or_from() {
+		$this->log_with( array( 'cc' => 'Jane <jane@example.com>' ), 'In Cc' );
+		$this->log_with( array( 'bcc' => 'jane@example.com' ), 'In Bcc' );
+		$this->log_with( array( 'reply_to' => 'Jane <jane@example.com>' ), 'In Reply-To' );
+		$this->log_with( array( 'from_address' => 'Jane <jane@example.com>' ), 'In From' );
+		$this->log_with( array( 'cc' => 'john@example.com' ), 'Not hers' );
+
+		$export   = $this->privacy->export( 'jane@example.com', 1 );
+		$subjects = array();
+		foreach ( $export['data'] as $item ) {
+			$subjects[] = wp_list_pluck( $item['data'], 'value', 'name' )['Subject'];
+		}
+
+		$this->assertSame( array( 'In Cc', 'In Bcc', 'In Reply-To', 'In From' ), $subjects );
+	}
+
+	public function test_export_shows_only_the_address_of_the_person_in_every_address_field() {
+		$this->log_with(
+			array(
+				'recipient'    => 'Bob <bob@example.com>, Jane <jane@example.com>',
+				'cc'           => 'Bob <bob@example.com>, Jane <jane@example.com>',
+				'bcc'          => 'carol@example.com, jane@example.com',
+				'reply_to'     => 'Jane <jane@example.com>',
+				'from_address' => 'Site <wordpress@example.org>',
+			)
+		);
+
+		$export = $this->privacy->export( 'jane@example.com', 1 );
+		$values = wp_list_pluck( $export['data'][0]['data'], 'value', 'name' );
+
+		$this->assertSame( 'Jane <jane@example.com>', $values['To'] );
+		$this->assertSame( 'Jane <jane@example.com>', $values['Cc'] );
+		$this->assertSame( 'jane@example.com', $values['Bcc'] );
+		$this->assertSame( 'Jane <jane@example.com>', $values['Reply-To'] );
+		$this->assertArrayNotHasKey( 'From', $values );
+		$this->assertStringNotContainsString( 'bob@example.com', wp_json_encode( $export ) );
+		$this->assertStringNotContainsString( 'carol@example.com', wp_json_encode( $export ) );
+		$this->assertStringNotContainsString( 'wordpress@example.org', wp_json_encode( $export ) );
+	}
+
+	public function test_export_shows_the_from_address_of_the_person() {
+		$this->log_with( array( 'from_address' => 'Jane <jane@example.com>' ) );
+
+		$values = wp_list_pluck( $this->privacy->export( 'jane@example.com', 1 )['data'][0]['data'], 'value', 'name' );
+
+		$this->assertSame( 'Jane <jane@example.com>', $values['From'] );
+		$this->assertArrayNotHasKey( 'To', $values );
+	}
+
+	public function test_erase_removes_the_entries_that_list_the_address_in_cc_bcc_reply_to_or_from() {
+		$this->log_with( array( 'cc' => 'jane@example.com' ) );
+		$this->log_with( array( 'bcc' => 'a@example.org, jane@example.com' ) );
+		$this->log_with( array( 'reply_to' => 'Jane <jane@example.com>' ) );
+		$this->log_with( array( 'from_address' => 'jane@example.com' ) );
+		$this->log_with( array( 'cc' => 'john@example.com' ), 'Kept' );
+
+		$result = $this->privacy->erase( 'jane@example.com', 1 );
+
+		$this->assertTrue( $result['items_removed'] );
+		$this->assertSame( array( 'Kept' ), wp_list_pluck( $this->get_logged_entries(), 'subject' ) );
+	}
+
 	public function test_addresses_must_match_a_whole_recipient() {
 		$this->log_to( 'jbob@example.com' );
 		$this->log_to( 'bob@example.com.evil' );
@@ -173,6 +247,15 @@ class Privacy_Tests extends WP_UnitTestCase {
 		);
 
 		$this->assertStringContainsString( '7 days', $this->privacy->get_policy_text() );
+	}
+
+	public function test_policy_text_names_the_extra_details_of_an_email() {
+		$text = $this->privacy->get_policy_text();
+
+		foreach ( array( 'Cc', 'Bcc', 'Reply-To', 'From', 'content type', 'Message-ID' ) as $detail ) {
+			$this->assertStringContainsString( $detail, $text );
+		}
+		$this->assertStringContainsString( 'The message content and attachments are not stored.', $text );
 	}
 
 	public function test_policy_text_follows_the_saved_retention() {
