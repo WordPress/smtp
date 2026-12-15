@@ -28,10 +28,24 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
 	}
 
+	public static function tear_down_after_class() {
+		global $wpdb;
+
+		// ALTER TABLE commits, so the columns a test dropped stay dropped. The next test class gets a new table.
+		$table = ( new Log_Repository() )->get_table_name();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+
+		parent::tear_down_after_class();
+	}
+
 	public function set_up() {
 		parent::set_up();
 
 		$this->repository = new Log_Repository();
+
+		// Tests drop columns of the table, which is not rolled back, so every test starts from a new one.
+		$this->drop_table();
 		$this->create_log_table();
 	}
 
@@ -94,19 +108,59 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'failed' ) );
 
 		$this->assertSame( 3, $this->repository->count() );
-		$this->assertSame( 2, $this->repository->count( 'sent' ) );
-		$this->assertSame( 1, $this->repository->count( 'failed' ) );
+		$this->assertSame( 2, $this->repository->count( array( 'status' => 'sent' ) ) );
+		$this->assertSame( 1, $this->repository->count( array( 'status' => 'failed' ) ) );
 	}
 
 	public function test_count_is_zero_for_an_empty_log() {
 		$this->assertSame( 0, $this->repository->count() );
 	}
 
+	public function test_get_status_counts_counts_every_status() {
+		$this->repository->insert( $this->entry( 'sent' ) );
+		$this->repository->insert( $this->entry( 'sent' ) );
+		$this->repository->insert( $this->entry( 'failed' ) );
+
+		$this->assertSame(
+			array(
+				'all'    => 3,
+				'sent'   => 2,
+				'failed' => 1,
+			),
+			$this->repository->get_status_counts()
+		);
+	}
+
+	public function test_get_status_counts_ignores_the_status_filter() {
+		$this->repository->insert( $this->entry( 'sent' ) );
+		$this->repository->insert( $this->entry( 'failed' ) );
+
+		$this->assertSame(
+			array(
+				'all'    => 2,
+				'sent'   => 1,
+				'failed' => 1,
+			),
+			$this->repository->get_status_counts( array( 'status' => 'failed' ) )
+		);
+	}
+
+	public function test_get_status_counts_is_zero_for_an_empty_log() {
+		$this->assertSame(
+			array(
+				'all'    => 0,
+				'sent'   => 0,
+				'failed' => 0,
+			),
+			$this->repository->get_status_counts()
+		);
+	}
+
 	public function test_get_items_returns_the_newest_first() {
 		$this->repository->insert( $this->entry( 'sent', 'First' ) );
 		$this->repository->insert( $this->entry( 'sent', 'Second' ) );
 
-		$items = $this->repository->get_items( '', 10, 0 );
+		$items = $this->repository->get_items();
 
 		$this->assertSame( array( 'Second', 'First' ), wp_list_pluck( $items, 'subject' ) );
 	}
@@ -115,7 +169,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'Ok' ) );
 		$this->repository->insert( $this->entry( 'failed', 'Bad' ) );
 
-		$items = $this->repository->get_items( 'failed', 10, 0 );
+		$items = $this->repository->get_items( array( 'status' => 'failed' ) );
 
 		$this->assertSame( array( 'Bad' ), wp_list_pluck( $items, 'subject' ) );
 	}
@@ -125,9 +179,19 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 			$this->repository->insert( $this->entry( 'sent', "Mail {$i}" ) );
 		}
 
-		$first_page  = $this->repository->get_items( '', 2, 0 );
-		$second_page = $this->repository->get_items( '', 2, 2 );
-		$last_page   = $this->repository->get_items( '', 2, 4 );
+		$first_page  = $this->repository->get_items( array( 'per_page' => 2 ) );
+		$second_page = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 2,
+			)
+		);
+		$last_page   = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 4,
+			)
+		);
 
 		$this->assertSame( array( 'Mail 5', 'Mail 4' ), wp_list_pluck( $first_page, 'subject' ) );
 		$this->assertSame( array( 'Mail 3', 'Mail 2' ), wp_list_pluck( $second_page, 'subject' ) );
@@ -288,6 +352,293 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$wpdb->suppress_errors( $suppress );
 
 		$this->assertSame( 'Early email', $this->get_logged_entries()[0]['subject'] );
+	}
+
+	private const VERSION_3_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'attachments' );
+
+	private const ADDRESS_COLUMNS = array( 'recipient', 'cc', 'bcc', 'reply_to', 'from_address' );
+
+	private function get_column_names(): array {
+		global $wpdb;
+
+		$table = $this->repository->get_table_name();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return wp_list_pluck( $wpdb->get_results( "SHOW COLUMNS FROM {$table}", ARRAY_A ), 'Field' );
+	}
+
+	private function drop_version_3_columns() {
+		global $wpdb;
+
+		$table = $this->repository->get_table_name();
+		$drops = implode(
+			', ',
+			array_map(
+				static function ( $column ) {
+					return "DROP COLUMN {$column}";
+				},
+				self::VERSION_3_COLUMNS
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$table} {$drops}" );
+	}
+
+	public function test_the_schema_version_is_3() {
+		$this->assertSame( '3', Log_Repository::DB_VERSION );
+	}
+
+	public function test_maybe_upgrade_creates_the_version_3_columns() {
+		foreach ( self::VERSION_3_COLUMNS as $column ) {
+			$this->assertContains( $column, $this->get_column_names(), $column );
+		}
+	}
+
+	public function test_maybe_upgrade_from_version_2_keeps_the_entries_and_leaves_the_new_fields_empty() {
+		$this->repository->insert( $this->entry( 'failed', 'Old email' ) );
+		$this->drop_version_3_columns();
+		update_option( Log_Repository::DB_VERSION_OPTION, '2' );
+		delete_transient( Log_Repository::UPGRADE_LOCK );
+
+		$this->repository->maybe_upgrade();
+
+		$this->assertSame( '3', get_option( Log_Repository::DB_VERSION_OPTION ) );
+		foreach ( self::VERSION_3_COLUMNS as $column ) {
+			$this->assertContains( $column, $this->get_column_names(), $column );
+		}
+
+		$entries = $this->get_logged_entries();
+		$this->assertCount( 1, $entries );
+		$this->assertSame( 'Old email', $entries[0]['subject'] );
+		foreach ( self::VERSION_3_COLUMNS as $column ) {
+			$this->assertNull( $entries[0][ $column ], $column );
+		}
+	}
+
+	public function test_maybe_upgrade_does_not_alter_a_table_that_is_up_to_date() {
+		$queries = array();
+		$collect = static function ( $query ) use ( &$queries ) {
+			$queries[] = $query;
+
+			return $query;
+		};
+		update_option( Log_Repository::DB_VERSION_OPTION, '2' );
+		delete_transient( Log_Repository::UPGRADE_LOCK );
+
+		add_filter( 'query', $collect );
+		$this->repository->maybe_upgrade();
+		remove_filter( 'query', $collect );
+
+		$alters = array_filter(
+			$queries,
+			static function ( $query ) {
+				return 0 === stripos( ltrim( $query ), 'ALTER TABLE' );
+			}
+		);
+		$this->assertSame( array(), array_values( $alters ) );
+	}
+
+	public function test_maybe_upgrade_keeps_the_version_unsaved_when_the_columns_cannot_be_added() {
+		$this->drop_version_3_columns();
+		update_option( Log_Repository::DB_VERSION_OPTION, '2' );
+		delete_transient( Log_Repository::UPGRADE_LOCK );
+
+		// Like a database user that can not alter tables, or an ALTER that times out.
+		$block = static function ( $query ) {
+			return 0 === stripos( ltrim( $query ), 'ALTER TABLE' ) ? 'SELECT 1' : $query;
+		};
+		add_filter( 'query', $block, PHP_INT_MAX );
+		$this->repository->maybe_upgrade();
+		remove_filter( 'query', $block, PHP_INT_MAX );
+
+		$this->assertSame( '2', get_option( Log_Repository::DB_VERSION_OPTION ) );
+		$this->assertNotFalse( get_transient( Log_Repository::UPGRADE_LOCK ) );
+
+		// The privacy lookup keeps working with the columns the table has.
+		$entry              = $this->entry( 'sent', 'Still found' );
+		$entry['recipient'] = 'jane@example.com';
+		$this->repository->insert( $entry );
+		$this->assertCount( 1, $this->repository->get_items_by_recipient( 'jane@example.com', 100 ) );
+	}
+
+	public function test_insert_stores_the_version_3_details() {
+		$entry = $this->entry() + array(
+			'cc'           => 'Cc Person <cc@example.org>',
+			'bcc'          => 'bcc@example.org',
+			'reply_to'     => 'Reply Person <reply@example.org>',
+			'from_address' => 'WordPress <wordpress@example.org>',
+			'content_type' => 'text/html',
+			'message_id'   => '<abc123@example.org>',
+			'duration_ms'  => 245,
+		);
+
+		$this->repository->insert( $entry );
+
+		$row = $this->get_logged_entries()[0];
+		$this->assertSame( 'Cc Person <cc@example.org>', $row['cc'] );
+		$this->assertSame( 'bcc@example.org', $row['bcc'] );
+		$this->assertSame( 'Reply Person <reply@example.org>', $row['reply_to'] );
+		$this->assertSame( 'WordPress <wordpress@example.org>', $row['from_address'] );
+		$this->assertSame( 'text/html', $row['content_type'] );
+		$this->assertSame( '<abc123@example.org>', $row['message_id'] );
+		$this->assertSame( '245', $row['duration_ms'] );
+	}
+
+	public function test_insert_leaves_missing_and_blank_details_empty() {
+		$this->repository->insert(
+			$this->entry() + array(
+				'cc'          => '',
+				'duration_ms' => null,
+			)
+		);
+
+		$row = $this->get_logged_entries()[0];
+		foreach ( self::VERSION_3_COLUMNS as $column ) {
+			$this->assertNull( $row[ $column ], $column );
+		}
+	}
+
+	public function test_insert_keeps_the_entry_when_the_table_has_no_version_3_columns_yet() {
+		global $wpdb;
+
+		$this->drop_version_3_columns();
+
+		$entry                  = $this->entry( 'sent', 'Early email' );
+		$entry['connection_id'] = 'sponsors';
+		$entry['cc']            = 'cc@example.org';
+		$entry['duration_ms']   = 12;
+		$suppress               = $wpdb->suppress_errors();
+		$this->repository->insert( $entry );
+		$wpdb->suppress_errors( $suppress );
+
+		$row = $this->get_logged_entries()[0];
+		$this->assertSame( 'Early email', $row['subject'] );
+		$this->assertSame( 'sponsors', $row['connection_id'] );
+	}
+
+	public function test_insert_keeps_the_entry_when_the_table_still_has_the_version_1_schema() {
+		global $wpdb;
+
+		$this->drop_version_3_columns();
+		$table = $this->repository->get_table_name();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN connection_id" );
+
+		$entry                  = $this->entry( 'sent', 'Very early email' );
+		$entry['connection_id'] = 'sponsors';
+		$entry['cc']            = 'cc@example.org';
+		$suppress               = $wpdb->suppress_errors();
+		$this->repository->insert( $entry );
+		$wpdb->suppress_errors( $suppress );
+
+		$this->assertSame( 'Very early email', $this->get_logged_entries()[0]['subject'] );
+	}
+
+	public function test_insert_keeps_the_details_of_the_columns_a_half_upgraded_table_has() {
+		global $wpdb;
+
+		$table = $this->repository->get_table_name();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN message_id" );
+
+		$entry               = $this->entry( 'sent', 'Half upgraded' );
+		$entry['cc']         = 'Cc Person <cc@example.org>';
+		$entry['message_id'] = '<id@example.org>';
+		$suppress            = $wpdb->suppress_errors();
+		$this->repository->insert( $entry );
+		$wpdb->suppress_errors( $suppress );
+
+		$logged = $this->get_logged_entries()[0];
+		$this->assertSame( 'Half upgraded', $logged['subject'] );
+		$this->assertSame( 'Cc Person <cc@example.org>', $logged['cc'] );
+	}
+
+	public function test_get_items_by_recipient_matches_the_address_in_every_address_column() {
+		foreach ( self::ADDRESS_COLUMNS as $column ) {
+			$entry              = $this->entry( 'sent', $column );
+			$entry['recipient'] = 'other@example.org';
+			$entry[ $column ]   = 'Jane <jane@example.com>';
+			$this->repository->insert( $entry );
+		}
+
+		$entry       = $this->entry( 'sent', 'Not hers' );
+		$entry['cc'] = 'ajane@example.com, j_ne@example.com';
+		$this->repository->insert( $entry );
+
+		$items = $this->repository->get_items_by_recipient( 'jane@example.com', 100 );
+
+		$this->assertSame( self::ADDRESS_COLUMNS, wp_list_pluck( $items, 'subject' ) );
+	}
+
+	public function test_get_items_by_recipient_matches_an_address_inside_a_list_of_a_new_column() {
+		$entry        = $this->entry( 'sent', 'In a list' );
+		$entry['bcc'] = 'a@example.org, jane@example.com, b@example.org';
+		$this->repository->insert( $entry );
+
+		$this->assertCount( 1, $this->repository->get_items_by_recipient( 'jane@example.com', 100 ) );
+	}
+
+	public function test_get_items_by_recipient_reads_every_address_column_while_the_version_is_not_saved() {
+		$entry              = $this->entry( 'sent', 'In the Bcc' );
+		$entry['recipient'] = 'other@example.org';
+		$entry['bcc']       = 'Jane <jane@example.com>';
+		$this->repository->insert( $entry );
+
+		// Like the minute after dbDelta() added the columns, or when it could not add all of them.
+		update_option( Log_Repository::DB_VERSION_OPTION, '2' );
+
+		$items = $this->repository->get_items_by_recipient( 'jane@example.com', 100 );
+
+		$this->assertSame( array( 'In the Bcc' ), wp_list_pluck( $items, 'subject' ) );
+	}
+
+	public function test_get_items_by_recipient_reads_the_address_columns_that_exist() {
+		global $wpdb;
+
+		$table = $this->repository->get_table_name();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN from_address" );
+
+		$entry        = $this->entry( 'sent', 'In the Cc' );
+		$entry['cc']  = 'jane@example.com';
+		$entry['bcc'] = 'jane@example.com';
+		$this->repository->insert( $entry );
+
+		$items = $this->repository->get_items_by_recipient( 'jane@example.com', 100 );
+
+		$this->assertSame( array( 'In the Cc' ), wp_list_pluck( $items, 'subject' ) );
+	}
+
+	public function test_get_items_by_recipient_sends_no_query_when_the_table_is_missing() {
+		$this->drop_table();
+
+		$selects = array();
+		$collect = static function ( $query ) use ( &$selects ) {
+			if ( 0 === stripos( ltrim( $query ), 'SELECT' ) ) {
+				$selects[] = $query;
+			}
+
+			return $query;
+		};
+		add_filter( 'query', $collect );
+		$items = $this->repository->get_items_by_recipient( 'jane@example.com', 100 );
+		remove_filter( 'query', $collect );
+
+		$this->assertSame( array(), $items );
+		$this->assertSame( array(), $selects );
+	}
+
+	public function test_get_items_by_recipient_only_reads_the_recipient_when_the_version_3_columns_are_missing() {
+		$entry              = $this->entry( 'sent', 'Before version 3' );
+		$entry['recipient'] = 'jane@example.com';
+		$this->repository->insert( $entry );
+		$this->drop_version_3_columns();
+		update_option( Log_Repository::DB_VERSION_OPTION, '2' );
+
+		$items = $this->repository->get_items_by_recipient( 'jane@example.com', 100 );
+
+		$this->assertSame( array( 'Before version 3' ), wp_list_pluck( $items, 'subject' ) );
 	}
 
 	private function drop_table() {

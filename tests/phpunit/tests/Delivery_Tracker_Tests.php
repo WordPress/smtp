@@ -278,4 +278,183 @@ class Delivery_Tracker_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( Delivery_Tracker::PROVIDER_DEFAULT, $this->tracker->get_provider() );
 	}
+
+	private function phpmailer_with_addresses(): PHPMailer\PHPMailer\PHPMailer {
+		$phpmailer = $this->get_phpmailer();
+		$phpmailer->setFrom( 'from@example.org', 'Site Name', false );
+		$phpmailer->addAddress( 'to@example.org' );
+		$phpmailer->addCC( 'cc@example.org', 'Cc Person' );
+		$phpmailer->addCC( 'cc2@example.org' );
+		$phpmailer->addBCC( 'bcc@example.org' );
+		$phpmailer->addReplyTo( 'reply@example.org', 'Reply Person' );
+		$phpmailer->ContentType = 'text/html'; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+		$phpmailer->Subject     = 'Subject'; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+		$phpmailer->Body        = '<p>Body</p>'; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+
+		return $phpmailer;
+	}
+
+	public function test_the_mail_details_are_empty_until_phpmailer_is_inspected() {
+		$this->assertSame( array(), $this->tracker->get_mail_details() );
+	}
+
+	public function test_it_keeps_the_addresses_and_the_content_type_of_the_email() {
+		$this->tracker->inspect( $this->phpmailer_with_addresses() );
+
+		$details = $this->tracker->get_mail_details();
+
+		$this->assertSame( 'Cc Person <cc@example.org>, cc2@example.org', $details['cc'] );
+		$this->assertSame( 'bcc@example.org', $details['bcc'] );
+		$this->assertSame( 'Reply Person <reply@example.org>', $details['reply_to'] );
+		$this->assertSame( 'Site Name <from@example.org>', $details['from_address'] );
+		$this->assertSame( 'text/html', $details['content_type'] );
+	}
+
+	public function test_it_leaves_out_the_addresses_an_email_does_not_have() {
+		$phpmailer = $this->get_phpmailer();
+		$phpmailer->setFrom( 'from@example.org', '', false );
+		$phpmailer->addAddress( 'to@example.org' );
+
+		$this->tracker->inspect( $phpmailer );
+
+		$details = $this->tracker->get_mail_details();
+		$this->assertSame( 'from@example.org', $details['from_address'] );
+		$this->assertArrayNotHasKey( 'cc', $details );
+		$this->assertArrayNotHasKey( 'bcc', $details );
+		$this->assertArrayNotHasKey( 'reply_to', $details );
+	}
+
+	public function test_it_keeps_the_message_id_and_the_send_time_once_the_email_finished() {
+		$phpmailer = $this->phpmailer_with_addresses();
+		$this->tracker->inspect( $phpmailer );
+
+		usleep( 20000 );
+		$phpmailer->preSend();
+		$this->tracker->keep();
+
+		$details = $this->tracker->get_mail_details();
+		$this->assertSame( $phpmailer->getLastMessageID(), $details['message_id'] );
+		$this->assertMatchesRegularExpression( '/^<.+@.+>$/', $details['message_id'] );
+		$this->assertIsInt( $details['duration_ms'] );
+		$this->assertGreaterThanOrEqual( 15, $details['duration_ms'] );
+	}
+
+	public function test_it_has_no_message_id_when_the_email_was_never_built() {
+		$this->tracker->inspect( $this->phpmailer_with_addresses() );
+
+		$this->tracker->keep();
+
+		$this->assertArrayNotHasKey( 'message_id', $this->tracker->get_mail_details() );
+	}
+
+	public function test_reset_forgets_the_mail_details() {
+		$this->tracker->inspect( $this->phpmailer_with_addresses() );
+		$this->tracker->keep();
+
+		$this->tracker->reset();
+
+		$this->assertSame( array(), $this->tracker->get_mail_details() );
+	}
+
+	public function test_a_new_email_does_not_see_the_details_of_the_previous_one() {
+		$settings = new Settings( $this->registry, new Credentials() );
+		$this->tracker->set_connection( 'default', $settings );
+		$this->tracker->inspect( $this->phpmailer_with_addresses() );
+		$this->tracker->keep();
+
+		// The listener of the first email threw, so reset() never ran. Then another email starts.
+		$this->tracker->set_connection( 'default', $settings );
+
+		$this->assertSame( array(), $this->tracker->get_mail_details() );
+	}
+
+	public function test_an_email_sent_by_a_listener_does_not_replace_the_details_of_the_email_being_logged() {
+		$settings = new Settings( $this->registry, new Credentials() );
+		$this->tracker->set_connection( 'default', $settings );
+		$this->tracker->inspect( $this->phpmailer_with_addresses() );
+		$this->tracker->keep();
+
+		// A listener of the first email sends another one.
+		$other = $this->get_phpmailer();
+		$other->setFrom( 'other@example.org', '', false );
+		$other->addAddress( 'to@example.org' );
+		$other->addCC( 'other-cc@example.org' );
+		$this->tracker->set_connection( 'default', $settings );
+		$this->tracker->inspect( $other );
+		$this->tracker->keep();
+		$this->assertSame( 'other-cc@example.org', $this->tracker->get_mail_details()['cc'] );
+		$this->tracker->reset();
+
+		$this->assertSame( 'Cc Person <cc@example.org>, cc2@example.org', $this->tracker->get_mail_details()['cc'] );
+	}
+
+	public function test_it_adds_the_addresses_phpmailer_only_resolves_while_building_the_email() {
+		// Like an address with an internationalized domain, which PHPMailer queues until preSend().
+		$phpmailer = new class( true ) extends PHPMailer\PHPMailer\PHPMailer {
+			public function preSend() {
+				$this->addCC( 'late@example.org' );
+
+				return parent::preSend();
+			}
+		};
+		$phpmailer->setFrom( 'from@example.org', '', false );
+		$phpmailer->addAddress( 'to@example.org' );
+		$phpmailer->addCC( 'early@example.org' );
+		$phpmailer->Subject = 'Subject'; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+		$phpmailer->Body    = 'Body'; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+
+		$this->tracker->inspect( $phpmailer );
+		$this->assertSame( 'early@example.org', $this->tracker->get_mail_details()['cc'] );
+
+		$phpmailer->preSend();
+		$this->tracker->keep();
+
+		$this->assertSame( 'early@example.org, late@example.org', $this->tracker->get_mail_details()['cc'] );
+	}
+
+	public function test_it_keeps_the_addresses_it_had_when_the_email_failed_before_it_was_built() {
+		$this->tracker->inspect( $this->phpmailer_with_addresses() );
+
+		$this->tracker->keep();
+
+		$this->assertSame( 'Cc Person <cc@example.org>, cc2@example.org', $this->tracker->get_mail_details()['cc'] );
+	}
+
+	public function test_it_does_not_give_an_email_the_message_id_of_the_previous_one() {
+		// WordPress sends every email with the same PHPMailer, so it still has the previous ID.
+		$phpmailer = $this->phpmailer_with_addresses();
+		$settings  = new Settings( $this->registry, new Credentials() );
+
+		$this->tracker->set_connection( 'default', $settings );
+		$this->tracker->inspect( $phpmailer );
+		$phpmailer->preSend();
+		$this->tracker->keep();
+		$first_id = $this->tracker->get_mail_details()['message_id'];
+		$this->tracker->reset();
+
+		// The second email fails before PHPMailer builds it.
+		$this->tracker->set_connection( 'default', $settings );
+		$this->tracker->inspect( $phpmailer );
+		$this->tracker->keep();
+
+		$this->assertNotEmpty( $first_id );
+		$this->assertArrayNotHasKey( 'message_id', $this->tracker->get_mail_details() );
+	}
+
+	public function test_it_gives_every_built_email_its_own_message_id() {
+		$phpmailer = $this->phpmailer_with_addresses();
+		$settings  = new Settings( $this->registry, new Credentials() );
+		$ids       = array();
+
+		foreach ( array( 1, 2 ) as $unused ) {
+			$this->tracker->set_connection( 'default', $settings );
+			$this->tracker->inspect( $phpmailer );
+			$phpmailer->preSend();
+			$this->tracker->keep();
+			$ids[] = $this->tracker->get_mail_details()['message_id'];
+			$this->tracker->reset();
+		}
+
+		$this->assertNotSame( $ids[0], $ids[1] );
+	}
 }

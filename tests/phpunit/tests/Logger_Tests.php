@@ -22,8 +22,17 @@ class Logger_Tests extends WP_UnitTestCase {
 	 */
 	private $logger;
 
+	/**
+	 * PHPMailer instance of the test suite, put back after a test replaced it.
+	 *
+	 * @var mixed
+	 */
+	private $original_phpmailer;
+
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_phpmailer = $GLOBALS['phpmailer'] ?? null;
 
 		// The wp-env site runs on localhost, which makes the default From address invalid.
 		add_filter( 'wp_mail_from', array( $this, 'get_valid_from_email' ) );
@@ -36,8 +45,22 @@ class Logger_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	public function tear_down() {
+		$GLOBALS['phpmailer'] = $this->original_phpmailer;
+
+		parent::tear_down();
+	}
+
 	public function get_valid_from_email() {
 		return 'wordpress@example.org';
+	}
+
+	private function use_failing_phpmailer() {
+		$GLOBALS['phpmailer'] = new class( true ) extends \PHPMailer\PHPMailer\PHPMailer {
+			public function send() {
+				throw new \PHPMailer\PHPMailer\Exception( 'SMTP Error: Could not connect to SMTP host.' );
+			}
+		};
 	}
 
 	public function test_add_hooks_registers_the_log_hooks() {
@@ -303,6 +326,103 @@ class Logger_Tests extends WP_UnitTestCase {
 		$this->assertCount( 1, $entries );
 		$this->assertSame( 'failed', $entries[0]['status'] );
 		$this->assertSame( 'Could not connect.', $entries[0]['error'] );
+	}
+
+	public function test_wp_mail_logs_the_addresses_the_content_type_and_the_message_id() {
+		wp_mail(
+			'to@example.org',
+			'Hi',
+			'<p>Body</p>',
+			array(
+				'Cc: Cc Person <cc@example.org>, cc2@example.org',
+				'Bcc: bcc@example.org',
+				'Reply-To: Reply Person <reply@example.org>',
+				'Content-Type: text/html',
+			)
+		);
+
+		$entry = $this->get_logged_entries()[0];
+
+		$this->assertSame( 'Cc Person <cc@example.org>, cc2@example.org', $entry['cc'] );
+		$this->assertSame( 'bcc@example.org', $entry['bcc'] );
+		$this->assertSame( 'Reply Person <reply@example.org>', $entry['reply_to'] );
+		$this->assertSame( 'WordPress <wordpress@example.org>', $entry['from_address'] );
+		$this->assertSame( 'text/html', $entry['content_type'] );
+		$this->assertMatchesRegularExpression( '/^<.+@.+>$/', $entry['message_id'] );
+		$this->assertNotNull( $entry['duration_ms'] );
+		$this->assertGreaterThanOrEqual( 0, (int) $entry['duration_ms'] );
+	}
+
+	public function test_a_plain_text_email_without_extra_addresses_leaves_them_empty() {
+		wp_mail( 'to@example.org', 'Hi', 'Body' );
+
+		$entry = $this->get_logged_entries()[0];
+
+		$this->assertSame( 'text/plain', $entry['content_type'] );
+		$this->assertNull( $entry['cc'] );
+		$this->assertNull( $entry['bcc'] );
+		$this->assertNull( $entry['reply_to'] );
+	}
+
+	public function test_a_failed_wp_mail_logs_the_details_it_has() {
+		$this->use_failing_phpmailer();
+
+		wp_mail( 'to@example.org', 'Hi', 'Body', array( 'Cc: cc@example.org' ) );
+
+		$entry = $this->get_logged_entries()[0];
+
+		$this->assertSame( 'failed', $entry['status'] );
+		$this->assertSame( 'cc@example.org', $entry['cc'] );
+		$this->assertSame( 'WordPress <wordpress@example.org>', $entry['from_address'] );
+		$this->assertNotNull( $entry['duration_ms'] );
+	}
+
+	public function test_an_email_that_never_reached_phpmailer_does_not_get_the_details_of_the_previous_one() {
+		wp_mail( 'to@example.org', 'First', 'Body', array( 'Cc: cc@example.org', 'Content-Type: text/html' ) );
+
+		add_filter(
+			'pre_wp_mail',
+			static function ( $short_circuit, $atts ) {
+				do_action( 'wp_mail_succeeded', $atts );
+
+				return true;
+			},
+			10,
+			2
+		);
+		wp_mail( 'to@example.org', 'Second', 'Body' );
+
+		$entries = $this->get_logged_entries();
+
+		$this->assertSame( 'cc@example.org', $entries[0]['cc'] );
+		$this->assertNull( $entries[1]['cc'] );
+		$this->assertNull( $entries[1]['content_type'] );
+		$this->assertNull( $entries[1]['message_id'] );
+	}
+
+	public function test_the_new_details_are_cleaned_like_the_other_text() {
+		$this->use_failing_phpmailer();
+		add_action(
+			'phpmailer_init',
+			static function ( $phpmailer ) {
+				$phpmailer->addReplyTo( 'reply@example.org', "Name\tWith\x01Controls" );
+			}
+		);
+
+		wp_mail( 'to@example.org', 'Hi', 'Body' );
+
+		$this->assertSame( 'Name With Controls <reply@example.org>', $this->get_logged_entries()[0]['reply_to'] );
+	}
+
+	public function test_the_message_body_and_headers_are_still_not_stored() {
+		wp_mail( 'to@example.org', 'Hi', 'Top secret body', array( 'X-Secret: value', 'Cc: cc@example.org' ) );
+
+		$entry = $this->get_logged_entries()[0];
+
+		$this->assertStringNotContainsString( 'Top secret body', wp_json_encode( $entry ) );
+		$this->assertStringNotContainsString( 'X-Secret', wp_json_encode( $entry ) );
+		$this->assertNull( $entry['message'] );
+		$this->assertNull( $entry['headers'] );
 	}
 
 	private function insert_old_entry() {

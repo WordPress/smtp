@@ -22,8 +22,9 @@ class Log_Repository {
 	 * Current version of the log table schema.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Version 3 adds the email details columns.
 	 */
-	const DB_VERSION = '2';
+	const DB_VERSION = '3';
 
 	/**
 	 * Name of the option that stores the installed schema version.
@@ -46,6 +47,30 @@ class Log_Repository {
 	 * @since 1.3.0
 	 */
 	const PURGE_BATCH_SIZE = 1000;
+
+	/**
+	 * Columns of schema version 3 that the logger fills in.
+	 *
+	 * The table also has `headers`, `initiator`, `message` and `attachments`, which stay empty until
+	 * the features that use them are added.
+	 *
+	 * @since 1.4.0
+	 */
+	const DETAIL_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms' );
+
+	/**
+	 * Columns that schema version 3 adds. The last four are not filled yet.
+	 *
+	 * @since 1.4.0
+	 */
+	const NEW_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'attachments' );
+
+	/**
+	 * Columns that hold email addresses, which a privacy request can match.
+	 *
+	 * @since 1.4.0
+	 */
+	const ADDRESS_COLUMNS = array( 'recipient', 'cc', 'bcc', 'reply_to', 'from_address' );
 
 	/**
 	 * Returns the full table name.
@@ -93,6 +118,17 @@ class Log_Repository {
 				error text NOT NULL,
 				provider varchar(50) NOT NULL,
 				connection_id varchar(50) NOT NULL DEFAULT '',
+				cc text,
+				bcc text,
+				reply_to text,
+				from_address text,
+				content_type varchar(100),
+				message_id varchar(255),
+				duration_ms int(10) unsigned,
+				headers longtext,
+				initiator varchar(191),
+				message longtext,
+				attachments longtext,
 				PRIMARY KEY  (id),
 				KEY status (status),
 				KEY created_at (created_at)
@@ -102,7 +138,10 @@ class Log_Repository {
 		// Without the table (for example when the database user cannot create tables), the version is
 		// not saved, so the table is created later. The lock keeps that to one attempt an hour instead
 		// of one per request.
-		if ( ! $this->table_exists() ) {
+		// dbDelta() adds each new column with its own query and does not say when one failed, so check
+		// the columns too. An old table keeps working: insert() and the privacy lookup use what it has.
+		$columns = $this->get_column_names();
+		if ( array() === $columns || array() !== array_diff( self::NEW_COLUMNS, $columns ) ) {
 			set_transient( self::UPGRADE_LOCK, '1', HOUR_IN_SECONDS );
 
 			return;
@@ -116,8 +155,10 @@ class Log_Repository {
 	 * Inserts a log entry.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Accepts the columns of DETAIL_COLUMNS.
 	 *
-	 * @param array $entry Entry with `recipient`, `subject`, `status`, `error`, `provider` and, optionally, `connection_id`.
+	 * @param array $entry Entry with `recipient`, `subject`, `status`, `error`, `provider` and, optionally,
+	 *                     `connection_id` and the columns of DETAIL_COLUMNS. Empty details are not stored.
 	 */
 	public function insert( array $entry ) {
 		// Email sent before init, for example on plugins_loaded, arrives before the table is created.
@@ -134,15 +175,29 @@ class Log_Repository {
 			'connection_id' => $entry['connection_id'] ?? '',
 		);
 
+		// A detail the email does not have stays NULL, like in the entries logged before version 3.
+		foreach ( self::DETAIL_COLUMNS as $column ) {
+			if ( isset( $entry[ $column ] ) && '' !== $entry[ $column ] ) {
+				$row[ $column ] = $entry[ $column ];
+			}
+		}
+
 		if ( false !== $this->insert_row( $row ) ) {
 			return;
 		}
 
 		if ( $this->table_exists() ) {
-			// The table can still have the version 1 schema while another request upgrades it, and
-			// it has no `connection_id` column yet. The entry is kept without it instead of lost.
-			unset( $row['connection_id'] );
-			$this->insert_row( $row );
+			// The table can still have an older schema while another request upgrades it (version 2 has no
+			// detail columns, version 1 has no `connection_id` either), or an upgrade that failed can have
+			// added only some columns. The entry is kept with the columns the table has instead of lost,
+			// and when that fails too (a detail too long for its column) with the basic columns only.
+			$known = array_intersect_key( $row, array_flip( $this->get_column_names() ) );
+
+			foreach ( array( $known, array_diff_key( $known, array_flip( self::DETAIL_COLUMNS ) ) ) as $attempt ) {
+				if ( false !== $this->insert_row( $attempt ) ) {
+					return;
+				}
+			}
 
 			return;
 		}
@@ -180,45 +235,63 @@ class Log_Repository {
 	 * @return bool Whether the table exists.
 	 */
 	private function table_exists(): bool {
+		return array() !== $this->get_column_names();
+	}
+
+	/**
+	 * Returns the names of the columns of the log table.
+	 *
+	 * Uses SHOW COLUMNS instead of SHOW TABLES, which does not list temporary tables.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string[] Column names. Empty when the table does not exist.
+	 */
+	private function get_column_names(): array {
 		global $wpdb;
 
 		$table    = $this->get_table_name();
 		$suppress = $wpdb->suppress_errors( true );
-		$columns  = $wpdb->get_results( "SHOW COLUMNS FROM {$table}" );
+		$columns  = $wpdb->get_col( "SHOW COLUMNS FROM {$table}" );
 		$wpdb->suppress_errors( $suppress );
 
-		return ! empty( $columns );
+		return is_array( $columns ) ? $columns : array();
 	}
 
 	/**
 	 * Returns a page of log entries, newest first.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status   Status to filter by, or an empty string for all.
-	 * @param int    $per_page Entries per page.
-	 * @param int    $offset   Offset.
+	 * @param array $args {
+	 *     Query arguments.
+	 *
+	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
+	 *     @type int    $per_page Optional. Entries per page. Default 20.
+	 *     @type int    $offset   Optional. Offset. Default 0.
+	 * }
 	 * @return array[] Entries.
 	 */
-	public function get_items( string $status, int $per_page, int $offset ): array {
+	public function get_items( array $args = array() ): array {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$args = wp_parse_args(
+			$args,
+			array(
+				'per_page' => 20,
+				'offset'   => 0,
+			)
+		);
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} WHERE status = %s ORDER BY id DESC LIMIT %d OFFSET %d",
-				$status,
-				$per_page,
-				$offset
-			);
-		} else {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} ORDER BY id DESC LIMIT %d OFFSET %d",
-				$per_page,
-				$offset
-			);
-		}
+		list( $where, $params ) = $this->build_where( $args );
+		$table                  = $this->get_table_name();
+
+		$params[] = (int) $args['per_page'];
+		$params[] = (int) $args['offset'];
+
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter, plus limit and offset.
+		$query = $wpdb->prepare( "SELECT * FROM {$table}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", $params );
 
 		$items = $wpdb->get_results( $query, ARRAY_A );
 
@@ -229,22 +302,88 @@ class Log_Repository {
 	 * Counts log entries.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status Status to filter by, or an empty string for all.
+	 * @param array $args Query arguments, see get_items().
 	 * @return int Number of entries.
 	 */
-	public function count( string $status = '' ): int {
+	public function count( array $args = array() ): int {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		list( $where, $params ) = $this->build_where( $args );
+		$table                  = $this->get_table_name();
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE status = %s", $status );
-		} else {
-			$query = "SELECT COUNT(*) FROM {$table}";
-		}
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter.
+		$query = $params ? $wpdb->prepare( "SELECT COUNT(*) FROM {$table}{$where}", $params ) : "SELECT COUNT(*) FROM {$table}";
 
 		return (int) $wpdb->get_var( $query );
+	}
+
+	/**
+	 * Counts the entries per status, ignoring the status filter of the query.
+	 *
+	 * The status tabs of the log still show how many entries the other filters match once a
+	 * status is selected, so the status itself is not part of the query.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $args Query arguments, see get_items(). `status` is ignored.
+	 * @return array{all: int, sent: int, failed: int} Number of entries per status.
+	 */
+	public function get_status_counts( array $args = array() ): array {
+		global $wpdb;
+
+		unset( $args['status'] );
+
+		list( $where, $params ) = $this->build_where( $args );
+		$table                  = $this->get_table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter.
+		$query = $params ? $wpdb->prepare( "SELECT status, COUNT(*) AS total FROM {$table}{$where} GROUP BY status", $params ) : "SELECT status, COUNT(*) AS total FROM {$table} GROUP BY status";
+
+		$rows   = $wpdb->get_results( $query, ARRAY_A );
+		$counts = array(
+			'all'    => 0,
+			'sent'   => 0,
+			'failed' => 0,
+		);
+
+		if ( ! is_array( $rows ) ) {
+			return $counts;
+		}
+
+		foreach ( $rows as $row ) {
+			$total          = (int) $row['total'];
+			$counts['all'] += $total;
+
+			if ( isset( $counts[ $row['status'] ] ) ) {
+				$counts[ $row['status'] ] = $total;
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * Builds the WHERE clause shared by the entries, the total and the status counts.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $args Query arguments, see get_items().
+	 * @return array{0: string, 1: array} The WHERE clause, empty without filters, and its values.
+	 */
+	private function build_where( array $args ): array {
+		$clauses = array();
+		$params  = array();
+
+		if ( ! empty( $args['status'] ) ) {
+			$clauses[] = 'status = %s';
+			$params[]  = $args['status'];
+		}
+
+		$where = array() === $clauses ? '' : ' WHERE ' . implode( ' AND ', $clauses );
+
+		return array( $where, $params );
 	}
 
 	/**
@@ -264,9 +403,13 @@ class Log_Repository {
 	}
 
 	/**
-	 * Returns the entries sent to an email address, oldest first.
+	 * Returns the entries that name an email address, oldest first.
+	 *
+	 * An entry names the address when it is in the recipients, Cc, Bcc, Reply-To or From of the email.
+	 * It reads the address columns the table has: before schema version 3 is complete only the recipients exist.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Also matches the Cc, Bcc, Reply-To and From addresses.
 	 *
 	 * @param string $email  Email address.
 	 * @param int    $limit  Maximum number of entries.
@@ -276,17 +419,31 @@ class Log_Repository {
 	public function get_items_by_recipient( string $email, int $limit, int $offset = 0 ): array {
 		global $wpdb;
 
-		$table  = $this->get_table_name();
-		$args   = $this->get_recipient_patterns( $email );
+		$table    = $this->get_table_name();
+		$patterns = $this->get_recipient_patterns( $email );
+		// The columns the table has, not the saved version: the version is saved late, or never when an
+		// upgrade fails, and a request must not skip an address column that exists.
+		$columns = array_values( array_intersect( self::ADDRESS_COLUMNS, $this->get_column_names() ) );
+		if ( array() === $columns ) {
+			return array();
+		}
+
+		$clauses = array();
+		$args    = array();
+
+		// The column names are constants, so they are safe to put in the query.
+		foreach ( $columns as $column ) {
+			$clauses[] = "({$column} = %s OR {$column} LIKE %s OR {$column} LIKE %s OR {$column} LIKE %s OR {$column} LIKE %s OR {$column} LIKE %s OR {$column} LIKE %s)";
+			$args      = array_merge( $args, $patterns );
+		}
+
 		$args[] = $limit;
 		$args[] = $offset;
+		$where  = implode( ' OR ', $clauses );
 
 		$items = $wpdb->get_results(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per value of get_recipient_patterns(), plus limit and offset.
-			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE (recipient = %s OR recipient LIKE %s OR recipient LIKE %s OR recipient LIKE %s OR recipient LIKE %s OR recipient LIKE %s OR recipient LIKE %s) ORDER BY id ASC LIMIT %d OFFSET %d",
-				$args
-			),
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per value of get_recipient_patterns() for each column, plus limit and offset.
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE {$where} ORDER BY id ASC LIMIT %d OFFSET %d", $args ),
 			ARRAY_A
 		);
 
@@ -395,9 +552,9 @@ class Log_Repository {
 	}
 
 	/**
-	 * Returns the values that match an address in the recipient column.
+	 * Returns the values that match an address in a column that holds addresses.
 	 *
-	 * The column holds a comma separated list where each recipient is either `email` or
+	 * The columns hold a comma separated list where each address is either `email` or
 	 * `Name <email>`. The address must match a whole entry, so `bob@example.com` does not
 	 * match `jbob@example.com`.
 	 *

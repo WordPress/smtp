@@ -14,7 +14,7 @@ Send WordPress emails through an SMTP server, with an extensible provider API an
 
 This is the technical documentation for developers. The user-facing description lives in [`readme.txt`](readme.txt).
 
-- Requires WordPress 6.3+ and PHP 7.4+.
+- Requires WordPress 6.6+ and PHP 7.4+.
 - Namespace `WordPress\SMTP\`, slug and text domain `smtp`.
 - Repository: [github.com/wordpress/smtp](https://github.com/wordpress/smtp)
 
