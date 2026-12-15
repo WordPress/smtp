@@ -586,6 +586,41 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Another plugin keeps entries for 5 days instead.', $this->render( 'log' ) );
 	}
 
+	public function test_the_log_tab_has_a_store_email_content_field_that_defaults_to_off() {
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'name="smtp_log_settings[content]"', $html );
+		$this->assertStringContainsString( 'Store email content', $html );
+		$this->assertMatchesRegularExpression( '/<option value="off"\s+selected=\'selected\'>Off<\/option>/', $html );
+		$this->assertStringContainsString( '<option value="failed" >Failed emails only</option>', $html );
+		$this->assertStringContainsString( '<option value="all" >All emails</option>', $html );
+	}
+
+	public function test_the_log_tab_shows_the_saved_content_mode() {
+		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+
+		$this->assertMatchesRegularExpression( '/<option value="all"\s+selected=\'selected\'>All emails<\/option>/', $this->render( 'log' ) );
+	}
+
+	public function test_the_log_tab_locks_the_content_mode_defined_by_a_constant() {
+		define( 'SMTP_TESTS_ADMIN_CONTENT_LOCKED', 'failed' );
+		$settings         = new Settings( new Provider_Registry(), new Credentials() );
+		$this->admin_page = new Admin_Page( $settings, new Provider_Registry(), new Log_Repository(), WP_SMTP_MAIN_FILE, new Delivery_Tracker( $settings ), null, null, new Log_Settings( Log_Settings::RETENTION_CONSTANT, 'SMTP_TESTS_ADMIN_CONTENT_LOCKED' ) );
+
+		$html = $this->render( 'log' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-log-content"[^>]*disabled/s', $html );
+		$this->assertStringContainsString( '<code>SMTP_LOG_CONTENT</code>', $html );
+		$this->assertMatchesRegularExpression( '/<option value="failed"\s+selected=\'selected\'>/', $html );
+	}
+
+	public function test_the_content_field_has_its_own_save_button_when_only_the_retention_is_locked() {
+		define( 'SMTP_TESTS_ADMIN_RETENTION_ONLY', 7 );
+		$this->admin_page = $this->create_admin_page_with_log_settings( new Log_Settings( 'SMTP_TESTS_ADMIN_RETENTION_ONLY' ) );
+
+		$this->assertStringContainsString( 'value="Save"', $this->render( 'log' ) );
+	}
+
 	public function test_registers_the_log_settings_option() {
 		$this->admin_page->register_settings();
 

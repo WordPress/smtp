@@ -22,9 +22,9 @@ class Log_Repository {
 	 * Current version of the log table schema.
 	 *
 	 * @since 1.2.0
-	 * @since 1.4.0 Version 3 adds the email details columns.
+	 * @since 1.4.0 Version 3 adds the email details columns, version 4 the content status.
 	 */
-	const DB_VERSION = '3';
+	const DB_VERSION = '4';
 
 	/**
 	 * Name of the option that stores the installed schema version.
@@ -51,19 +51,34 @@ class Log_Repository {
 	/**
 	 * Columns of schema version 3 that the logger fills in.
 	 *
-	 * The table also has `headers`, `initiator`, `message` and `attachments`, which stay empty until
+	 * The table also has `headers`, `initiator` and `attachments`, which stay empty until
 	 * the features that use them are added.
 	 *
 	 * @since 1.4.0
 	 */
-	const DETAIL_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms' );
+	const DETAIL_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'message', 'content_status' );
 
 	/**
-	 * Columns that schema version 3 adds. The last four are not filled yet.
+	 * Columns that schema version 3 adds. `headers`, `initiator` and `attachments` are not filled yet.
 	 *
 	 * @since 1.4.0
 	 */
-	const NEW_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'attachments' );
+	const NEW_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'attachments', 'content_status' );
+
+	/**
+	 * Value of `content_status` for an entry whose message body is stored.
+	 *
+	 * @since 1.4.0
+	 */
+	const CONTENT_STORED = 'stored';
+
+	/**
+	 * Value of `content_status` for an email that must never have its body stored, such as a
+	 * password reset. The column stays NULL when the setting was off.
+	 *
+	 * @since 1.4.0
+	 */
+	const CONTENT_PROTECTED = 'protected';
 
 	/**
 	 * Columns that hold email addresses, which a privacy request can match.
@@ -129,6 +144,7 @@ class Log_Repository {
 				initiator varchar(191),
 				message longtext,
 				attachments longtext,
+				content_status varchar(20),
 				PRIMARY KEY  (id),
 				KEY status (status),
 				KEY created_at (created_at)
@@ -191,7 +207,13 @@ class Log_Repository {
 			// detail columns, version 1 has no `connection_id` either), or an upgrade that failed can have
 			// added only some columns. The entry is kept with the columns the table has instead of lost,
 			// and when that fails too (a detail too long for its column) with the basic columns only.
-			$known = array_intersect_key( $row, array_flip( $this->get_column_names() ) );
+			$columns = $this->get_column_names();
+			$known   = array_intersect_key( $row, array_flip( $columns ) );
+
+			// The message is only kept with its status, which the export needs to show it.
+			if ( ! in_array( 'message', $columns, true ) || ! in_array( 'content_status', $columns, true ) ) {
+				unset( $known['message'], $known['content_status'] );
+			}
 
 			foreach ( array( $known, array_diff_key( $known, array_flip( self::DETAIL_COLUMNS ) ) ) as $attempt ) {
 				if ( false !== $this->insert_row( $attempt ) ) {

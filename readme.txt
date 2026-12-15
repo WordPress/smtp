@@ -140,7 +140,8 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 * Email log: the table is built with DataViews. The columns, status filter, pagination and empty state are unchanged.
 * Email log: the View action shows every stored field of an email, with a hint for common failures.
-* Email log: new entries also keep the Cc, Bcc, Reply-To and From addresses, the content type, the Message-ID and how long sending took. The View action shows them, and the privacy export and eraser find an address in them. The message content is still not stored.
+* Email log: new entries also keep the Cc, Bcc, Reply-To and From addresses, the content type, the Message-ID and how long sending took. The View action shows them, and the privacy export and eraser find an address in them.
+* Email log: new Store email content setting (off, failed emails only, or all emails), also set with the `SMTP_LOG_CONTENT` constant or `wp smtp settings set log_content=failed`. It is off by default. Emails with a login link, like a password reset, never have their message stored, and the `smtp_log_store_content` filter can keep other emails out. The privacy export includes the message.
 * WordPress 6.6 is now required.
 * Choose how many days email log entries are kept in the Email log tab, with the `SMTP_LOG_RETENTION_DAYS` constant or with `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
 * Multiple connections: add mailboxes with their own provider, credentials, From address and sending limits, and pick one per email with `wp_smtp_mail()` or the `smtp_connection_for_email` filter. The existing settings become the default connection.

@@ -258,6 +258,71 @@ class Privacy_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'The message content and attachments are not stored.', $text );
 	}
 
+	public function test_policy_text_says_when_the_content_is_stored() {
+		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+
+		$text = $this->privacy->get_policy_text();
+
+		$this->assertStringContainsString( 'The message content is stored too', $text );
+		$this->assertStringContainsString( 'login link', $text );
+		$this->assertStringNotContainsString( 'The message content and attachments are not stored.', $text );
+	}
+
+	public function test_export_includes_a_stored_message() {
+		$this->repository->insert(
+			array(
+				'recipient'      => 'jane@example.org',
+				'subject'        => 'Hello',
+				'status'         => 'sent',
+				'error'          => '',
+				'provider'       => 'smtp',
+				'message'        => 'Hi Jane, your order shipped.',
+				'content_status' => 'stored',
+			)
+		);
+
+		$values = wp_list_pluck( $this->privacy->export( 'jane@example.org' )['data'][0]['data'], 'value', 'name' );
+
+		$this->assertSame( 'Hi Jane, your order shipped.', $values['Message'] );
+	}
+
+	public function test_export_has_no_message_row_when_nothing_is_stored() {
+		$this->log_to( 'jane@example.org' );
+		$this->repository->insert(
+			array(
+				'recipient'      => 'jane@example.org',
+				'subject'        => 'Reset',
+				'status'         => 'sent',
+				'error'          => '',
+				'provider'       => 'smtp',
+				'content_status' => 'protected',
+			)
+		);
+
+		foreach ( $this->privacy->export( 'jane@example.org' )['data'] as $item ) {
+			$this->assertNotContains( 'Message', wp_list_pluck( $item['data'], 'name' ) );
+		}
+	}
+
+	public function test_erase_deletes_the_stored_message_with_the_entry() {
+		$this->repository->insert(
+			array(
+				'recipient'      => 'jane@example.org',
+				'subject'        => 'Hello',
+				'status'         => 'sent',
+				'error'          => '',
+				'provider'       => 'smtp',
+				'message'        => 'Body to erase',
+				'content_status' => 'stored',
+			)
+		);
+
+		$this->privacy->erase( 'jane@example.org' );
+
+		$this->assertStringNotContainsString( 'Body to erase', wp_json_encode( $this->get_logged_entries() ) );
+		$this->assertCount( 0, $this->get_logged_entries() );
+	}
+
 	public function test_policy_text_follows_the_saved_retention() {
 		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
 

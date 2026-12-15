@@ -609,9 +609,10 @@ class Admin_Page {
 	}
 
 	/**
-	 * Renders the form that sets how long log entries are kept.
+	 * Renders the form that sets how long log entries are kept and whether the message body is stored.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Added the Store email content field.
 	 */
 	private function render_retention_form() {
 		$locked     = $this->log_settings->is_locked();
@@ -666,7 +667,60 @@ class Admin_Page {
 				}
 				?>
 			</p>
+			<?php $this->render_content_field( $locked ); ?>
 		</form>
+		<?php
+	}
+
+	/**
+	 * Renders the Store email content field of the log settings form.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param bool $retention_locked Whether the retention is locked, which hides the Save button of its field.
+	 */
+	private function render_content_field( bool $retention_locked ) {
+		$locked  = $this->log_settings->is_content_locked();
+		$mode    = $this->log_settings->get_content_mode();
+		$choices = array(
+			Log_Settings::CONTENT_OFF    => __( 'Off', 'smtp' ),
+			Log_Settings::CONTENT_FAILED => __( 'Failed emails only', 'smtp' ),
+			Log_Settings::CONTENT_ALL    => __( 'All emails', 'smtp' ),
+		);
+		?>
+		<p>
+			<label for="smtp-log-content"><?php esc_html_e( 'Store email content', 'smtp' ); ?></label>
+			<select
+				id="smtp-log-content"
+				name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[content]"
+				aria-describedby="smtp-log-content-description"
+				<?php disabled( $locked ); ?>
+			>
+				<?php foreach ( $choices as $value => $label ) : ?>
+					<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $mode, $value ); ?>><?php echo esc_html( $label ); ?></option>
+				<?php endforeach; ?>
+			</select>
+			<?php if ( ! $locked && $retention_locked ) : ?>
+				<?php submit_button( __( 'Save', 'smtp' ), 'secondary', 'submit', false ); ?>
+			<?php endif; ?>
+		</p>
+		<p class="description" id="smtp-log-content-description">
+			<?php
+			if ( $locked ) {
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: PHP constant name */
+						__( 'Defined by the %s constant.', 'smtp' ),
+						'<code>' . esc_html( Log_Settings::CONTENT_CONSTANT ) . '</code>'
+					),
+					array( 'code' => array() )
+				);
+				echo ' ';
+			}
+
+			esc_html_e( 'The message of an email can hold personal data. Entries keep it until they are deleted. Emails with a login link, like a password reset, are never stored.', 'smtp' );
+			?>
+		</p>
 		<?php
 	}
 

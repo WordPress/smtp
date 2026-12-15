@@ -199,6 +199,181 @@ class Logger_Tests extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'secret.pdf', wp_json_encode( $this->get_logged_entries() ) );
 	}
 
+	private function log_with_content( string $mode, string $status, string $message, array $extra = array() ) {
+		update_option( Log_Settings::OPTION, array( 'content' => $mode ) );
+
+		$mail_data = $extra + array(
+			'to'          => array( 'a@example.org' ),
+			'subject'     => 'Hello',
+			'message'     => $message,
+			'attachments' => array( '/tmp/secret.pdf' ),
+		);
+
+		if ( 'failed' === $status ) {
+			$this->logger->log_failure( new WP_Error( 'wp_mail_failed', 'Could not connect.', $mail_data ) );
+		} else {
+			$this->logger->log_success( $mail_data );
+		}
+
+		$entries = $this->get_logged_entries();
+
+		return end( $entries );
+	}
+
+	public function test_content_mode_off_stores_no_body_and_no_status() {
+		$entry = $this->log_with_content( 'off', 'sent', 'Top secret body' );
+
+		$this->assertNull( $entry['message'] );
+		$this->assertNull( $entry['content_status'] );
+	}
+
+	public function test_content_mode_all_stores_the_body_of_sent_and_failed_emails() {
+		$sent   = $this->log_with_content( 'all', 'sent', "Line one\nLine two" );
+		$failed = $this->log_with_content( 'all', 'failed', 'Failed body' );
+
+		$this->assertSame( "Line one\nLine two", $sent['message'] );
+		$this->assertSame( 'stored', $sent['content_status'] );
+		$this->assertSame( 'Failed body', $failed['message'] );
+		$this->assertSame( 'stored', $failed['content_status'] );
+	}
+
+	public function test_content_mode_failed_stores_the_body_of_failed_emails_only() {
+		$sent   = $this->log_with_content( 'failed', 'sent', 'Sent body' );
+		$failed = $this->log_with_content( 'failed', 'failed', 'Failed body' );
+
+		$this->assertNull( $sent['message'] );
+		$this->assertNull( $sent['content_status'] );
+		$this->assertSame( 'Failed body', $failed['message'] );
+		$this->assertSame( 'stored', $failed['content_status'] );
+	}
+
+	public function test_the_content_constant_wins_over_the_saved_mode() {
+		define( 'SMTP_TESTS_LOGGER_CONTENT_LOCKED', 'all' );
+		update_option( Log_Settings::OPTION, array( 'content' => 'off' ) );
+
+		$logger = new Logger(
+			new Log_Repository(),
+			new Delivery_Tracker( new Settings( new Provider_Registry(), new Credentials() ) ),
+			new Log_Settings( Log_Settings::RETENTION_CONSTANT, 'SMTP_TESTS_LOGGER_CONTENT_LOCKED' )
+		);
+		$logger->log_success(
+			array(
+				'to'      => array( 'a@example.org' ),
+				'subject' => 'Hello',
+				'message' => 'Body',
+			)
+		);
+
+		$this->assertSame( 'Body', $this->get_logged_entries()[0]['message'] );
+	}
+
+	public function test_emails_with_a_login_link_never_have_their_body_stored() {
+		$bodies = array(
+			'password reset'  => "Reset it:\nhttps://example.org/wp-login.php?action=rp&key=abc123&login=jane\n",
+			'new user'        => 'Set your password: <https://example.org/wp-login.php?action=rp&key=abc123&login=jane&wp_lang=en_US>',
+			'email change'    => 'Confirm: https://example.org/wp-admin/profile.php?newuseremail=0123abcd',
+			'html email'      => '<a href="https://example.org/wp-login.php?action=rp&amp;key=abc123">Reset</a>',
+			'privacy request' => 'https://example.org/wp-login.php?action=confirmaction&request_id=5&confirm_key=xyz',
+			'admin email'     => 'https://example.org/wp-admin/options.php?adminhash=abc',
+		);
+
+		foreach ( $bodies as $label => $body ) {
+			$entry = $this->log_with_content( 'all', 'sent', $body );
+
+			$this->assertNull( $entry['message'], $label );
+			$this->assertSame( 'protected', $entry['content_status'], $label );
+		}
+	}
+
+	public function test_a_failed_email_with_a_login_link_is_not_stored_either() {
+		$entry = $this->log_with_content( 'failed', 'failed', 'https://example.org/wp-login.php?action=rp&key=abc123' );
+
+		$this->assertNull( $entry['message'] );
+		$this->assertSame( 'protected', $entry['content_status'] );
+		$this->assertSame( 'a@example.org', $entry['recipient'] );
+	}
+
+	public function test_a_protected_email_is_not_marked_when_content_is_off() {
+		$entry = $this->log_with_content( 'off', 'sent', 'https://example.org/wp-login.php?action=rp&key=abc123' );
+
+		$this->assertNull( $entry['message'] );
+		$this->assertNull( $entry['content_status'] );
+	}
+
+	public function test_store_content_filter_can_keep_an_email_out() {
+		add_filter(
+			'smtp_log_store_content',
+			static function ( $store, $mail_data ) {
+				return false === strpos( $mail_data['subject'], 'One-time code' ) && $store;
+			},
+			10,
+			2
+		);
+
+		$this->log_with_content( 'all', 'sent', 'Your code is 123456', array( 'subject' => 'One-time code' ) );
+		$entry = $this->get_logged_entries()[0];
+
+		$this->assertNull( $entry['message'] );
+		$this->assertSame( 'protected', $entry['content_status'] );
+	}
+
+	public function test_store_content_filter_receives_the_status_and_mail_data() {
+		$seen = array();
+		add_filter(
+			'smtp_log_store_content',
+			static function ( $store, $mail_data, $status ) use ( &$seen ) {
+				$seen = array( $store, $mail_data['message'], $status );
+
+				return $store;
+			},
+			10,
+			3
+		);
+
+		$this->log_with_content( 'all', 'failed', 'Body' );
+
+		$this->assertSame( array( true, 'Body', 'failed' ), $seen );
+	}
+
+	public function test_store_content_filter_cannot_allow_an_email_with_a_login_link() {
+		add_filter( 'smtp_log_store_content', '__return_true' );
+
+		$entry = $this->log_with_content( 'all', 'sent', 'https://example.org/wp-login.php?action=rp&key=abc123' );
+
+		$this->assertNull( $entry['message'] );
+		$this->assertSame( 'protected', $entry['content_status'] );
+	}
+
+	public function test_store_content_filter_does_not_run_when_the_setting_is_off() {
+		$called = 0;
+		add_filter(
+			'smtp_log_store_content',
+			static function ( $store ) use ( &$called ) {
+				++$called;
+
+				return $store;
+			}
+		);
+
+		$this->log_with_content( 'off', 'sent', 'Body' );
+
+		$this->assertSame( 0, $called );
+	}
+
+	public function test_a_stored_body_has_invalid_utf8_removed_and_keeps_markup_as_text() {
+		$entry = $this->log_with_content( 'all', 'sent', "<p>Caf\xE9 \xC3\xA9</p>\r\nBye" );
+
+		$this->assertStringContainsString( '<p>', $entry['message'] );
+		$this->assertStringContainsString( 'Bye', $entry['message'] );
+		$this->assertNotSame( '', wp_check_invalid_utf8( $entry['message'] ) );
+	}
+
+	public function test_attachments_are_never_stored_with_the_content() {
+		$this->log_with_content( 'all', 'sent', 'Body' );
+
+		$this->assertStringNotContainsString( 'secret.pdf', wp_json_encode( $this->get_logged_entries() ) );
+	}
+
 	public function test_logging_can_be_disabled_with_a_filter() {
 		add_filter( 'smtp_log_enabled', '__return_false' );
 

@@ -385,8 +385,47 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$wpdb->query( "ALTER TABLE {$table} {$drops}" );
 	}
 
-	public function test_the_schema_version_is_3() {
-		$this->assertSame( '3', Log_Repository::DB_VERSION );
+	public function test_the_schema_version_is_4() {
+		$this->assertSame( '4', Log_Repository::DB_VERSION );
+	}
+
+	public function test_maybe_upgrade_from_version_3_adds_the_content_status_column() {
+		global $wpdb;
+
+		$table = $this->repository->get_table_name();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN content_status" );
+		update_option( Log_Repository::DB_VERSION_OPTION, '3' );
+		delete_transient( Log_Repository::UPGRADE_LOCK );
+
+		$this->assertNotContains( 'content_status', $this->get_column_names() );
+
+		$this->repository->maybe_upgrade();
+
+		$this->assertContains( 'content_status', $this->get_column_names() );
+		$this->assertSame( '4', get_option( Log_Repository::DB_VERSION_OPTION ) );
+	}
+
+	public function test_insert_keeps_the_message_out_when_the_table_has_no_content_status_column() {
+		global $wpdb;
+
+		$table = $this->repository->get_table_name();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN content_status" );
+		update_option( Log_Repository::DB_VERSION_OPTION, Log_Repository::DB_VERSION );
+
+		$this->repository->insert(
+			$this->entry( 'sent', 'Hello' ) + array(
+				'message'        => 'Body',
+				'content_status' => 'stored',
+			)
+		);
+
+		$entries = $this->get_logged_entries();
+
+		$this->assertCount( 1, $entries );
+		$this->assertSame( 'Hello', $entries[0]['subject'] );
+		$this->assertNull( $entries[0]['message'] );
 	}
 
 	public function test_maybe_upgrade_creates_the_version_3_columns() {
@@ -403,7 +442,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 
 		$this->repository->maybe_upgrade();
 
-		$this->assertSame( '3', get_option( Log_Repository::DB_VERSION_OPTION ) );
+		$this->assertSame( '4', get_option( Log_Repository::DB_VERSION_OPTION ) );
 		foreach ( self::VERSION_3_COLUMNS as $column ) {
 			$this->assertContains( $column, $this->get_column_names(), $column );
 		}

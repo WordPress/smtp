@@ -175,6 +175,14 @@ class Privacy {
 				'value' => $entry['error'],
 			);
 
+			// The message is only there when the Store email content setting kept it.
+			if ( Log_Repository::CONTENT_STORED === ( $entry['content_status'] ?? '' ) && '' !== (string) ( $entry['message'] ?? '' ) ) {
+				$rows[] = array(
+					'name'  => __( 'Message', 'smtp' ),
+					'value' => $entry['message'],
+				);
+			}
+
 			$data[] = array(
 				'group_id'    => 'smtp-email-log',
 				'group_label' => __( 'Email log', 'smtp' ),
@@ -236,7 +244,11 @@ class Privacy {
 	public function get_policy_text(): string {
 		$days = $this->settings->get_retention_days();
 
-		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the Cc, Bcc, Reply-To and From addresses, the subject, the content type, the Message-ID, how long sending took, whether the email was sent, and the error message when it was not. The message content and attachments are not stored.', 'smtp' );
+		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the Cc, Bcc, Reply-To and From addresses, the subject, the content type, the Message-ID, how long sending took, whether the email was sent, and the error message when it was not.', 'smtp' );
+
+		$text .= ' ' . ( Log_Settings::CONTENT_OFF === $this->settings->get_content_mode()
+			? __( 'The message content and attachments are not stored. If message content was stored earlier, it stays until its log entry is deleted.', 'smtp' )
+			: __( 'The message content is stored too, for all emails or for failed emails only, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' ) );
 
 		if ( $days > 0 ) {
 			$text .= "\n\n" . sprintf(

@@ -111,6 +111,21 @@ class Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'database', $rows['log_retention_days']['source'] );
 	}
 
+	public function test_status_reports_the_log_content_mode_and_its_source() {
+		$rows = $this->get_status_rows();
+
+		$this->assertSame( 'off', $rows['log_content']['value'] );
+		$this->assertSame( 'default', $rows['log_content']['source'] );
+
+		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );
+		WP_CLI::reset();
+
+		$rows = $this->get_status_rows();
+
+		$this->assertSame( 'failed', $rows['log_content']['value'] );
+		$this->assertSame( 'database', $rows['log_content']['source'] );
+	}
+
 	public function test_status_reports_the_effective_log_retention() {
 		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
 		add_filter(

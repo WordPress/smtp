@@ -249,6 +249,72 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( $before, get_option( Log_Settings::OPTION ) );
 	}
 
+	public function test_set_lists_the_log_content_in_the_unknown_setting_error() {
+		$this->assert_set_fails( array( 'nope=1' ), 'log_content' );
+	}
+
+	/**
+	 * @dataProvider data_content_modes
+	 */
+	public function test_set_saves_the_log_content_mode( string $mode ) {
+		$this->run_set( array( 'log_content=' . $mode ) );
+
+		$this->assertSame( array( 'content' => $mode ), get_option( Log_Settings::OPTION ) );
+		$this->assertCount( 1, WP_CLI::$successes );
+	}
+
+	public function data_content_modes(): array {
+		return array(
+			'off'    => array( 'off' ),
+			'failed' => array( 'failed' ),
+			'all'    => array( 'all' ),
+		);
+	}
+
+	public function test_set_saves_the_log_content_mode_with_the_retention() {
+		$this->run_set( array( 'log_retention_days=14', 'log_content=all' ) );
+
+		$this->assertSame(
+			array(
+				'retention_days' => 14,
+				'content'        => 'all',
+			),
+			get_option( Log_Settings::OPTION )
+		);
+	}
+
+	/**
+	 * @dataProvider data_invalid_content_modes
+	 */
+	public function test_set_rejects_an_invalid_log_content_mode( string $value ) {
+		$this->assert_set_fails( array( 'host=smtp.example.com', 'log_content=' . $value ), 'Invalid value for "log_content"' );
+		$this->assertFalse( get_option( Log_Settings::OPTION ) );
+	}
+
+	public function data_invalid_content_modes(): array {
+		return array(
+			'unknown' => array( 'everything' ),
+			'yes'     => array( 'yes' ),
+			'empty'   => array( '' ),
+			'case'    => array( 'ALL' ),
+		);
+	}
+
+	public function test_set_rejects_a_log_content_mode_defined_by_a_constant() {
+		define( 'SMTP_TESTS_CLI_CONTENT_LOCKED', 'off' );
+
+		$before = get_option( Log_Settings::OPTION );
+
+		try {
+			( new Settings_Command( $this->settings, new Provider_Registry(), null, new Log_Settings( Log_Settings::RETENTION_CONSTANT, 'SMTP_TESTS_CLI_CONTENT_LOCKED' ) ) )->set( array( 'log_content=all' ) );
+			$this->fail( 'Expected the command to fail.' );
+		} catch ( RuntimeException $error ) {
+			$this->assertStringContainsString( Log_Settings::CONTENT_CONSTANT, $error->getMessage() );
+		}
+
+		$this->assertSame( $before, get_option( Log_Settings::OPTION ) );
+	}
+
 	public function test_set_rejects_an_unknown_provider() {
 		$this->assert_set_fails( array( 'provider=nope' ), 'Unknown provider "nope"' );
 	}

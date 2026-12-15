@@ -33,6 +33,13 @@ class Settings_Command {
 	const LOG_RETENTION_KEY = 'log_retention_days';
 
 	/**
+	 * Setting key of the Store email content mode: `off`, `failed` or `all`.
+	 *
+	 * @since 1.4.0
+	 */
+	const LOG_CONTENT_KEY = 'log_content';
+
+	/**
 	 * Settings.
 	 *
 	 * @since 1.2.0
@@ -93,7 +100,7 @@ class Settings_Command {
 	 * ## OPTIONS
 	 *
 	 * [<setting>...]
-	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever.
+	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever. `log_content` is `off`, `failed` or `all`, whether the message of an email is stored in the log.
 	 *
 	 * [--remove-secret=<keys>]
 	 * : Comma-separated keys of the saved passwords to delete.
@@ -105,9 +112,11 @@ class Settings_Command {
 	 *     wp smtp settings set auth=no --remove-secret=password
 	 *     wp smtp settings set from_email=me@example.com from_name="My site" force_from_email=yes force_from_name=yes
 	 *     wp smtp settings set log_retention_days=90
+	 *     wp smtp settings set log_content=failed
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added `--remove-secret` and `log_retention_days`.
+	 * @since 1.4.0 Added `log_content`.
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
@@ -117,6 +126,7 @@ class Settings_Command {
 		$input  = $this->parse( $args );
 		$slug   = $this->settings->get_provider_slug();
 		$days   = null;
+		$mode   = null;
 
 		if ( ! $input && ! $remove ) {
 			\WP_CLI::error( __( 'Nothing to change. Pass at least one key=value setting or --remove-secret=<key>.', 'smtp' ) );
@@ -125,6 +135,11 @@ class Settings_Command {
 		if ( isset( $input[ self::LOG_RETENTION_KEY ] ) ) {
 			$days = $this->validate_retention( $input[ self::LOG_RETENTION_KEY ] );
 			unset( $input[ self::LOG_RETENTION_KEY ] );
+		}
+
+		if ( isset( $input[ self::LOG_CONTENT_KEY ] ) ) {
+			$mode = $this->validate_content_mode( $input[ self::LOG_CONTENT_KEY ] );
+			unset( $input[ self::LOG_CONTENT_KEY ] );
 		}
 
 		if ( isset( $input['provider'] ) ) {
@@ -147,7 +162,7 @@ class Settings_Command {
 
 			if ( ! isset( $fields[ $key ] ) ) {
 				/* translators: 1: setting key, 2: comma-separated list of setting keys */
-				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY ) ) ) ) );
+				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY, self::LOG_CONTENT_KEY ) ) ) ) );
 			}
 
 			$this->assert_not_locked( $key, $fields[ $key ] );
@@ -191,6 +206,10 @@ class Settings_Command {
 			$this->log_settings->update( $days );
 		}
 
+		if ( null !== $mode ) {
+			$this->log_settings->update_content_mode( $mode );
+		}
+
 		if ( array() !== $values ) {
 			$this->settings->update( $values );
 
@@ -222,6 +241,28 @@ class Settings_Command {
 		}
 
 		return (int) $value;
+	}
+
+	/**
+	 * Validates the Store email content mode.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $value Value from the command line.
+	 * @return string Mode slug.
+	 */
+	private function validate_content_mode( string $value ): string {
+		if ( $this->log_settings->is_content_locked() ) {
+			/* translators: 1: setting key, 2: constant name */
+			\WP_CLI::error( sprintf( __( 'The setting "%1$s" is defined by the constant %2$s.', 'smtp' ), self::LOG_CONTENT_KEY, Log_Settings::CONTENT_CONSTANT ) );
+		}
+
+		if ( ! in_array( $value, Log_Settings::get_content_modes(), true ) ) {
+			/* translators: 1: setting key, 2: comma-separated list of values */
+			\WP_CLI::error( sprintf( __( 'Invalid value for "%1$s". Use one of: %2$s.', 'smtp' ), self::LOG_CONTENT_KEY, implode( ', ', Log_Settings::get_content_modes() ) ) );
+		}
+
+		return $value;
 	}
 
 	/**
