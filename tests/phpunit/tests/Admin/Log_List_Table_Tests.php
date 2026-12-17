@@ -70,6 +70,13 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		return ob_get_clean();
 	}
 
+	private function views(): array {
+		$method = new ReflectionMethod( Log_List_Table::class, 'get_views' );
+		$method->setAccessible( true );
+
+		return $method->invoke( new Log_List_Table( $this->repository, new Provider_Registry() ) );
+	}
+
 	private function assert_appears_before( string $first, string $second, string $html ) {
 		$this->assertStringContainsString( $first, $html );
 		$this->assertStringContainsString( $second, $html );
@@ -80,9 +87,34 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$table = new Log_List_Table( $this->repository, new Provider_Registry() );
 
 		$this->assertSame(
-			array( 'created_at', 'recipient', 'subject', 'status', 'error', 'provider' ),
+			array( 'cb', 'created_at', 'recipient', 'subject', 'status', 'error', 'provider' ),
 			array_keys( $table->get_columns() )
 		);
+	}
+
+	public function test_entries_have_a_checkbox_and_a_delete_row_action() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->add_entry( 'sent', 'Welcome' );
+		$id = (int) $this->repository->get_items( '', 1, 0 )[0]['id'];
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'name="email[]" value="' . $id . '"', $html );
+		$this->assertStringContainsString( 'action=smtp_delete_log_entry', $html );
+		$this->assertStringContainsString( 'entry=' . $id, $html );
+		$this->assertStringContainsString( '_wpnonce=', $html );
+		$this->assertStringContainsString( '<option value="delete">Delete</option>', $html );
+	}
+
+	public function test_clear_log_button_is_shown_only_with_entries() {
+		$this->assertStringNotContainsString( 'name="smtp_clear_log"', $this->render_table() );
+
+		$this->add_entry();
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'name="smtp_clear_log"', $html );
+		$this->assertStringContainsString( 'confirm(', $html );
 	}
 
 	public function test_empty_log_shows_a_message() {
@@ -256,6 +288,50 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$this->assert_appears_before( '>Second<', '>First<', $html );
 	}
 
+	public function test_status_filter_links_keep_the_sort_order() {
+		$_GET['orderby'] = 'status';
+		$_GET['order']   = 'asc';
+		$_GET['status']  = 'sent';
+
+		$views = $this->views();
+
+		$this->assertMatchesRegularExpression( '/orderby=status(?:&amp;|&#038;)order=asc"/', $views['all'] );
+		$this->assertMatchesRegularExpression( '/orderby=status(?:&amp;|&#038;)order=asc(?:&amp;|&#038;)status=failed/', $views['failed'] );
+	}
+
+	public function test_status_filter_links_have_no_sort_order_by_default() {
+		$_GET['orderby'] = 'unknown';
+		$_GET['order']   = 'asc';
+
+		foreach ( $this->views() as $view ) {
+			$this->assertStringNotContainsString( 'order=', $view );
+			$this->assertStringNotContainsString( 'orderby=', $view );
+		}
+	}
+
+	public function test_a_padded_direction_matches_the_header_and_caption() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'sent', 'Second', '2026-01-02 10:00:00' );
+		$_GET['orderby'] = 'created_at';
+		$_GET['order']   = ' desc ';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>First<', '>Second<', $html );
+		$this->assertStringContainsString( 'Date Ascending.', $html );
+	}
+
+	public function test_a_padded_sort_column_is_ignored() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'failed', 'Second', '2026-01-02 10:00:00' );
+		$_GET['orderby'] = ' status ';
+		$_GET['order']   = 'asc';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>Second<', '>First<', $html );
+	}
+
 	public function test_sorted_entries_are_paginated() {
 		for ( $i = 1; $i <= Log_List_Table::PER_PAGE + 1; $i++ ) {
 			$this->add_entry_at( 'sent', "Mail number {$i}", sprintf( '2026-01-%02d 10:00:00', $i ) );
@@ -338,7 +414,7 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$table = new Log_List_Table( $this->repository, new Provider_Registry(), $connections );
 
 		$this->assertSame(
-			array( 'created_at', 'recipient', 'subject', 'status', 'error', 'provider', 'connection' ),
+			array( 'cb', 'created_at', 'recipient', 'subject', 'status', 'error', 'provider', 'connection' ),
 			array_keys( $table->get_columns() )
 		);
 	}

@@ -82,6 +82,7 @@ class Log_List_Table extends \WP_List_Table {
 	 */
 	public function get_columns() {
 		$columns = array(
+			'cb'         => '<input type="checkbox" />',
 			'created_at' => __( 'Date', 'smtp' ),
 			'recipient'  => __( 'To', 'smtp' ),
 			'subject'    => __( 'Subject', 'smtp' ),
@@ -113,6 +114,73 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	/**
+	 * Returns the bulk actions.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string[] Labels keyed by action.
+	 */
+	protected function get_bulk_actions() {
+		return array(
+			'delete' => __( 'Delete', 'smtp' ),
+		);
+	}
+
+	/**
+	 * Renders the checkbox of an entry.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $item Log entry.
+	 * @return string Checkbox.
+	 */
+	protected function column_cb( $item ) {
+		return sprintf( '<input type="checkbox" name="email[]" value="%d" />', (int) $item['id'] );
+	}
+
+	/**
+	 * Renders the date, with the Delete row action.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $item Log entry.
+	 * @return string Column content.
+	 */
+	protected function column_created_at( $item ) {
+		$local = get_date_from_gmt( $item['created_at'], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) );
+
+		$actions = array(
+			'delete' => sprintf(
+				'<a href="%1$s" class="submitdelete">%2$s</a>',
+				esc_url( Log_Actions::get_delete_url( (int) $item['id'] ) ),
+				esc_html__( 'Delete', 'smtp' )
+			),
+		);
+
+		return esc_html( $local ) . $this->row_actions( $actions );
+	}
+
+	/**
+	 * Renders the Clear log button above the table.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $which `top` or `bottom`.
+	 */
+	protected function extra_tablenav( $which ) {
+		if ( 'top' !== $which || ! $this->has_items() ) {
+			return;
+		}
+
+		printf(
+			'<input type="submit" name="%1$s" class="button" value="%2$s" data-confirm="%3$s" onclick="return confirm(this.dataset.confirm);" />',
+			esc_attr( Log_Actions::CLEAR_ACTION ),
+			esc_attr__( 'Clear log', 'smtp' ),
+			esc_attr__( 'Delete every entry of the email log? This can not be undone.', 'smtp' )
+		);
+	}
+
+	/**
 	 * Returns the status filter links.
 	 *
 	 * @since 1.2.0
@@ -122,6 +190,17 @@ class Log_List_Table extends \WP_List_Table {
 	protected function get_views() {
 		$current = $this->get_current_status();
 		$base    = Admin_Page::get_url( 'log' );
+
+		// A chosen sort order stays when the filter changes. The page number does not.
+		if ( $this->get_current_orderby() === $this->get_query_value( 'orderby' ) ) {
+			$base = add_query_arg(
+				array(
+					'orderby' => $this->get_current_orderby(),
+					'order'   => $this->get_current_order(),
+				),
+				$base
+			);
+		}
 
 		$statuses = array(
 			''       => __( 'All', 'smtp' ),
@@ -156,7 +235,7 @@ class Log_List_Table extends \WP_List_Table {
 		$total   = $this->repository->count( $status );
 		$paged   = $this->get_pagenum();
 
-		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns() );
+		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns(), 'created_at' );
 		$this->items           = $this->repository->get_items( $status, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE, $orderby, $order );
 
 		$this->set_pagination_args(
@@ -178,10 +257,6 @@ class Log_List_Table extends \WP_List_Table {
 	 */
 	protected function column_default( $item, $column_name ) {
 		switch ( $column_name ) {
-			case 'created_at':
-				$local = get_date_from_gmt( $item['created_at'], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) );
-				return esc_html( $local );
-
 			case 'status':
 				return esc_html( 'sent' === $item['status'] ? __( 'Sent', 'smtp' ) : __( 'Failed', 'smtp' ) );
 
@@ -268,9 +343,7 @@ class Log_List_Table extends \WP_List_Table {
 	 * @return string `created_at` or `status`.
 	 */
 	private function get_current_orderby(): string {
-		// Read-only sorting parameter, no state is changed.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$orderby = isset( $_GET['orderby'] ) ? sanitize_text_field( wp_unslash( $_GET['orderby'] ) ) : '';
+		$orderby = $this->get_query_value( 'orderby' );
 
 		return in_array( $orderby, array( 'created_at', 'status' ), true ) ? $orderby : 'created_at';
 	}
@@ -283,21 +356,32 @@ class Log_List_Table extends \WP_List_Table {
 	 * @return string `asc` or `desc`.
 	 */
 	private function get_current_order(): string {
-		// Read-only sorting parameter, no state is changed.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$orderby = isset( $_GET['orderby'] ) ? sanitize_text_field( wp_unslash( $_GET['orderby'] ) ) : '';
-
 		// Without a known column the default is newest first. For a known column, WordPress treats
 		// a missing or invalid direction as ascending, so the rows match its headers and caption.
-		if ( ! in_array( $orderby, array( 'created_at', 'status' ), true ) ) {
+		if ( $this->get_current_orderby() !== $this->get_query_value( 'orderby' ) ) {
 			return 'desc';
 		}
 
-		// Read-only sorting parameter, no state is changed.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$order = isset( $_GET['order'] ) ? sanitize_text_field( wp_unslash( $_GET['order'] ) ) : '';
+		return 'desc' === $this->get_query_value( 'order' ) ? 'desc' : 'asc';
+	}
 
-		return in_array( $order, array( 'asc', 'desc' ), true ) ? $order : 'asc';
+	/**
+	 * Returns a sort parameter as it is in the request.
+	 *
+	 * WP_List_Table compares the raw values to draw the headers and the caption, so they are not
+	 * cleaned up here. Callers only use a value that matches an allowed one exactly.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $key `orderby` or `order`.
+	 * @return string Value, or an empty string.
+	 */
+	private function get_query_value( string $key ): string {
+		// Read-only sorting parameter, no state is changed. It is compared with an allowlist.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$value = isset( $_GET[ $key ] ) ? wp_unslash( $_GET[ $key ] ) : '';
+
+		return is_string( $value ) ? $value : '';
 	}
 
 	/**

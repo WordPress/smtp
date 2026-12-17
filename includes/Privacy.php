@@ -50,17 +50,27 @@ class Privacy {
 	private $alert_settings;
 
 	/**
+	 * Log settings.
+	 *
+	 * @since 1.3.0
+	 * @var Log_Settings
+	 */
+	private $settings;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Added the `$alert_settings` parameter.
+	 * @since 1.3.0 Added the `$alert_settings` and `$settings` parameters.
 	 *
-	 * @param Log_Repository $repository     Log repository.
-	 * @param Alert_Settings $alert_settings Alert settings.
+	 * @param Log_Repository    $repository     Log repository.
+	 * @param Alert_Settings    $alert_settings Alert settings.
+	 * @param Log_Settings|null $settings       Optional. Log settings. Default the stored settings.
 	 */
-	public function __construct( Log_Repository $repository, Alert_Settings $alert_settings ) {
+	public function __construct( Log_Repository $repository, Alert_Settings $alert_settings, ?Log_Settings $settings = null ) {
 		$this->repository     = $repository;
 		$this->alert_settings = $alert_settings;
+		$this->settings       = $settings ?? new Log_Settings();
 	}
 
 	/**
@@ -202,8 +212,7 @@ class Privacy {
 	 * @return string Policy text.
 	 */
 	public function get_policy_text(): string {
-		/** This filter is documented in includes/Logger.php */
-		$days = (int) apply_filters( 'smtp_log_retention_days', Logger::DEFAULT_RETENTION_DAYS );
+		$days = $this->settings->get_retention_days();
 
 		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the subject, whether the email was sent, and the error message when it was not. The message content and attachments are not stored.', 'smtp' );
 
@@ -230,6 +239,7 @@ class Privacy {
 				_n( 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to this external service: %s.', 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to these external services: %s.', count( $services ), 'smtp' ),
 				implode( wp_get_list_item_separator(), $services )
 			);
+			$text .= "\n\n" . __( 'The alert can also include the site name, the site URL and a link to the email log.', 'smtp' );
 		}
 
 		return $text;

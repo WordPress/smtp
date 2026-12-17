@@ -86,6 +86,7 @@ class Twilio_Channel extends Http_Channel {
 				'label'       => __( 'API key secret or Auth Token', 'smtp' ),
 				'type'        => 'password',
 				'description' => __( 'The secret of the API key, or the Auth Token when the API key SID is empty. It is stored as a secret.', 'smtp' ),
+				'constant'    => 'SMTP_TWILIO_SECRET',
 			),
 			'from'        => array(
 				'label'       => __( 'Sender', 'smtp' ),

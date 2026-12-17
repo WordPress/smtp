@@ -22,6 +22,7 @@ $smtp_uninstall_site = static function () {
 	delete_option( 'smtp_connections' );
 	delete_option( 'smtp_credentials' );
 	delete_option( 'smtp_db_version' );
+	delete_option( 'smtp_log_settings' );
 	delete_option( 'smtp_alert_settings' );
 	delete_option( 'smtp_alert_state' );
 	delete_transient( 'smtp_db_upgrade_lock' );
@@ -32,6 +33,7 @@ $smtp_uninstall_site = static function () {
 	delete_option( 'smtp_migration_notice' );
 
 	wp_clear_scheduled_hook( 'smtp_purge_logs' );
+	wp_unschedule_hook( 'smtp_send_alert' );
 
 	// Cached Google access tokens. Their names depend on the credentials, and they expire within
 	// the hour anyway, also when an object cache keeps them out of the options table.
