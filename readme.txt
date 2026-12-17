@@ -172,6 +172,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * New SendLayer provider: send through the SendLayer API with an API key.
 * Alerts can go to several channels at once: every channel has its own on/off switch, and each one that is switched on and configured receives the alert.
 * Alerts tab: get a Telegram message from your own bot when an email fails to send. The bot token can be defined with `SMTP_TELEGRAM_BOT_TOKEN`.
+* Email log: sort entries by date or status.
 
 = 1.2.0 =
 
