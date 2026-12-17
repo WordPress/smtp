@@ -220,6 +220,24 @@ class Brevo_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Brevo refused the email (HTTP 400): invalid_parameter: sender is not valid', $mailer->ErrorInfo );
 	}
 
+	public function test_a_long_brevo_error_with_markup_is_stripped_and_cut() {
+		$this->response = self::response(
+			400,
+			array(
+				'code'    => 'invalid_parameter',
+				'message' => '<b>sender is not valid</b> ' . str_repeat( 'x', 300 ),
+			)
+		);
+
+		list( , $mailer ) = $this->send();
+
+		$expected = substr( 'invalid_parameter: sender is not valid ' . str_repeat( 'x', 300 ), 0, 200 );
+
+		$this->assertStringContainsString( '(HTTP 400): ' . $expected, $mailer->ErrorInfo );
+		$this->assertStringNotContainsString( $expected . 'x', $mailer->ErrorInfo );
+		$this->assertStringNotContainsString( '<b>', $mailer->ErrorInfo );
+	}
+
 	public function test_the_api_key_echoed_by_brevo_is_redacted() {
 		$this->response = self::response(
 			401,
