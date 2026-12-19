@@ -21,7 +21,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **SendLayer:** send through the SendLayer API with an API key, also where SMTP ports are blocked.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` (and `SMTP_LOG_RETENTION_DAYS` for the email log) in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days by default. Change it in the Email log tab, with `SMTP_LOG_RETENTION_DAYS` or `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
-* **Alerts:** get a Slack, WhatsApp, Twilio SMS, Discord or Telegram message, or a webhook request, when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL, the Telegram bot token and the generic webhook URL can be defined with constants. Developers can add more channels.
+* **Alerts:** get a Slack, WhatsApp, Twilio SMS, Discord, Telegram or Microsoft Teams message, or a webhook request, when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL, the Telegram bot token, the generic webhook URL and the Teams webhook URL can be defined with constants. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -138,6 +138,17 @@ The URL must start with `https://`, point to a public address on port 443, 80 or
 
 When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to the service behind your URL. Read its terms and privacy policy. The payload is described on [GitHub](https://github.com/wordpress/smtp).
 
+= How do I get alerts in Microsoft Teams? =
+
+1. In Teams, open the channel, choose _More options_ > _Workflows_ and add the template _Send webhook alerts to a channel_.
+2. Copy the webhook URL of the workflow. It is on `logic.azure.com` or `api.powerplatform.com`. The URLs of the retired Office 365 connectors (`webhook.office.com`) do not work.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Microsoft Teams_ and paste the URL, or define `SMTP_TEAMS_WEBHOOK_URL` in `wp-config.php`.
+4. Save, then send a test alert.
+
+Messages are posted by the Workflows bot, and Teams does not let you change its name or icon. Anyone who has the URL can post in the channel, so keep it private.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Microsoft. See the [Microsoft Privacy Statement](https://www.microsoft.com/en-us/privacy/privacystatement).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
 Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API), Brevo and SendLayer. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -172,6 +183,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * New SendLayer provider: send through the SendLayer API with an API key.
 * Alerts can go to several channels at once: every channel has its own on/off switch, and each one that is switched on and configured receives the alert.
 * Alerts tab: get a Telegram message from your own bot when an email fails to send. The bot token can be defined with `SMTP_TELEGRAM_BOT_TOKEN`.
+* Alerts tab: get a Microsoft Teams message when an email fails to send, through a Workflows webhook. The URL can be defined with `SMTP_TEAMS_WEBHOOK_URL`.
 
 = 1.2.0 =
 
