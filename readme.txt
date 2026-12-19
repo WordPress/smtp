@@ -74,7 +74,7 @@ The plugin sends through the SendLayer API, not over SMTP, so it also works on h
 
 1. In Microsoft Entra ID, register an app and add the delegated _Mail.Send_ permission of Microsoft Graph.
 2. Create a client secret and get a refresh token for the account that sends the email, with the `Mail.Send` and `offline_access` scopes.
-3. Under _Tools > SMTP_, pick _Microsoft 365 / Outlook (Graph API)_ and enter the tenant, client ID, client secret and refresh token, or define the `SMTP_MICROSOFT_*` constants in `wp-config.php`.
+3. Under _Tools > SMTP_, pick _Microsoft 365 / Outlook_ and enter the tenant, client ID, client secret and refresh token, or define the `SMTP_MICROSOFT_*` constants in `wp-config.php`.
 
 Microsoft sends from the account of the refresh token, or from an alias it may send as. Because it uses the Graph API, it does not depend on SMTP AUTH.
 

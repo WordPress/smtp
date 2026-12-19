@@ -148,7 +148,8 @@ class Microsoft {
 	 */
 	public function get_provider(): array {
 		return array(
-			'label'       => __( 'Microsoft 365 / Outlook (Graph API)', 'smtp' ),
+			'label'       => __( 'Microsoft 365 / Outlook', 'smtp' ),
+			'description' => __( 'Send through a Microsoft 365 or Outlook account. Uses the Microsoft Graph API, so you need an app registered in Microsoft Entra ID.', 'smtp' ),
 			'required'    => array( 'microsoft_client_id', 'microsoft_client_secret', 'microsoft_refresh_token' ),
 			'fields'      => array(
 				'microsoft_tenant'        => array(
