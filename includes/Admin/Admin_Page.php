@@ -297,7 +297,7 @@ class Admin_Page {
 	/**
 	 * Renders the checkbox that reveals the fields of the sending limits section.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	public function render_limits_section() {
 		Field_Renderer::render_limits_toggle( $this->settings );

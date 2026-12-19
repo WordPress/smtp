@@ -36,7 +36,7 @@ class Log_Repository {
 	 * Name of the transient that stops several requests from creating the table at once, and
 	 * delays the next attempt after a failure.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	const UPGRADE_LOCK = 'smtp_db_upgrade_lock';
 
@@ -175,7 +175,7 @@ class Log_Repository {
 	 *
 	 * Uses SHOW COLUMNS instead of SHOW TABLES, which does not list temporary tables.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @return bool Whether the table exists.
 	 */
