@@ -292,6 +292,7 @@ class Admin_Page {
 		wp_enqueue_script( 'smtp-provider-fields', plugins_url( 'assets/js/provider-fields.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
 		// After provider-fields.js, which enables the fields of the selected provider on load.
 		wp_enqueue_script( 'smtp-fields', plugins_url( 'assets/js/fields.js', $this->main_file ), array( 'smtp-provider-fields' ), WP_SMTP_VERSION, true );
+		wp_enqueue_script( 'smtp-saved-secrets', plugins_url( 'assets/js/saved-secrets.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
 	}
 
 	/**
