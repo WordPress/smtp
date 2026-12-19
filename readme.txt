@@ -176,7 +176,8 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Multiple connections: add mailboxes with their own provider, credentials, From address and sending limits, and pick one per email with `wp_smtp_mail()` or the `smtp_connection_for_email` filter. The existing settings become the default connection.
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
-* New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
+* New Google provider: send through a Google account with OAuth 2.0 and the Gmail API.
+* The provider select shows plain service names, and a short description below it explains how the selected provider sends and what it needs.
 * Administrators can delete email log entries from the Email log tab: a Delete row action, a bulk Delete action and a Clear log button.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
 * WP-CLI: delete a saved password with `wp smtp settings set --remove-secret=password`.

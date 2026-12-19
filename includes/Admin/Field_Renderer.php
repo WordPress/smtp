@@ -325,6 +325,39 @@ class Field_Renderer {
 	}
 
 	/**
+	 * Renders the provider select, with the description of each provider below it.
+	 *
+	 * The descriptions of the providers that are not selected are hidden, and
+	 * assets/js/provider-fields.js shows the one of the selected provider.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string            $current  Slug of the selected provider.
+	 * @param Provider_Registry $registry Provider registry.
+	 */
+	public static function render_provider_select( string $current, Provider_Registry $registry ) {
+		$providers = $registry->get_all();
+		?>
+		<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]" aria-describedby="smtp-provider-description">
+			<?php foreach ( $providers as $slug => $provider ) : ?>
+				<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
+					<?php echo esc_html( $provider['label'] ); ?>
+				</option>
+			<?php endforeach; ?>
+		</select>
+		<div id="smtp-provider-description">
+			<?php foreach ( $providers as $slug => $provider ) : ?>
+				<?php if ( '' !== $provider['description'] ) : ?>
+					<p class="description<?php echo $current === $slug ? '' : ' hidden'; ?>" style="max-width: 600px;" data-smtp-provider-description="<?php echo esc_attr( $slug ); ?>">
+						<?php echo esc_html( $provider['description'] ); ?>
+					</p>
+				<?php endif; ?>
+			<?php endforeach; ?>
+		</div>
+		<?php
+	}
+
+	/**
 	 * Renders the note that a field is defined by a constant.
 	 *
 	 * @since 1.3.0

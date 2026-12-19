@@ -43,6 +43,7 @@ class Werkmail {
 	public function get_provider(): array {
 		return array(
 			'label'       => __( 'Werkmail', 'smtp' ),
+			'description' => __( 'Send through your Werkmail account over SMTP, with its username and password.', 'smtp' ),
 			'required'    => array( 'werkmail_username', 'werkmail_password' ),
 			'fields'      => array(
 				'werkmail_port'     => array(

@@ -91,11 +91,42 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 		$this->assertSame( '__return_true', $provider['send'] );
 	}
 
+	public function test_built_in_providers_have_a_description() {
+		foreach ( Provider_Registry::BUILT_IN as $slug ) {
+			$provider = $this->registry->get( $slug );
+
+			$this->assertIsArray( $provider, $slug );
+			$this->assertNotSame( '', $provider['description'], $slug );
+			$this->assertStringNotContainsString( 'API', $provider['label'], $slug );
+		}
+	}
+
+	public function test_description_defaults_to_an_empty_string() {
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['nodesc']  = array(
+					'label' => 'No description',
+					'send'  => '__return_true',
+				);
+				$providers['baddesc'] = array(
+					'label'       => 'Bad description',
+					'send'        => '__return_true',
+					'description' => array( 'not a string' ),
+				);
+				return $providers;
+			}
+		);
+
+		$this->assertSame( '', $this->registry->get( 'nodesc' )['description'] );
+		$this->assertSame( '', $this->registry->get( 'baddesc' )['description'] );
+	}
+
 	public function test_google_is_registered_as_an_api_provider() {
 		$provider = $this->registry->get( 'google' );
 
 		$this->assertIsArray( $provider );
-		$this->assertSame( 'Google (Gmail API)', $provider['label'] );
+		$this->assertSame( 'Google', $provider['label'] );
 		$this->assertNull( $provider['configure'] );
 		$this->assertTrue( is_callable( $provider['send'] ) );
 		$this->assertSame( array( 'google_client_id', 'google_client_secret', 'google_refresh_token' ), $provider['required'] );
@@ -108,7 +139,7 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 		$provider = $this->registry->get( 'brevo' );
 
 		$this->assertIsArray( $provider );
-		$this->assertSame( 'Brevo (API)', $provider['label'] );
+		$this->assertSame( 'Brevo', $provider['label'] );
 		$this->assertNull( $provider['configure'] );
 		$this->assertTrue( is_callable( $provider['send'] ) );
 		$this->assertSame( array( 'brevo_api_key' ), $provider['required'] );
@@ -120,7 +151,7 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 		$provider = $this->registry->get( 'sendlayer' );
 
 		$this->assertIsArray( $provider );
-		$this->assertSame( 'SendLayer (API)', $provider['label'] );
+		$this->assertSame( 'SendLayer', $provider['label'] );
 		$this->assertNull( $provider['configure'] );
 		$this->assertTrue( is_callable( $provider['send'] ) );
 		$this->assertSame( array( 'sendlayer_api_key' ), $provider['required'] );
