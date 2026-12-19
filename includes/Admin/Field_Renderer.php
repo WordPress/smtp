@@ -180,6 +180,11 @@ class Field_Renderer {
 					name="<?php echo esc_attr( $name ); ?>"
 					value=""
 					autocomplete="new-password"
+					<?php
+					if ( $has_saved_secret ) {
+						self::render_saved_secret_attributes();
+					}
+					?>
 					<?php self::render_dependencies( $field ); ?>
 					<?php disabled( $disabled ); ?><?php echo $data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped when built. ?>
 				/>
@@ -273,6 +278,27 @@ class Field_Renderer {
 		</fieldset>
 		<?php
 	}
+
+	/**
+	 * Prints the attributes that fill an empty password field with dots when a value is saved.
+	 *
+	 * The dots are a background image, not a value or a placeholder, so the secret is never printed and
+	 * screen readers do not announce them. assets/js/saved-secrets.js hides them while the field has
+	 * focus or a new value.
+	 *
+	 * @since 1.3.0
+	 */
+	public static function render_saved_secret_attributes() {
+		$dots = '';
+		for ( $i = 0; $i < 8; $i++ ) {
+			$dots .= '<circle cx="' . ( 4 + $i * 9 ) . '" cy="4" r="3"/>';
+		}
+		$svg   = '<svg xmlns="http://www.w3.org/2000/svg" width="76" height="8"><g fill="#50575e">' . $dots . '</g></svg>';
+		$style = 'background-image: url("data:image/svg+xml,' . rawurlencode( $svg ) . '"); background-repeat: no-repeat; background-position: 9px center;';
+
+		echo ' data-smtp-saved-secret style="' . esc_attr( $style ) . '"';
+	}
+
 
 	/**
 	 * Renders a checkbox wrapped in its label.

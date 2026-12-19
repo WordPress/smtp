@@ -180,6 +180,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * The provider select shows plain service names, and a short description below it explains how the selected provider sends and what it needs.
 * Administrators can delete email log entries from the Email log tab: a Delete row action, a bulk Delete action and a Clear log button.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
+* Password and alert secret fields show a row of dots inside the box when a value is stored, so they no longer look empty. The saved value is still never printed.
 * WP-CLI: delete a saved password with `wp smtp settings set --remove-secret=password`.
 * Every configured alert channel has its own test button, so you can test a channel before you switch it on.
 * Failure alerts are now sent in the background through WP-Cron, so a slow channel no longer delays the page where the email failed. Sites where WP-Cron does not run can use the `smtp_alert_background` filter.
