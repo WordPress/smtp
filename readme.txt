@@ -2,7 +2,7 @@
 
 Contributors:      wordpressdotorg
 Tested up to:      7.2
-Stable tag:        1.2.0
+Stable tag:        1.3.0
 Requires at least: 6.3
 Requires PHP:      7.4
 License:           GPLv2 or later
@@ -196,11 +196,11 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Alerts tab: get a Telegram message from your own bot when an email fails to send. The bot token can be defined with `SMTP_TELEGRAM_BOT_TOKEN`.
 * New Microsoft provider: send through Microsoft 365 or Outlook.com with the Graph API and OAuth 2.0.
 * Alerts tab: get a Microsoft Teams message when an email fails to send, through a Workflows webhook. The URL can be defined with `SMTP_TEAMS_WEBHOOK_URL`.
+* Providers can declare their sending limits (per second, minute, hour and day, and concurrency). Administrators can override them, and other plugins read them with `wp_smtp_get_rate_limits()` or the `smtp_rate_limits` filter.
 
 = 1.2.0 =
 
 * Initial release, maintained by the WordPress Plugins Team and the community.
 * Settings of the previous SMTP plugin are imported automatically.
 * Alerts tab: get notified on Slack when an email fails to send.
-* Providers can declare their sending limits (per second, minute, hour and day, and concurrency). Administrators can override them, and other plugins read them with `wp_smtp_get_rate_limits()` or the `smtp_rate_limits` filter.
 * With authentication on, mail goes through SMTP only once a username and password are saved. Until then, the default mailer and From address are kept.
