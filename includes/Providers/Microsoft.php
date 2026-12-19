@@ -9,6 +9,7 @@ namespace WordPress\SMTP\Providers;
 
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
+use WordPress\SMTP\Settings;
 
 /**
  * Sends email through the Microsoft Graph API with OAuth 2.0, for Microsoft 365 and Outlook.com.
@@ -84,6 +85,14 @@ class Microsoft {
 	const CRON_TIMEOUT = 30;
 
 	/**
+	 * Action fired when the cron event can not renew a refresh token.
+	 *
+	 * @since 1.3.0
+	 */
+	const REFRESH_FAILED_HOOK = 'smtp_microsoft_token_refresh_failed';
+
+
+	/**
 	 * Stores the refresh tokens issued by Microsoft.
 	 *
 	 * @since 1.3.0
@@ -110,6 +119,24 @@ class Microsoft {
 	public function __construct( ?Credentials $credentials = null, ?Connections $connections = null ) {
 		$this->credentials = $credentials ?? new Credentials();
 		$this->connections = $connections;
+	}
+
+	/**
+	 * Registers the cron event and the pruning of refresh tokens no connection uses any more.
+	 *
+	 * Tokens are pruned when a connection is deleted, switched to another provider or given another
+	 * client ID, and every day by the cron event.
+	 *
+	 * @since 1.3.0
+	 */
+	public function add_hooks() {
+		add_action( self::REFRESH_HOOK, array( $this, 'refresh_tokens' ) );
+
+		// Not on changes of the secrets: those happen in the middle of a save, and every token exchange
+		// writes one. A replaced refresh token is pruned by the next cron event instead.
+		foreach ( array( Settings::OPTION, Connections::OPTION ) as $option ) {
+			add_action( 'update_option_' . $option, array( $this, 'prune_tokens' ) );
+		}
 	}
 
 	/**
@@ -207,7 +234,7 @@ class Microsoft {
 				/* translators: 1: HTTP status code, 2: error message returned by Microsoft */
 				__( 'Microsoft refused the email (HTTP %1$d): %2$s', 'smtp' ),
 				$code,
-				self::get_error_message( $response )
+				$this->redact( self::get_error_message( $response ), $values )
 			)
 		);
 	}
@@ -258,6 +285,8 @@ class Microsoft {
 			return $cached;
 		}
 
+		$refresh_token = $this->get_refresh_token( $values );
+
 		$response = wp_remote_post(
 			self::get_token_url( $values ),
 			array(
@@ -266,7 +295,7 @@ class Microsoft {
 					'grant_type'    => 'refresh_token',
 					'client_id'     => (string) $values['microsoft_client_id'],
 					'client_secret' => (string) $values['microsoft_client_secret'],
-					'refresh_token' => $this->get_refresh_token( $values ),
+					'refresh_token' => $refresh_token,
 					'scope'         => self::SCOPE,
 				),
 			)
@@ -286,12 +315,12 @@ class Microsoft {
 					/* translators: 1: HTTP status code, 2: error message returned by Microsoft */
 					__( 'Microsoft did not issue an access token (HTTP %1$d): %2$s', 'smtp' ),
 					$code,
-					self::get_error_message( $response )
+					$this->redact( self::get_error_message( $response ), $values )
 				)
 			);
 		}
 
-		if ( isset( $body['refresh_token'] ) && is_string( $body['refresh_token'] ) && '' !== $body['refresh_token'] ) {
+		if ( isset( $body['refresh_token'] ) && is_string( $body['refresh_token'] ) && '' !== $body['refresh_token'] && $refresh_token !== $body['refresh_token'] ) {
 			$this->credentials->set( $this->get_refresh_token_key( $values ), $body['refresh_token'] );
 		}
 
@@ -309,8 +338,9 @@ class Microsoft {
 	 * Renews the refresh token of every connection that sends through Microsoft.
 	 *
 	 * Runs daily from the cron event, so the token never stays unused long enough to expire.
-	 * Connections that share the same credentials are renewed once. A refused token is left as it
-	 * is: the next email fails with the error of Microsoft, which the log and the alerts report.
+	 * Connections that share the same credentials are renewed once. When Microsoft refuses a token,
+	 * the `smtp_microsoft_token_refresh_failed` action reports it, which sends a failure alert.
+	 * Refresh tokens no connection uses any more are pruned afterwards.
 	 *
 	 * @since 1.3.0
 	 */
@@ -334,7 +364,59 @@ class Microsoft {
 			}
 
 			$renewed[ $key ] = true;
-			$this->get_access_token( $values, self::CRON_TIMEOUT, true );
+			$result          = $this->get_access_token( $values, self::CRON_TIMEOUT, true );
+			if ( is_wp_error( $result ) ) {
+				$error = new \WP_Error(
+					'smtp_microsoft_token_refresh',
+					sprintf(
+						/* translators: 1: connection name, 2: error message */
+						__( 'The daily renewal of the Microsoft refresh token of the "%1$s" connection failed, so its emails will fail too. %2$s', 'smtp' ),
+						$this->connections->get_label( $id ),
+						$result->get_error_message()
+					)
+				);
+
+				/**
+				 * Fires when the daily renewal of a Microsoft refresh token fails.
+				 *
+				 * The plugin sends a failure alert through the active alert channels.
+				 *
+				 * @since 1.3.0
+				 *
+				 * @param \WP_Error $error         Error.
+				 * @param string    $connection_id Connection ID.
+				 */
+				do_action( 'smtp_microsoft_token_refresh_failed', $error, $id );
+			}
+		}
+
+		$this->prune_tokens();
+	}
+
+	/**
+	 * Deletes the stored refresh tokens that no Microsoft connection uses any more.
+	 *
+	 * A stored token can send email as its account for up to about 90 days, so it does not stay
+	 * after its connection is deleted, switched to another provider, or given new credentials.
+	 *
+	 * @since 1.3.0
+	 */
+	public function prune_tokens() {
+		if ( null === $this->connections ) {
+			return;
+		}
+
+		$used = array();
+
+		foreach ( $this->connections->get_ids() as $id ) {
+			$settings = $this->connections->get_settings( $id );
+			if ( null !== $settings && 'microsoft' === $settings->get_provider_slug() ) {
+				$used[] = $this->get_refresh_token_key( $settings->get_provider_values() );
+			}
+		}
+
+		foreach ( array_diff( $this->credentials->get_keys( self::REFRESH_TOKEN_PREFIX ), $used ) as $key ) {
+			$this->credentials->delete( $key );
 		}
 	}
 
@@ -355,8 +437,9 @@ class Microsoft {
 	/**
 	 * Returns the key of the secret that holds the newest refresh token of a set of credentials.
 	 *
-	 * The key depends on the configured refresh token, so a new token in the settings or in
-	 * `SMTP_MICROSOFT_REFRESH_TOKEN` starts over from it.
+	 * The key depends on the client ID and the configured refresh token, so a new token in the
+	 * settings or in `SMTP_MICROSOFT_REFRESH_TOKEN` starts over from it. It does not depend on the
+	 * tenant: changing it, for example from `common` to the tenant ID, keeps the newest token.
 	 *
 	 * @since 1.3.0
 	 *
@@ -364,7 +447,7 @@ class Microsoft {
 	 * @return string Secret key.
 	 */
 	private function get_refresh_token_key( array $values ): string {
-		return self::REFRESH_TOKEN_PREFIX . md5( self::get_credentials_id( $values ) );
+		return self::REFRESH_TOKEN_PREFIX . md5( (string) ( $values['microsoft_client_id'] ?? '' ) . '|' . (string) ( $values['microsoft_refresh_token'] ?? '' ) );
 	}
 
 	/**
@@ -391,6 +474,31 @@ class Microsoft {
 	 */
 	private function get_token_transient( array $values ): string {
 		return self::TOKEN_TRANSIENT_PREFIX . md5( self::get_credentials_id( $values ) );
+	}
+
+	/**
+	 * Removes the refresh tokens from a message, in case Microsoft repeats one in an error.
+	 *
+	 * The mailer only redacts the configured token, not the newest one stored by the plugin.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $message Message.
+	 * @param array  $values  Resolved field values.
+	 * @return string Message without the tokens.
+	 */
+	private function redact( string $message, array $values ): string {
+		$tokens = array();
+
+		foreach ( array_unique( array( $this->get_refresh_token( $values ), (string) ( $values['microsoft_refresh_token'] ?? '' ) ) ) as $token ) {
+			if ( '' !== $token ) {
+				$tokens[] = $token;
+				$tokens[] = rawurlencode( $token );
+				$tokens[] = urlencode( $token ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.urlencode_urlencode -- Form bodies encode the token with urlencode().
+			}
+		}
+
+		return str_replace( array_unique( $tokens ), '[redacted]', $message );
 	}
 
 	/**

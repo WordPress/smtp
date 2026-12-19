@@ -454,6 +454,164 @@ class Microsoft_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'microsoft_client_secret', 'microsoft_refresh_token' ), array_keys( get_option( Credentials::OPTION ) ) );
 	}
 
+	private function configure_default_connection( string $refresh_token = 'refresh-token', string $tenant = 'tenant-id' ): Credentials {
+		update_option(
+			Settings::OPTION,
+			array(
+				'provider'            => 'microsoft',
+				'microsoft_tenant'    => $tenant,
+				'microsoft_client_id' => 'client-id',
+			)
+		);
+		$credentials = new Credentials();
+		$credentials->set( 'microsoft_client_secret', 'client-secret' );
+		$credentials->set( 'microsoft_refresh_token', $refresh_token );
+
+		return $credentials;
+	}
+
+	private function make_microsoft( Credentials $credentials ): Microsoft {
+		$registry = new Provider_Registry();
+
+		return new Microsoft( $credentials, new Connections( $registry, $credentials, new Settings( $registry, $credentials ) ) );
+	}
+
+	private function get_rotated_keys(): array {
+		return ( new Credentials() )->get_keys( Microsoft::REFRESH_TOKEN_PREFIX );
+	}
+
+	public function test_a_new_tenant_keeps_the_rotated_refresh_token() {
+		$this->responses[ $this->token_url ] = array( $this->token_response( 'access-1', 'refresh-token-2' ) );
+		$this->send();
+
+		$other_tenant                     = self::values();
+		$other_tenant['microsoft_tenant'] = 'contoso.onmicrosoft.com';
+		$other_url                        = Microsoft::get_token_url( $other_tenant );
+		$this->responses[ $other_url ]    = array( $this->token_response( 'access-2' ) );
+		$this->send( $other_tenant );
+
+		$requests = $this->get_requests( $other_url );
+		$this->assertCount( 1, $requests );
+		$this->assertSame( 'refresh-token-2', $requests[0]['args']['body']['refresh_token'] );
+	}
+
+	public function test_refresh_tokens_reports_a_failed_renewal() {
+		$credentials                         = $this->configure_default_connection();
+		$this->responses[ $this->token_url ] = array( self::response( 400, array( 'error' => 'invalid_client' ) ) );
+
+		$reported = array();
+		add_action(
+			'smtp_microsoft_token_refresh_failed',
+			static function ( $error, $id ) use ( &$reported ) {
+				$reported[] = array( $error, $id );
+			},
+			10,
+			2
+		);
+
+		$this->make_microsoft( $credentials )->refresh_tokens();
+
+		$this->assertCount( 1, $reported );
+		$this->assertInstanceOf( WP_Error::class, $reported[0][0] );
+		$this->assertSame( 'smtp_microsoft_token_refresh', $reported[0][0]->get_error_code() );
+		$this->assertStringContainsString( 'invalid_client', $reported[0][0]->get_error_message() );
+		$this->assertStringContainsString( 'Default', $reported[0][0]->get_error_message() );
+	}
+
+	public function test_refresh_tokens_reports_nothing_when_the_renewal_works() {
+		$credentials = $this->configure_default_connection();
+		$reported    = 0;
+		add_action(
+			'smtp_microsoft_token_refresh_failed',
+			static function () use ( &$reported ) {
+				++$reported;
+			}
+		);
+
+		$this->make_microsoft( $credentials )->refresh_tokens();
+
+		$this->assertSame( 0, $reported );
+	}
+
+	public function test_the_daily_renewal_prunes_a_replaced_refresh_token() {
+		$credentials                         = $this->configure_default_connection();
+		$this->responses[ $this->token_url ] = array(
+			$this->token_response( 'access-1', 'refresh-token-2' ),
+			$this->token_response( 'access-2', 'new-rotated' ),
+		);
+		$microsoft                           = $this->make_microsoft( $credentials );
+
+		$microsoft->refresh_tokens();
+		$this->assertCount( 1, $this->get_rotated_keys() );
+
+		$credentials->set( 'microsoft_refresh_token', 'new-refresh-token' );
+		$microsoft->refresh_tokens();
+
+		$keys = $this->get_rotated_keys();
+		$this->assertCount( 1, $keys );
+		$this->assertSame( 'new-rotated', $credentials->get( $keys[0] ) );
+	}
+
+	public function test_switching_to_another_provider_prunes_the_rotated_refresh_token() {
+		$credentials                         = $this->configure_default_connection();
+		$this->responses[ $this->token_url ] = array( $this->token_response( 'access-1', 'refresh-token-2' ) );
+		$microsoft                           = $this->make_microsoft( $credentials );
+		$microsoft->refresh_tokens();
+		$this->assertCount( 1, $this->get_rotated_keys() );
+
+		$microsoft->add_hooks();
+		update_option( Settings::OPTION, array( 'provider' => 'smtp' ) );
+
+		$this->assertSame( array(), $this->get_rotated_keys() );
+	}
+
+	public function test_deleting_a_connection_prunes_its_rotated_refresh_token() {
+		$credentials = new Credentials();
+		Connections::store_settings(
+			'outlook',
+			array(
+				'provider'            => 'microsoft',
+				'microsoft_tenant'    => 'tenant-id',
+				'microsoft_client_id' => 'client-id',
+			)
+		);
+		$credentials->set( Connections::get_secret_prefix( 'outlook' ) . 'microsoft_client_secret', 'client-secret' );
+		$credentials->set( Connections::get_secret_prefix( 'outlook' ) . 'microsoft_refresh_token', 'refresh-token' );
+
+		$this->responses[ $this->token_url ] = array( $this->token_response( 'access-1', 'refresh-token-2' ) );
+		$registry                            = new Provider_Registry();
+		$connections                         = new Connections( $registry, $credentials, new Settings( $registry, $credentials ) );
+		$microsoft                           = new Microsoft( $credentials, $connections );
+		$microsoft->refresh_tokens();
+		$this->assertCount( 1, $this->get_rotated_keys() );
+
+		$microsoft->add_hooks();
+		$connections->delete( 'outlook' );
+
+		$this->assertSame( array(), $this->get_rotated_keys() );
+	}
+
+	public function test_a_rotated_refresh_token_echoed_by_microsoft_is_redacted() {
+		$this->responses[ $this->token_url ] = array(
+			$this->token_response( 'access-1', 'rotated-secret-token' ),
+			self::response(
+				400,
+				array(
+					'error'             => 'invalid_grant',
+					'error_description' => 'Token rotated-secret-token was revoked.',
+				)
+			),
+		);
+		$this->send();
+		delete_transient( Microsoft::TOKEN_TRANSIENT_PREFIX . md5( 'tenant-id|client-id|refresh-token' ) );
+
+		list( $sent, $mailer ) = $this->send();
+
+		$this->assertFalse( $sent );
+		$this->assertStringNotContainsString( 'rotated-secret-token', $mailer->ErrorInfo );
+		$this->assertStringContainsString( '[redacted]', $mailer->ErrorInfo );
+	}
+
 	public function test_refresh_tokens_does_nothing_without_connections() {
 		$this->microsoft->refresh_tokens();
 

@@ -78,7 +78,7 @@ The plugin sends through the SendLayer API, not over SMTP, so it also works on h
 
 Microsoft sends from the account of the refresh token, or from an alias it may send as. Because it uses the Graph API, it does not depend on SMTP AUTH.
 
-Microsoft replaces the refresh token every time it is used, and an unused one expires after about 90 days. The plugin stores the newest one and renews it once a day, so the token you entered is only needed again if you change it. Emails sent through Graph are saved in the Sent Items folder of the account, and Graph accepts messages of up to 4 MB, so attachments larger than about 3 MB are refused.
+Microsoft replaces the refresh token every time it is used, and an unused one expires after about 90 days. The plugin stores the newest one in the database, also when the credentials are defined with constants, and renews it once a day, so the token you entered is only needed again if you change it. If the daily renewal fails, for example because the client secret expired, the alert channels report it. A stored token is deleted when its connection is deleted, switched to another provider or given a new token. Emails sent through Graph are saved in the Sent Items folder of the account, and Graph accepts messages of up to 4 MB, so attachments larger than about 3 MB are refused.
 
 = How do I get alerts on WhatsApp? =
 

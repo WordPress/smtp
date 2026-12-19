@@ -75,7 +75,8 @@ class Plugin_Main {
 		$mailer = new Mailer( $settings, $registry, $tracker, $connections );
 		$mailer->add_hooks();
 
-		add_action( Microsoft::REFRESH_HOOK, array( new Microsoft( $credentials, $connections ), 'refresh_tokens' ) );
+		$microsoft = new Microsoft( $credentials, $connections );
+		$microsoft->add_hooks();
 
 		$log_settings = new Log_Settings();
 
@@ -89,6 +90,7 @@ class Plugin_Main {
 
 		$alert_dispatcher = new Alert_Dispatcher( $alert_settings );
 		$alert_dispatcher->add_hooks();
+		add_action( Microsoft::REFRESH_FAILED_HOOK, array( $alert_dispatcher, 'handle_failure' ) );
 
 		// Sites updating from the 1.x plugin never run the activation hook, and cron or front-end
 		// requests send mail without admin_init. Priority 0 creates the table before most mail is sent.

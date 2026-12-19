@@ -167,6 +167,18 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'refresh_tokens' ), $methods );
 	}
 
+	public function test_a_failed_renewal_of_a_microsoft_token_sends_an_alert() {
+		$callbacks = $GLOBALS['wp_filter'][ Microsoft::REFRESH_FAILED_HOOK ]->callbacks[10] ?? array();
+		$methods   = array();
+		foreach ( $callbacks as $callback ) {
+			if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof Alert_Dispatcher ) {
+				$methods[] = $callback['function'][1];
+			}
+		}
+
+		$this->assertSame( array( 'handle_failure' ), $methods );
+	}
+
 	public function test_schedule_purge_does_not_duplicate_the_event() {
 		$plugin_main = new Plugin_Main( WP_SMTP_MAIN_FILE );
 
