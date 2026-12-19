@@ -185,6 +185,8 @@ class Field_Renderer {
 				/>
 				<?php
 				if ( $has_saved_secret ) {
+					self::render_saved_secret_badge();
+
 					$remove_id = $id . '-remove';
 					?>
 					<p>
@@ -271,6 +273,23 @@ class Field_Renderer {
 				</div>
 			<?php endforeach; ?>
 		</fieldset>
+		<?php
+	}
+
+	/**
+	 * Renders the badge shown next to a password field that has a saved value.
+	 *
+	 * The field itself stays empty, so the secret is never printed. The badge is only a visual cue: it is
+	 * hidden from screen readers, which already announce the saved note of the description.
+	 *
+	 * @since 1.3.0
+	 */
+	public static function render_saved_secret_badge() {
+		?>
+		<span class="smtp-secret-saved" aria-hidden="true" style="display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; color: #008a20; vertical-align: middle;">
+			<span class="dashicons dashicons-yes-alt"></span>
+			<?php esc_html_e( 'Saved', 'smtp' ); ?>
+		</span>
 		<?php
 	}
 

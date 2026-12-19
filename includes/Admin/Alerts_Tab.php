@@ -329,6 +329,7 @@ class Alerts_Tab {
 								<?php disabled( $locked ); ?>
 							/>
 							<?php if ( '' !== $value && ! $locked ) : ?>
+								<?php Field_Renderer::render_saved_secret_badge(); ?>
 								<p>
 									<label for="<?php echo esc_attr( $field_id . '-remove' ); ?>">
 										<input type="checkbox" id="<?php echo esc_attr( $field_id . '-remove' ); ?>" name="<?php echo esc_attr( $name . '[remove_secrets][' . $key . ']' ); ?>" value="1" />
