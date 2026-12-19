@@ -12,7 +12,10 @@ namespace WordPress\SMTP;
  *
  * A provider is an array with the following keys:
  *
- * - `label` (string): Human readable name.
+ * - `label` (string): Human readable name, shown in the provider select. Keep it to the name of the
+ *   service, without technical details such as "API".
+ * - `description` (string): Optional. One sentence shown below the provider select when the provider is
+ *   selected, for example how it sends and what the user needs. Since 1.3.0.
  * - `fields` (array): Settings fields, keyed by field key. Each field accepts `label`, `type`
  *   (`text`, `number`, `email`, `password`, `select`, `checkbox`), `default`, `options` (for
  *   `select`), `description`, `constant` (name of a constant that overrides the value), `max`
@@ -93,6 +96,7 @@ class Provider_Registry {
 			$provider['required']    = isset( $provider['required'] ) && is_array( $provider['required'] ) ? $provider['required'] : array();
 			$provider['required_if'] = isset( $provider['required_if'] ) && is_array( $provider['required_if'] ) ? $provider['required_if'] : array();
 			$provider['rate_limits'] = Rate_Limits::normalize( $provider['rate_limits'] ?? array() );
+			$provider['description'] = isset( $provider['description'] ) && is_string( $provider['description'] ) ? $provider['description'] : '';
 
 			$valid[ $slug ] = $provider;
 		}
@@ -143,6 +147,7 @@ class Provider_Registry {
 	private function get_generic_provider(): array {
 		return array(
 			'label'       => __( 'Generic SMTP', 'smtp' ),
+			'description' => __( 'Send through the SMTP server of your host or email service, with its host, port and credentials.', 'smtp' ),
 			'required'    => array( 'host' ),
 			'required_if' => array(
 				'username' => 'auth',
