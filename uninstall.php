@@ -34,6 +34,7 @@ $smtp_uninstall_site = static function () {
 
 	wp_clear_scheduled_hook( 'smtp_purge_logs' );
 	wp_clear_scheduled_hook( 'smtp_microsoft_refresh_tokens' );
+	wp_unschedule_hook( 'smtp_send_alert' );
 
 	// Cached Google and Microsoft access tokens. Their names depend on the credentials, and they
 	// expire within the hour anyway, also when an object cache keeps them out of the options table.

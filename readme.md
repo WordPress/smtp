@@ -33,6 +33,8 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 | `SMTP_SLACK_WEBHOOK_URL` | Slack webhook URL (Alerts tab) |
 | `SMTP_WHATSAPP_ACCESS_TOKEN` | WhatsApp access token (Alerts tab) |
 | `SMTP_TWILIO_SECRET` | Twilio API key secret or Auth Token (Alerts tab) |
+| `SMTP_DISCORD_WEBHOOK_URL` | Discord webhook URL (Alerts tab) |
+| `SMTP_WEBHOOK_URL` | Webhook URL (Alerts tab) |
 
 ## Adding a provider
 
@@ -305,6 +307,7 @@ Use `--remove-secret=password` to delete a saved password. It accepts the keys o
 | `smtp_timeout` | Seconds to wait for the SMTP server to connect and to answer each command. Default `15`. A value of `0` or less keeps the PHPMailer default of 300 seconds. |
 | `smtp_alert_channels` | Add alert channels. Receives an array of `WordPress\SMTP\Alerts\Alert_Channel` instances. |
 | `smtp_alert_enabled` | Return `false` to skip the alert for a failed email. Receives `$enabled` and the `Alert`. |
+| `smtp_alert_background` | Return `false` to send the alert right away instead of through WP-Cron. Receives `$background` and the channel ID. |
 | `smtp_alert_throttle` | Minimum number of seconds between two alerts on the same channel. Default `900`. Receives `$seconds` and the channel ID. `0` sends an alert for every failure. |
 
 ## Migration from the legacy plugin
@@ -330,18 +333,21 @@ Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table wit
 
 ## Alerts
 
-The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook), WhatsApp (Meta WhatsApp Cloud API), Twilio SMS, Discord (channel webhook) and Telegram (bot message).
+The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook), WhatsApp (Meta WhatsApp Cloud API), Twilio SMS, Discord (channel webhook), Telegram (bot message) and a generic webhook.
 
 - Every channel has its own _Send failure alerts via_ switch (all off by default), and several can be on at once. Only the fields of the channels that are switched on are shown, and each one receives alerts once it is configured. The fields of the channels that are off are kept.
-- The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL and the Telegram bot token are stored as secrets through `Credentials` and never printed back.
-- They can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET`, `SMTP_DISCORD_WEBHOOK_URL` and `SMTP_TELEGRAM_BOT_TOKEN` constants in `wp-config.php` instead, which locks the field. Alerts still need the channel to be switched on in the tab.
+- The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL, the Telegram bot token and the generic webhook URL are stored as secrets through `Credentials` and never printed back.
+- They can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET`, `SMTP_DISCORD_WEBHOOK_URL`, `SMTP_TELEGRAM_BOT_TOKEN` and `SMTP_WEBHOOK_URL` constants in `wp-config.php` instead, which locks the field. Alerts still need the channel to be switched on in the tab.
 - WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 3 numbers. A success means the API accepted the message, not that it was delivered.
 - Twilio SMS sends one plain text message of at most 306 characters to each of up to 3 numbers, without the log link. It signs in with an API key, or with the Account SID and Auth Token. A success means Twilio accepted the message, not that it was delivered.
 - Discord messages cannot mention anyone: the text is escaped and `allowed_mentions` is empty. Webhooks of forum channels (with a thread) are not supported.
 - Telegram sends the alert to one chat: a user, a group or a channel. The user must start the bot first, and a channel must have the bot as an administrator.
+- The generic webhook posts a versioned JSON payload to an `https` URL. The URL must be public and answer without a redirect. See [Webhook payload](#webhook-payload).
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
+- Alerts are sent in the background through WP-Cron (the `smtp_send_alert` event), so a slow channel does not delay the request where the email failed. On a site with few visits an alert can arrive late. The test alert is sent right away.
+- With `DISABLE_WP_CRON` set, a server cron job must run the due events, otherwise alerts are not sent. Return `false` from `smtp_alert_background` to send them right away instead.
 - When an alert cannot be delivered, the error is shown in the tab. It never triggers another alert.
-- The message contains the error, the recipients and the subject (the same metadata as the email log). Slack messages also link to the failed entries of the log.
+- The message contains the error, the recipients and the subject (the same metadata as the email log). Slack, WhatsApp, Discord, Telegram and the webhook also include a link to the failed entries of the log.
 
 Add a channel by implementing `WordPress\SMTP\Alerts\Alert_Channel` and registering it:
 
@@ -353,9 +359,54 @@ add_filter( 'smtp_alert_channels', function ( $channels ) {
 } );
 ```
 
+The IDs `slack`, `discord` and `webhook` are taken by the built-in channels.
+
 A channel declares its fields (`text`, `url` or `password`), sanitizes them, says whether it is configured and delivers an `Alert`. It must never use `wp_mail()`.
 
 A field can name a `constant`. When it is defined, it overrides the saved value and locks the field. The value of a constant is not passed to `sanitize_settings()`, so `is_configured()` has to validate it.
+
+### Webhook payload
+
+The _Webhook_ channel sends a `POST` request with a JSON body and the `User-Agent` `WordPress-SMTP/{version}`:
+
+```json
+{
+	"version": 1,
+	"event": "failure",
+	"time": "2026-01-15T10:30:00+00:00",
+	"site": {
+		"name": "My Site",
+		"url": "https://example.com/"
+	},
+	"email": {
+		"error": "SMTP connect() failed.",
+		"recipients": [ "jane@example.com" ],
+		"subject": "Your order"
+	},
+	"failures": 1,
+	"log_url": "https://example.com/wp-admin/tools.php?page=smtp&tab=log&status=failed"
+}
+```
+
+| Key | Type | Value |
+| --- | --- | --- |
+| `version` | integer | Payload version, `1`. |
+| `event` | string | `failure` for a failed email, `test` for a test alert. |
+| `time` | string | Time of the event, ISO 8601 in UTC. |
+| `site.name`, `site.url` | string | Name and home URL of the site. |
+| `email.error` | string | Error message. |
+| `email.recipients` | array of strings | Recipients of the failed email. |
+| `email.subject` | string | Subject of the failed email. |
+| `failures` | integer | Failed emails reported by this alert, counting the ones since the previous alert. |
+| `log_url` | string | Failed entries of the email log. |
+
+A test alert has the same keys. Its `email.error`, `email.subject` and `log_url` are empty strings, `email.recipients` is an empty array and `failures` is `1`, so check `event` before you count failures.
+
+New keys can be added without changing `version`, so ignore the keys you do not know. Removing a key, renaming it or changing its type raises `version`.
+
+- Any 2xx answer counts as delivered. Redirects are not followed, and the request times out after 5 seconds.
+- The request is not signed. Keep the URL secret, as anyone who has it can post to it.
+- The URL must use `https`. WordPress blocks local and private addresses and ports other than 443, 80 and 8080. To reach a service you host yourself on a private IPv4 address or another port, still over `https`, allow it with the core `http_request_host_is_external` and `http_allowed_safe_ports` filters.
 
 ## Development
 
