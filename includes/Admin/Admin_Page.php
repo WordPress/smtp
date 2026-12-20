@@ -388,16 +388,7 @@ class Admin_Page {
 	 * @since 1.2.0
 	 */
 	public function render_provider_field() {
-		$current = $this->settings->get_provider_slug();
-		?>
-		<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]">
-			<?php foreach ( $this->registry->get_all() as $slug => $provider ) : ?>
-				<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
-					<?php echo esc_html( $provider['label'] ); ?>
-				</option>
-			<?php endforeach; ?>
-		</select>
-		<?php
+		Field_Renderer::render_provider_select( $this->settings->get_provider_slug(), $this->registry );
 	}
 
 	/**

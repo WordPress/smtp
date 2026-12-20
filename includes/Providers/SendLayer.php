@@ -34,7 +34,8 @@ class SendLayer {
 	 */
 	public function get_provider(): array {
 		return array(
-			'label'       => __( 'SendLayer (API)', 'smtp' ),
+			'label'       => __( 'SendLayer', 'smtp' ),
+			'description' => __( 'Send through your SendLayer account. Uses the SendLayer API, so you only need an API key.', 'smtp' ),
 			'required'    => array( 'sendlayer_api_key' ),
 			'fields'      => array(
 				'sendlayer_api_key' => array(

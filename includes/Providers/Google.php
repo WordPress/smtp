@@ -49,7 +49,8 @@ class Google {
 	 */
 	public function get_provider(): array {
 		return array(
-			'label'       => __( 'Google (Gmail API)', 'smtp' ),
+			'label'       => __( 'Google', 'smtp' ),
+			'description' => __( 'Send through a Gmail or Google Workspace account. Uses the Gmail API, so you need a Google Cloud project.', 'smtp' ),
 			'required'    => array( 'google_client_id', 'google_client_secret', 'google_refresh_token' ),
 			'fields'      => array(
 				'google_client_id'     => array(
