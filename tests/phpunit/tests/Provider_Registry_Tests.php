@@ -164,7 +164,7 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 		$provider = $this->registry->get( 'microsoft' );
 
 		$this->assertIsArray( $provider );
-		$this->assertSame( 'Microsoft 365 / Outlook (Graph API)', $provider['label'] );
+		$this->assertSame( 'Microsoft 365 / Outlook', $provider['label'] );
 		$this->assertNull( $provider['configure'] );
 		$this->assertTrue( is_callable( $provider['send'] ) );
 		$this->assertSame( array( 'microsoft_client_id', 'microsoft_client_secret', 'microsoft_refresh_token' ), $provider['required'] );
