@@ -259,7 +259,7 @@ npm run test-php -- --filter Settings_Tests::test_sanitize_is_idempotent
 
 ## Release Process
 
-Current version: `1.2.0` (declared in the `smtp.php` header and the `WP_SMTP_VERSION` constant).
+Current version: `1.3.0` (declared in the `smtp.php` header and the `WP_SMTP_VERSION` constant).
 
 1. Bump the version in the `smtp.php` header (`Version:`), and the `WP_SMTP_VERSION` constant in `smtp.php`. Keep both locations in sync.
 2. Check every `@since` tag against the version actually being released. The version a contributor wrote when opening a PR can be wrong by release time (for example `@since 1.2.1` in a PR, but the release ships as `1.3.0`). Search with `grep -rnE "@since" --include=*.php smtp.php uninstall.php includes/` (also search `n.e.x.t`, `NEXT`, `x.x.x`, `TBD`) and:
