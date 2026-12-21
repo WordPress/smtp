@@ -7,10 +7,13 @@
 
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Settings;
+use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Privacy;
+use WordPress\SMTP\Provider_Registry;
+use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Alerts\Fake_Channel;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
@@ -160,6 +163,56 @@ class Privacy_Tests extends WP_UnitTestCase {
 
 		$this->assertTrue( $result['items_removed'] );
 		$this->assertSame( array( 'Kept' ), wp_list_pluck( $this->get_logged_entries(), 'subject' ) );
+	}
+
+	/**
+	 * @dataProvider data_site_addresses
+	 */
+	public function test_an_address_of_the_site_is_only_searched_in_the_recipients( $field, $column ) {
+		update_option( 'smtp_settings', array( $field => 'Owner@example.com' ) );
+		$this->log_with( array( $column => 'Site <owner@example.com>' ), 'Sent by the site' );
+		$this->log_with( array( 'cc' => 'owner@example.com' ), 'Sent to the owner' );
+
+		$privacy = $this->privacy_with_connections();
+		$export  = $privacy->export( 'owner@example.com', 1 );
+		$privacy->erase( 'owner@example.com', 1 );
+
+		$this->assertCount( 1, $export['data'] );
+		$this->assertSame( array( 'Sent by the site' ), wp_list_pluck( $this->get_logged_entries(), 'subject' ) );
+	}
+
+	public function data_site_addresses() {
+		return array(
+			'From'     => array( 'from_email', 'from_address' ),
+			'Reply-To' => array( 'reply_to', 'reply_to' ),
+		);
+	}
+
+	public function test_the_from_of_an_extra_connection_is_only_searched_in_the_recipients() {
+		update_option(
+			Connections::OPTION,
+			array(
+				'news' => array(
+					'label'    => 'News',
+					'settings' => array( 'from_email' => 'news@example.com' ),
+				),
+			)
+		);
+		$this->log_with( array( 'from_address' => 'news@example.com' ) );
+
+		$this->assertSame( array(), $this->privacy_with_connections()->export( 'news@example.com', 1 )['data'] );
+	}
+
+	private function privacy_with_connections(): Privacy {
+		$registry    = new Provider_Registry();
+		$credentials = new Credentials();
+
+		return new Privacy(
+			$this->repository,
+			new Alert_Settings( new Alert_Channel_Registry(), $credentials ),
+			null,
+			new Connections( $registry, $credentials, new Settings( $registry, $credentials ) )
+		);
 	}
 
 	public function test_addresses_must_match_a_whole_recipient() {

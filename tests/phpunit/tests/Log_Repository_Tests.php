@@ -416,6 +416,28 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_maybe_upgrade_adds_the_new_columns_in_one_query() {
+		$this->drop_version_3_columns();
+		update_option( Log_Repository::DB_VERSION_OPTION, '2' );
+		delete_transient( Log_Repository::UPGRADE_LOCK );
+
+		$alters  = array();
+		$collect = static function ( $query ) use ( &$alters ) {
+			if ( 0 === stripos( ltrim( $query ), 'ALTER TABLE' ) ) {
+				$alters[] = $query;
+			}
+
+			return $query;
+		};
+		add_filter( 'query', $collect );
+		$this->repository->maybe_upgrade();
+		remove_filter( 'query', $collect );
+
+		$this->assertCount( 1, $alters );
+		$this->assertSame( count( self::VERSION_3_COLUMNS ), substr_count( $alters[0], 'ADD COLUMN' ) );
+		$this->assertSame( '3', get_option( Log_Repository::DB_VERSION_OPTION ) );
+	}
+
 	public function test_maybe_upgrade_does_not_alter_a_table_that_is_up_to_date() {
 		$queries = array();
 		$collect = static function ( $query ) use ( &$queries ) {
