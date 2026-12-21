@@ -51,10 +51,7 @@ class Credentials {
 	 * @param string $value Secret value.
 	 */
 	public function set( string $key, string $value ) {
-		$secrets = get_option( self::OPTION, array() );
-		if ( ! is_array( $secrets ) ) {
-			$secrets = array();
-		}
+		$secrets = self::read_fresh();
 
 		$secrets[ $key ] = $value;
 
@@ -74,15 +71,18 @@ class Credentials {
 			return;
 		}
 
-		$secrets = get_option( self::OPTION, array() );
-		if ( ! is_array( $secrets ) ) {
-			return;
-		}
+		$secrets = self::read_fresh();
+		$count   = count( $secrets );
 
 		foreach ( array_keys( $secrets ) as $key ) {
 			if ( 0 === strpos( (string) $key, $prefix ) ) {
 				unset( $secrets[ $key ] );
 			}
+		}
+
+		// Nothing to delete, or the option is corrupted: leave it as it is.
+		if ( count( $secrets ) === $count ) {
+			return;
 		}
 
 		// Like delete(): the option is deleted once it holds no secret.
@@ -103,9 +103,9 @@ class Credentials {
 	 * @param string $key Secret key.
 	 */
 	public function delete( string $key ) {
-		$secrets = get_option( self::OPTION, array() );
+		$secrets = self::read_fresh();
 
-		if ( ! is_array( $secrets ) || ! array_key_exists( $key, $secrets ) ) {
+		if ( ! array_key_exists( $key, $secrets ) ) {
 			return;
 		}
 
@@ -118,5 +118,48 @@ class Credentials {
 		}
 
 		update_option( self::OPTION, $secrets, false );
+	}
+
+	/**
+	 * Returns the keys of the stored secrets that start with a prefix.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $prefix Key prefix.
+	 * @return string[] Secret keys.
+	 */
+	public function get_keys( string $prefix ): array {
+		$secrets = get_option( self::OPTION, array() );
+		if ( ! is_array( $secrets ) ) {
+			return array();
+		}
+
+		return array_values(
+			array_filter(
+				array_map( 'strval', array_keys( $secrets ) ),
+				static function ( $key ) use ( $prefix ) {
+					return 0 === strpos( $key, $prefix );
+				}
+			)
+		);
+	}
+
+	/**
+	 * Reads the stored secrets from the database, not from the object cache.
+	 *
+	 * Writes change one secret and save all of them. A copy cached earlier in the request, for
+	 * example before a cron event renewed a token or an administrator saved a secret, would put
+	 * back the old values of the others.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return array Secrets keyed by secret key.
+	 */
+	private static function read_fresh(): array {
+		wp_cache_delete( self::OPTION, 'options' );
+
+		$secrets = get_option( self::OPTION, array() );
+
+		return is_array( $secrets ) ? $secrets : array();
 	}
 }

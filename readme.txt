@@ -2,7 +2,7 @@
 
 Contributors:      wordpressdotorg
 Tested up to:      7.2
-Stable tag:        1.2.0
+Stable tag:        1.3.0
 Requires at least: 6.6
 Requires PHP:      7.4
 License:           GPLv2 or later
@@ -19,9 +19,10 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Google (Gmail API):** send through a Google Workspace or Gmail account over the Gmail API with OAuth 2.0, without SMTP passwords.
 * **Brevo:** send through the Brevo API with an API key, also where SMTP ports are blocked.
 * **SendLayer:** send through the SendLayer API with an API key, also where SMTP ports are blocked.
+* **Microsoft 365 / Outlook:** send through the Microsoft Graph API with OAuth 2.0, without SMTP passwords.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` (and `SMTP_LOG_RETENTION_DAYS` for the email log) in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipients (including Cc, Bcc, Reply-To and From), subject, status, error, content type, Message-ID and send time. The message body and attachments are never stored. Entries are deleted after 30 days by default. Change it in the Email log tab, with `SMTP_LOG_RETENTION_DAYS` or `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
-* **Alerts:** get a Slack, WhatsApp, Twilio SMS, Discord or Telegram message when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL and the Telegram bot token can be defined with constants. Developers can add more channels.
+* **Alerts:** get a Slack, WhatsApp, Twilio SMS, Discord, Telegram or Microsoft Teams message, or a webhook request, when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL, the Telegram bot token, the generic webhook URL and the Teams webhook URL can be defined with constants. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong. Credentials are redacted.
 * **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
@@ -68,6 +69,16 @@ The plugin sends through the Brevo API, not over SMTP, so it also works on hosts
 3. Under _Tools > SMTP_, pick _SendLayer (API)_ and enter the API key, or define `SMTP_SENDLAYER_API_KEY` in `wp-config.php`.
 
 The plugin sends through the SendLayer API, not over SMTP, so it also works on hosts that block SMTP ports.
+
+= How do I send through Microsoft 365 or Outlook.com? =
+
+1. In Microsoft Entra ID, register an app and add the delegated _Mail.Send_ permission of Microsoft Graph.
+2. Create a client secret and get a refresh token for the account that sends the email, with the `Mail.Send` and `offline_access` scopes.
+3. Under _Tools > SMTP_, pick _Microsoft 365 / Outlook_ and enter the tenant, client ID, client secret and refresh token, or define the `SMTP_MICROSOFT_*` constants in `wp-config.php`.
+
+Microsoft sends from the account of the refresh token, or from an alias it may send as. Because it uses the Graph API, it does not depend on SMTP AUTH.
+
+Microsoft replaces the refresh token every time it is used, and an unused one expires after about 90 days. The plugin stores the newest one in the database, also when the credentials are defined with constants, and renews it once a day, so the token you entered is only needed again if you change it. If the daily renewal fails, for example because the client secret expired, the alert channels report it. A stored token is deleted when its connection is deleted, switched to another provider or given a new token. Emails sent through Graph are saved in the Sent Items folder of the account, and Graph accepts messages of up to 4 MB, so attachments larger than about 3 MB are refused.
 
 = How do I get alerts on WhatsApp? =
 
@@ -126,9 +137,32 @@ A bot can not write to a person who has not started it. When a group is upgraded
 
 When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Telegram. See the [Telegram Bot Platform terms](https://telegram.org/tos/bot-developers) and the [Telegram Privacy Policy](https://telegram.org/privacy).
 
+= Can alerts go to Zapier, n8n, Make or my own service? =
+
+Yes, through the _Webhook_ channel. It sends each alert as a JSON `POST` request to the URL you give it.
+
+1. Create a webhook trigger in your tool and copy its URL.
+2. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Webhook_ and enter the URL, or define `SMTP_WEBHOOK_URL` in `wp-config.php`.
+3. Save, then send a test alert. It has the same keys as a real alert, with `event` set to `test` and empty email values.
+
+The URL must start with `https://`, point to a public address on port 443, 80 or 8080, and answer without a redirect.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to the service behind your URL. Read its terms and privacy policy. The payload is described on [GitHub](https://github.com/wordpress/smtp).
+
+= How do I get alerts in Microsoft Teams? =
+
+1. In Teams, open the channel, choose _More options_ > _Workflows_ and add the template _Send webhook alerts to a channel_.
+2. Copy the webhook URL of the workflow. It is on `logic.azure.com` or `api.powerplatform.com`. The URLs of the retired Office 365 connectors (`webhook.office.com`) do not work.
+3. Under _Tools > SMTP > Alerts_, switch on _Send failure alerts via Microsoft Teams_ and paste the URL, or define `SMTP_TEAMS_WEBHOOK_URL` in `wp-config.php`.
+4. Save, then send a test alert.
+
+Messages are posted by the Workflows bot, and Teams does not let you change its name or icon. Anyone who has the URL can post in the channel, so keep it private.
+
+When an alert is sent, the site name and URL, the error, the recipients and subject of the failed email and the link to the email log are sent to Microsoft. See the [Microsoft Privacy Statement](https://www.microsoft.com/en-us/privacy/privacystatement).
+
 = Does it support providers that use an HTTP API instead of SMTP? =
 
-Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API), Brevo and SendLayer. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
+Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API), Brevo, SendLayer and Microsoft (Graph API). See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
 
 == Contributing ==
 
@@ -136,19 +170,24 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 == Changelog ==
 
-= 1.3.0 =
+= 1.4.0 =
 
 * Email log: the table is built with DataViews. The columns, status filter, pagination and empty state are unchanged.
 * Email log: the View action shows every stored field of an email, with a hint for common failures.
 * Email log: new entries also keep the Cc, Bcc, Reply-To and From addresses, the content type, the Message-ID and how long sending took. The View action shows them, and the privacy export and eraser find an address in them. The message content is still not stored.
 * WordPress 6.6 is now required.
+
+= 1.3.0 =
+
 * Choose how many days email log entries are kept in the Email log tab, with the `SMTP_LOG_RETENTION_DAYS` constant or with `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
 * Multiple connections: add mailboxes with their own provider, credentials, From address and sending limits, and pick one per email with `wp_smtp_mail()` or the `smtp_connection_for_email` filter. The existing settings become the default connection.
 * Developers can react when an email falls back to the default connection with the `smtp_connection_fallback` action.
 * Developers can add providers that send through an HTTP API instead of SMTP, with the new `send` callback. The email log, alerts and test email work with them too.
-* New Google (Gmail API) provider: send through a Google account with OAuth 2.0.
+* New Google provider: send through a Google account with OAuth 2.0 and the Gmail API.
+* The provider select shows plain service names, and a short description below it explains how the selected provider sends and what it needs.
 * Administrators can delete email log entries from the Email log tab: a Delete row action, a bulk Delete action and a Clear log button.
 * A saved password or alert channel secret can now be removed from the settings screen with the new Remove checkbox.
+* Password and alert secret fields show a row of dots inside the box when a value is stored, so they no longer look empty. The saved value is still never printed.
 * WP-CLI: delete a saved password with `wp smtp settings set --remove-secret=password`.
 * Every configured alert channel has its own test button, so you can test a channel before you switch it on.
 * Failure alerts are now sent in the background through WP-Cron, so a slow channel no longer delays the page where the email failed. Sites where WP-Cron does not run can use the `smtp_alert_background` filter.
@@ -156,18 +195,21 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * The suggested privacy policy text names the service that alerts are sent to.
 * Developers can build alert channels for HTTP APIs on the new `Http_Channel` and `Alert_Message` classes.
 * Alerts tab: get a text message through Twilio when an email fails to send.
+* Alerts tab: send failure alerts as JSON to any webhook, for tools like Zapier, n8n and Make. The channel ID `webhook` is now built in, so a custom channel must use another ID.
 * New Brevo provider: send through the Brevo API with an API key.
-* The Slack webhook URL, the WhatsApp access token, the Twilio secret and the Discord webhook URL can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET` and `SMTP_DISCORD_WEBHOOK_URL` constants in `wp-config.php`. Developers can offer constants for the fields of their own alert channels.
+* The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL and the generic webhook URL can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET`, `SMTP_DISCORD_WEBHOOK_URL` and `SMTP_WEBHOOK_URL` constants in `wp-config.php`. Developers can offer constants for the fields of their own alert channels.
 * Alerts tab: get a Discord message when an email fails to send.
 * New Werkmail provider: send over SMTP through Werkmail, an email service in the European Union.
 * New SendLayer provider: send through the SendLayer API with an API key.
 * Alerts can go to several channels at once: every channel has its own on/off switch, and each one that is switched on and configured receives the alert.
 * Alerts tab: get a Telegram message from your own bot when an email fails to send. The bot token can be defined with `SMTP_TELEGRAM_BOT_TOKEN`.
+* New Microsoft provider: send through Microsoft 365 or Outlook.com with the Graph API and OAuth 2.0.
+* Alerts tab: get a Microsoft Teams message when an email fails to send, through a Workflows webhook. The URL can be defined with `SMTP_TEAMS_WEBHOOK_URL`.
+* Providers can declare their sending limits (per second, minute, hour and day, and concurrency). Administrators can override them, and other plugins read them with `wp_smtp_get_rate_limits()` or the `smtp_rate_limits` filter.
 
 = 1.2.0 =
 
 * Initial release, maintained by the WordPress Plugins Team and the community.
 * Settings of the previous SMTP plugin are imported automatically.
 * Alerts tab: get notified on Slack when an email fails to send.
-* Providers can declare their sending limits (per second, minute, hour and day, and concurrency). Administrators can override them, and other plugins read them with `wp_smtp_get_rate_limits()` or the `smtp_rate_limits` filter.
 * With authentication on, mail goes through SMTP only once a username and password are saved. Until then, the default mailer and From address are kept.
