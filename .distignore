@@ -24,8 +24,6 @@ SECURITY.md
 CONTRIBUTING.md
 tests
 .worktrees
-.claude
-.zcode
 .DS_Store
 phpstan.neon.dist
 phpstan-baseline.neon

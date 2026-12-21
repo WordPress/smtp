@@ -176,6 +176,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Email log: the View action shows every stored field of an email, with a hint for common failures.
 * Email log: new entries also keep the Cc, Bcc, Reply-To and From addresses, the content type, the Message-ID and how long sending took. The View action shows them, and the privacy export and eraser find an address in them. The message content is still not stored.
 * WordPress 6.6 is now required.
+* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array, and the `Log_List_Table` class is removed.
 
 = 1.3.0 =
 
