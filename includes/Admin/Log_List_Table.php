@@ -82,6 +82,7 @@ class Log_List_Table extends \WP_List_Table {
 	 */
 	public function get_columns() {
 		$columns = array(
+			'cb'         => '<input type="checkbox" />',
 			'created_at' => __( 'Date', 'smtp' ),
 			'recipient'  => __( 'To', 'smtp' ),
 			'subject'    => __( 'Subject', 'smtp' ),
@@ -96,6 +97,73 @@ class Log_List_Table extends \WP_List_Table {
 		}
 
 		return $columns;
+	}
+
+	/**
+	 * Returns the bulk actions.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return string[] Labels keyed by action.
+	 */
+	protected function get_bulk_actions() {
+		return array(
+			'delete' => __( 'Delete', 'smtp' ),
+		);
+	}
+
+	/**
+	 * Renders the checkbox of an entry.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $item Log entry.
+	 * @return string Checkbox.
+	 */
+	protected function column_cb( $item ) {
+		return sprintf( '<input type="checkbox" name="email[]" value="%d" />', (int) $item['id'] );
+	}
+
+	/**
+	 * Renders the date, with the Delete row action.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param array $item Log entry.
+	 * @return string Column content.
+	 */
+	protected function column_created_at( $item ) {
+		$local = get_date_from_gmt( $item['created_at'], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) );
+
+		$actions = array(
+			'delete' => sprintf(
+				'<a href="%1$s" class="submitdelete">%2$s</a>',
+				esc_url( Log_Actions::get_delete_url( (int) $item['id'] ) ),
+				esc_html__( 'Delete', 'smtp' )
+			),
+		);
+
+		return esc_html( $local ) . $this->row_actions( $actions );
+	}
+
+	/**
+	 * Renders the Clear log button above the table.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $which `top` or `bottom`.
+	 */
+	protected function extra_tablenav( $which ) {
+		if ( 'top' !== $which || ! $this->has_items() ) {
+			return;
+		}
+
+		printf(
+			'<input type="submit" name="%1$s" class="button" value="%2$s" data-confirm="%3$s" onclick="return confirm(this.dataset.confirm);" />',
+			esc_attr( Log_Actions::CLEAR_ACTION ),
+			esc_attr__( 'Clear log', 'smtp' ),
+			esc_attr__( 'Delete every entry of the email log? This can not be undone.', 'smtp' )
+		);
 	}
 
 	/**
@@ -122,7 +190,7 @@ class Log_List_Table extends \WP_List_Table {
 				esc_url( '' === $status ? $base : add_query_arg( 'status', $status, $base ) ),
 				$status === $current ? ' class="current" aria-current="page"' : '',
 				esc_html( $label ),
-				$this->repository->count( $status )
+				$this->repository->count( array( 'status' => $status ) )
 			);
 		}
 
@@ -133,16 +201,28 @@ class Log_List_Table extends \WP_List_Table {
 	 * Loads the entries for the current page.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Loads the entries that match the search from the request.
+	 * @since 1.4.0 Loads the entries that match the search from the request.
 	 */
 	public function prepare_items() {
 		$status = $this->get_current_status();
 		$search = $this->get_current_search();
-		$total  = $this->repository->count( $status, $search );
+		$total  = $this->repository->count(
+			array(
+				'status' => $status,
+				'search' => $search,
+			)
+		);
 		$paged  = $this->get_pagenum();
 
-		$this->_column_headers = array( $this->get_columns(), array(), array() );
-		$this->items           = $this->repository->get_items( $status, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE, $search );
+		$this->_column_headers = array( $this->get_columns(), array(), array(), 'created_at' );
+		$this->items           = $this->repository->get_items(
+			array(
+				'status'   => $status,
+				'search'   => $search,
+				'per_page' => self::PER_PAGE,
+				'offset'   => ( $paged - 1 ) * self::PER_PAGE,
+			)
+		);
 
 		$this->set_pagination_args(
 			array(
@@ -163,10 +243,6 @@ class Log_List_Table extends \WP_List_Table {
 	 */
 	protected function column_default( $item, $column_name ) {
 		switch ( $column_name ) {
-			case 'created_at':
-				$local = get_date_from_gmt( $item['created_at'], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) );
-				return esc_html( $local );
-
 			case 'status':
 				return esc_html( 'sent' === $item['status'] ? __( 'Sent', 'smtp' ) : __( 'Failed', 'smtp' ) );
 
@@ -189,7 +265,7 @@ class Log_List_Table extends \WP_List_Table {
 	 * Message shown when there are no entries.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Added the message for a search that matches no entry.
+	 * @since 1.4.0 Added the message for a search that matches no entry.
 	 */
 	public function no_items() {
 		if ( '' !== $this->get_current_search() ) {
@@ -255,7 +331,7 @@ class Log_List_Table extends \WP_List_Table {
 	 * Returns the status filter from the request.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Made public, so the search form can keep the filter.
+	 * @since 1.4.0 Made public, so the search form can keep the filter.
 	 *
 	 * @return string `sent`, `failed` or an empty string.
 	 */
@@ -275,7 +351,7 @@ class Log_List_Table extends \WP_List_Table {
 	 * `Name <email>`. The value is escaped where it is printed and bound with `prepare()` in
 	 * the query.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return string Search text, or an empty string when there is none.
 	 */

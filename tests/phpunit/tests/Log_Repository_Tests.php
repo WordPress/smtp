@@ -94,8 +94,8 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'failed' ) );
 
 		$this->assertSame( 3, $this->repository->count() );
-		$this->assertSame( 2, $this->repository->count( 'sent' ) );
-		$this->assertSame( 1, $this->repository->count( 'failed' ) );
+		$this->assertSame( 2, $this->repository->count( array( 'status' => 'sent' ) ) );
+		$this->assertSame( 1, $this->repository->count( array( 'status' => 'failed' ) ) );
 	}
 
 	public function test_count_is_zero_for_an_empty_log() {
@@ -106,7 +106,12 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'First' ) );
 		$this->repository->insert( $this->entry( 'sent', 'Second' ) );
 
-		$items = $this->repository->get_items( '', 10, 0 );
+		$items = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'offset'   => 0,
+			)
+		);
 
 		$this->assertSame( array( 'Second', 'First' ), wp_list_pluck( $items, 'subject' ) );
 	}
@@ -115,7 +120,13 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'Ok' ) );
 		$this->repository->insert( $this->entry( 'failed', 'Bad' ) );
 
-		$items = $this->repository->get_items( 'failed', 10, 0 );
+		$items = $this->repository->get_items(
+			array(
+				'status'   => 'failed',
+				'per_page' => 10,
+				'offset'   => 0,
+			)
+		);
 
 		$this->assertSame( array( 'Bad' ), wp_list_pluck( $items, 'subject' ) );
 	}
@@ -125,22 +136,67 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'Weekly summary', 'carol@example.org' ) );
 		$this->repository->insert( $this->entry( 'failed', 'Order 42', 'dave@example.org', 'Mailbox is full' ) );
 
-		$this->assertSame( array( 'Account details' ), wp_list_pluck( $this->repository->get_items( '', 10, 0, 'bob@example.net' ), 'subject' ) );
-		$this->assertSame( array( 'Weekly summary' ), wp_list_pluck( $this->repository->get_items( '', 10, 0, 'summary' ), 'subject' ) );
-		$this->assertSame( array( 'Order 42' ), wp_list_pluck( $this->repository->get_items( '', 10, 0, 'Mailbox is full' ), 'subject' ) );
+		$this->assertSame(
+			array( 'Account details' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'bob@example.net',
+					)
+				),
+				'subject'
+			)
+		);
+		$this->assertSame(
+			array( 'Weekly summary' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'summary',
+					)
+				),
+				'subject'
+			)
+		);
+		$this->assertSame(
+			array( 'Order 42' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'Mailbox is full',
+					)
+				),
+				'subject'
+			)
+		);
 	}
 
 	public function test_search_returns_no_entry_when_nothing_matches() {
 		$this->repository->insert( $this->entry( 'sent', 'Weekly summary' ) );
 
-		$this->assertSame( array(), $this->repository->get_items( '', 10, 0, 'invoice' ) );
+		$this->assertSame(
+			array(),
+			$this->repository->get_items(
+				array(
+					'per_page' => 10,
+					'offset'   => 0,
+					'search'   => 'invoice',
+				)
+			)
+		);
 	}
 
 	public function test_search_ignores_the_other_columns() {
 		$this->repository->insert( $this->entry( 'sent', 'Hello' ) );
 
-		$this->assertSame( 0, $this->repository->count( '', 'smtp' ) );
-		$this->assertSame( 0, $this->repository->count( '', 'sent' ) );
+		$this->assertSame( 0, $this->repository->count( array( 'search' => 'smtp' ) ) );
+		$this->assertSame( 0, $this->repository->count( array( 'search' => 'sent' ) ) );
 	}
 
 	public function test_count_matches_the_search() {
@@ -148,18 +204,47 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'Monthly summary' ) );
 		$this->repository->insert( $this->entry( 'failed', 'Invoice', 'to@example.org', 'Mailbox is full' ) );
 
-		$this->assertSame( 2, $this->repository->count( '', 'summary' ) );
-		$this->assertSame( 1, $this->repository->count( 'failed', 'mailbox' ) );
-		$this->assertSame( 0, $this->repository->count( '', 'nothing like this' ) );
+		$this->assertSame( 2, $this->repository->count( array( 'search' => 'summary' ) ) );
+		$this->assertSame(
+			1,
+			$this->repository->count(
+				array(
+					'status' => 'failed',
+					'search' => 'mailbox',
+				)
+			)
+		);
+		$this->assertSame( 0, $this->repository->count( array( 'search' => 'nothing like this' ) ) );
 	}
 
 	public function test_search_combines_with_the_status_filter() {
 		$this->repository->insert( $this->entry( 'sent', 'Summary' ) );
 		$this->repository->insert( $this->entry( 'failed', 'Summary' ) );
 
-		$this->assertSame( 2, $this->repository->count( '', 'Summary' ) );
-		$this->assertSame( 1, $this->repository->count( 'failed', 'Summary' ) );
-		$this->assertSame( array( 'failed' ), wp_list_pluck( $this->repository->get_items( 'failed', 10, 0, 'Summary' ), 'status' ) );
+		$this->assertSame( 2, $this->repository->count( array( 'search' => 'Summary' ) ) );
+		$this->assertSame(
+			1,
+			$this->repository->count(
+				array(
+					'status' => 'failed',
+					'search' => 'Summary',
+				)
+			)
+		);
+		$this->assertSame(
+			array( 'failed' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'status'   => 'failed',
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'Summary',
+					)
+				),
+				'status'
+			)
+		);
 	}
 
 	public function test_search_treats_percent_and_underscore_as_text() {
@@ -168,16 +253,64 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'first_name' ) );
 		$this->repository->insert( $this->entry( 'sent', 'firstXname' ) );
 
-		$this->assertSame( array( 'Save 100% today' ), wp_list_pluck( $this->repository->get_items( '', 10, 0, '100%' ), 'subject' ) );
-		$this->assertSame( array( 'first_name' ), wp_list_pluck( $this->repository->get_items( '', 10, 0, 'first_name' ), 'subject' ) );
+		$this->assertSame(
+			array( 'Save 100% today' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => '100%',
+					)
+				),
+				'subject'
+			)
+		);
+		$this->assertSame(
+			array( 'first_name' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'first_name',
+					)
+				),
+				'subject'
+			)
+		);
 	}
 
 	public function test_search_handles_quotes_and_backslashes() {
 		$this->repository->insert( $this->entry( 'sent', 'Re: "Quarterly" report' ) );
 		$this->repository->insert( $this->entry( 'sent', 'Backup at C:\Temp' ) );
 
-		$this->assertSame( array( 'Re: "Quarterly" report' ), wp_list_pluck( $this->repository->get_items( '', 10, 0, '"Quarterly"' ), 'subject' ) );
-		$this->assertSame( array( 'Backup at C:\Temp' ), wp_list_pluck( $this->repository->get_items( '', 10, 0, 'C:\Temp' ), 'subject' ) );
+		$this->assertSame(
+			array( 'Re: "Quarterly" report' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => '"Quarterly"',
+					)
+				),
+				'subject'
+			)
+		);
+		$this->assertSame(
+			array( 'Backup at C:\Temp' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'C:\Temp',
+					)
+				),
+				'subject'
+			)
+		);
 	}
 
 	public function test_search_paginates_the_matches() {
@@ -186,10 +319,22 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 			$this->repository->insert( $this->entry( 'sent', "Invoice {$i}" ) );
 		}
 
-		$first_page  = $this->repository->get_items( '', 2, 0, 'Summary' );
-		$second_page = $this->repository->get_items( '', 2, 2, 'Summary' );
+		$first_page  = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 0,
+				'search'   => 'Summary',
+			)
+		);
+		$second_page = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 2,
+				'search'   => 'Summary',
+			)
+		);
 
-		$this->assertSame( 5, $this->repository->count( '', 'Summary' ) );
+		$this->assertSame( 5, $this->repository->count( array( 'search' => 'Summary' ) ) );
 		$this->assertSame( array( 'Summary 5', 'Summary 4' ), wp_list_pluck( $first_page, 'subject' ) );
 		$this->assertSame( array( 'Summary 3', 'Summary 2' ), wp_list_pluck( $second_page, 'subject' ) );
 	}
@@ -198,8 +343,16 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'One' ) );
 		$this->repository->insert( $this->entry( 'failed', 'Two' ) );
 
-		$this->assertSame( 2, $this->repository->count( '', '' ) );
-		$this->assertCount( 2, $this->repository->get_items( '', 10, 0, '' ) );
+		$this->assertSame( 2, $this->repository->count() );
+		$this->assertCount(
+			2,
+			$this->repository->get_items(
+				array(
+					'per_page' => 10,
+					'offset'   => 0,
+				)
+			)
+		);
 	}
 
 	public function test_get_items_paginates() {
@@ -207,9 +360,24 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 			$this->repository->insert( $this->entry( 'sent', "Mail {$i}" ) );
 		}
 
-		$first_page  = $this->repository->get_items( '', 2, 0 );
-		$second_page = $this->repository->get_items( '', 2, 2 );
-		$last_page   = $this->repository->get_items( '', 2, 4 );
+		$first_page  = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 0,
+			)
+		);
+		$second_page = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 2,
+			)
+		);
+		$last_page   = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 4,
+			)
+		);
 
 		$this->assertSame( array( 'Mail 5', 'Mail 4' ), wp_list_pluck( $first_page, 'subject' ) );
 		$this->assertSame( array( 'Mail 3', 'Mail 2' ), wp_list_pluck( $second_page, 'subject' ) );
@@ -271,6 +439,53 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		add_filter( 'query', $break );
 		$suppress = $wpdb->suppress_errors();
 		$result   = $this->repository->purge( -1 );
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+
+		$this->assertFalse( $result );
+	}
+
+	public function test_clear_deletes_every_entry_in_batches() {
+		global $wpdb;
+
+		$table  = $this->repository->get_table_name();
+		$values = implode( ',', array_fill( 0, Log_Repository::PURGE_BATCH_SIZE + 1, "(NOW(), 'to@example.org', 'Mail', 'sent', '', 'smtp')" ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$wpdb->query( "INSERT INTO {$table} (created_at, recipient, subject, status, error, provider) VALUES {$values}" );
+
+		$deletes = array();
+		$record  = static function ( $query ) use ( &$deletes ) {
+			if ( 0 === stripos( $query, 'DELETE' ) ) {
+				$deletes[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $record );
+		$deleted = $this->repository->clear();
+		remove_filter( 'query', $record );
+
+		$this->assertSame( Log_Repository::PURGE_BATCH_SIZE + 1, $deleted );
+		$this->assertCount( 2, $deletes );
+		$this->assertStringContainsString( 'LIMIT', $deletes[0] );
+		$this->assertStringNotContainsString( 'TRUNCATE', implode( ' ', $deletes ) );
+		$this->assertSame( 0, $this->repository->count() );
+	}
+
+	public function test_clear_returns_zero_for_an_empty_log() {
+		$this->assertSame( 0, $this->repository->clear() );
+	}
+
+	public function test_clear_returns_false_when_a_query_fails() {
+		global $wpdb;
+
+		$this->repository->insert( $this->entry() );
+
+		$break = static function ( $query ) {
+			return 0 === stripos( $query, 'DELETE' ) ? 'DELETE FROM smtp_no_such_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors();
+		$result   = $this->repository->clear();
 		$wpdb->suppress_errors( $suppress );
 		remove_filter( 'query', $break );
 

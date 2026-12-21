@@ -9,6 +9,7 @@ use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\CLI\Command;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
@@ -93,6 +94,36 @@ class Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'smtp.example.com', $rows['host']['value'] );
 		$this->assertSame( 'database', $rows['host']['source'] );
 		$this->assertSame( 'no', $rows['auth']['value'] );
+	}
+
+	public function test_status_reports_the_log_retention_and_its_source() {
+		$rows = $this->get_status_rows();
+
+		$this->assertSame( '30', $rows['log_retention_days']['value'] );
+		$this->assertSame( 'default', $rows['log_retention_days']['source'] );
+
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 0 ) );
+		WP_CLI::reset();
+
+		$rows = $this->get_status_rows();
+
+		$this->assertSame( '0', $rows['log_retention_days']['value'] );
+		$this->assertSame( 'database', $rows['log_retention_days']['source'] );
+	}
+
+	public function test_status_reports_the_effective_log_retention() {
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
+		add_filter(
+			'smtp_log_retention_days',
+			static function () {
+				return 5;
+			}
+		);
+
+		$rows = $this->get_status_rows();
+
+		$this->assertSame( '5', $rows['log_retention_days']['value'] );
+		$this->assertSame( 'filter', $rows['log_retention_days']['source'] );
 	}
 
 	public function test_status_never_prints_the_password() {

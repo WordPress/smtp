@@ -36,7 +36,7 @@ class Log_Repository {
 	 * Name of the transient that stops several requests from creating the table at once, and
 	 * delays the next attempt after a failure.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	const UPGRADE_LOCK = 'smtp_db_upgrade_lock';
 
@@ -175,7 +175,7 @@ class Log_Repository {
 	 *
 	 * Uses SHOW COLUMNS instead of SHOW TABLES, which does not list temporary tables.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @return bool Whether the table exists.
 	 */
@@ -194,22 +194,34 @@ class Log_Repository {
 	 * Returns a page of log entries, newest first.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Added the `$search` argument.
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status   Status to filter by, or an empty string for all.
-	 * @param int    $per_page Entries per page.
-	 * @param int    $offset   Offset.
-	 * @param string $search   Optional. Text to look for in the recipient, subject and error columns. Default empty.
+	 * @param array $args {
+	 *     Query arguments.
+	 *
+	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
+	 *     @type string $search   Optional. Text to look for in the recipient, subject and error columns.
+	 *     @type int    $per_page Optional. Entries per page. Default 20.
+	 *     @type int    $offset   Optional. Offset. Default 0.
+	 * }
 	 * @return array[] Entries.
 	 */
-	public function get_items( string $status, int $per_page, int $offset, string $search = '' ): array {
+	public function get_items( array $args = array() ): array {
 		global $wpdb;
 
-		$table                  = $this->get_table_name();
-		list( $where, $values ) = $this->get_where( $status, $search );
+		$args = wp_parse_args(
+			$args,
+			array(
+				'per_page' => 20,
+				'offset'   => 0,
+			)
+		);
 
-		$values[] = $per_page;
-		$values[] = $offset;
+		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $args );
+
+		$values[] = (int) $args['per_page'];
+		$values[] = (int) $args['offset'];
 
 		$items = $wpdb->get_results(
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per filter value, plus limit and offset.
@@ -227,17 +239,16 @@ class Log_Repository {
 	 * Counts log entries.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Added the `$search` argument.
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status Status to filter by, or an empty string for all.
-	 * @param string $search Optional. Text to look for in the recipient, subject and error columns. Default empty.
+	 * @param array $args Optional. `status` and `search`, see get_items().
 	 * @return int Number of entries.
 	 */
-	public function count( string $status = '', string $search = '' ): int {
+	public function count( array $args = array() ): int {
 		global $wpdb;
 
 		$table                  = $this->get_table_name();
-		list( $where, $values ) = $this->get_where( $status, $search );
+		list( $where, $values ) = $this->get_where( $args );
 
 		$query = "SELECT COUNT(*) FROM {$table}{$where}";
 
@@ -255,14 +266,16 @@ class Log_Repository {
 	 * partial address or subject is enough. `esc_like()` keeps `%` and `_` typed by the user
 	 * literal instead of turning them into wildcards.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
-	 * @param string $status Status to filter by, or an empty string for all.
-	 * @param string $search Text to look for in the recipient, subject and error columns, or an empty string for all.
+	 * @param array $args Query arguments, see get_items().
 	 * @return array{0: string, 1: string[]} Clause with its leading `WHERE` (empty when nothing is filtered), and the values.
 	 */
-	private function get_where( string $status, string $search ): array {
+	private function get_where( array $args ): array {
 		global $wpdb;
+
+		$status = (string) ( $args['status'] ?? '' );
+		$search = (string) ( $args['search'] ?? '' );
 
 		$conditions = array();
 		$values     = array();
@@ -386,12 +399,43 @@ class Log_Repository {
 	public function purge( int $days ) {
 		global $wpdb;
 
-		$cutoff  = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
+		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
+
+		return $this->delete_in_batches( $wpdb->prepare( 'created_at < %s', $cutoff ), 'created_at, id' );
+	}
+
+	/**
+	 * Deletes every entry.
+	 *
+	 * Uses the same batches as the purge, instead of a `TRUNCATE` or one unbounded `DELETE`.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return int|false Number of deleted entries, or false when a query failed.
+	 */
+	public function clear() {
+		return $this->delete_in_batches( '1=1', 'id' );
+	}
+
+	/**
+	 * Deletes the entries that match a condition, one batch at a time.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $where Prepared SQL condition.
+	 * @param string $order Columns to order by. A fixed order keeps the batches safe under statement based replication.
+	 * @return int|false Number of deleted entries, or false when a query failed.
+	 */
+	private function delete_in_batches( string $where, string $order ) {
+		global $wpdb;
+
 		$table   = $this->get_table_name();
 		$deleted = 0;
 
 		do {
-			$count = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s ORDER BY created_at, id LIMIT %d", $cutoff, self::PURGE_BATCH_SIZE ) );
+			// The condition is prepared by the caller and the order is a fixed string.
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$count = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE {$where} ORDER BY {$order} LIMIT %d", self::PURGE_BATCH_SIZE ) );
 
 			if ( false === $count ) {
 				return false;
