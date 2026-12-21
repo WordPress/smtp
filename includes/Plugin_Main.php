@@ -16,6 +16,7 @@ use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Dispatcher;
 use WordPress\SMTP\Alerts\Alert_Settings;
+use WordPress\SMTP\CLI\Alerts_Command;
 use WordPress\SMTP\CLI\Command;
 use WordPress\SMTP\CLI\Settings_Command;
 use WordPress\SMTP\Providers\Microsoft;
@@ -120,7 +121,7 @@ class Plugin_Main {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			$this->register_cli_commands( $settings, $registry, $tracker, $log_settings );
+			$this->register_cli_commands( $settings, $registry, $tracker, $log_settings, $alert_settings );
 		}
 	}
 
@@ -128,17 +129,21 @@ class Plugin_Main {
 	 * Registers the WP-CLI commands.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Registers `wp smtp alerts`, and accepts the alert settings.
 	 *
-	 * @param Settings          $settings Settings.
-	 * @param Provider_Registry $registry Provider registry.
-	 * @param Delivery_Tracker  $tracker  Delivery tracker.
-	 * @param Log_Settings|null $log_settings Optional. Log settings. Default the stored settings.
+	 * @param Settings            $settings       Settings.
+	 * @param Provider_Registry   $registry       Provider registry.
+	 * @param Delivery_Tracker    $tracker        Delivery tracker.
+	 * @param Log_Settings|null   $log_settings   Optional. Log settings. Default the stored settings.
+	 * @param Alert_Settings|null $alert_settings Optional. Alert settings. Default the stored settings.
 	 */
-	public function register_cli_commands( Settings $settings, Provider_Registry $registry, Delivery_Tracker $tracker, ?Log_Settings $log_settings = null ) {
-		$log_settings = $log_settings ?? new Log_Settings();
+	public function register_cli_commands( Settings $settings, Provider_Registry $registry, Delivery_Tracker $tracker, ?Log_Settings $log_settings = null, ?Alert_Settings $alert_settings = null ) {
+		$log_settings   = $log_settings ?? new Log_Settings();
+		$alert_settings = $alert_settings ?? new Alert_Settings( new Alert_Channel_Registry(), new Credentials() );
 
 		\WP_CLI::add_command( 'smtp', new Command( $settings, new Test_Email( $settings, $tracker ), $log_settings ) );
 		\WP_CLI::add_command( 'smtp settings', new Settings_Command( $settings, $registry, null, $log_settings ) );
+		\WP_CLI::add_command( 'smtp alerts', new Alerts_Command( $alert_settings ) );
 	}
 
 	/**
