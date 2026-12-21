@@ -214,13 +214,11 @@ class Credentials_Tests extends WP_UnitTestCase {
 		$credentials->rename( 'old', 'new' );
 		$credentials->rename( 'missing', 'new' );
 
-		$this->assertSame( array( 'new' ), $credentials->get_keys( '' ) );
-		$this->assertSame( 'first', $credentials->get( 'new' ) );
+		$this->assertSame( array( 'new' => 'first' ), get_option( Credentials::OPTION ) );
 
 		$credentials->set( 'old', 'stale' );
 		$credentials->rename( 'old', 'new' );
 
-		$this->assertSame( array( 'new' ), $credentials->get_keys( '' ) );
-		$this->assertSame( 'first', $credentials->get( 'new' ) );
+		$this->assertSame( array( 'new' => 'first' ), get_option( Credentials::OPTION ) );
 	}
 }
