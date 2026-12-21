@@ -29,6 +29,8 @@ class Protected_Emails_Tests extends WP_UnitTestCase {
 			'personal data'       => array( 'https://example.org/wp-content/uploads/wp-personal-data-exports/export.zip' ),
 			'network admin email' => array( 'https://example.org/wp-admin/network/settings.php?network_admin_hash=abc' ),
 			'recovery mode'       => array( 'https://example.org/wp-login.php?action=enter_recovery_mode&rm_token=abc&rm_key=def' ),
+			'encoded redirect'    => array( 'https://track.example.com/?url=https%3A%2F%2Fexample.org%2Fwp-login.php%3Faction%3Drp%26key%3Dabc' ),
+			'multisite welcome'   => array( "Username: jane\nPassword: secret\nLog in here: https://example.org/wp-login.php" ),
 			'upper case'          => array( 'https://example.org/wp-login.php?ACTION=RP&KEY=abc' ),
 		);
 	}

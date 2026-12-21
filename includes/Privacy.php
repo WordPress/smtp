@@ -151,10 +151,14 @@ class Privacy {
 				'from_address' => __( 'From', 'smtp' ),
 			);
 
+			$received = false;
+
 			foreach ( $address_fields as $column => $label ) {
 				$own = self::get_own_recipient( (string) ( $entry[ $column ] ?? '' ), (string) $email );
 
 				if ( '' !== $own ) {
+					$received = $received || in_array( $column, array( 'recipient', 'cc', 'bcc' ), true );
+
 					$rows[] = array(
 						'name'  => $label,
 						'value' => $own,
@@ -175,8 +179,9 @@ class Privacy {
 				'value' => $entry['error'],
 			);
 
-			// The message is only there when the Store email content setting kept it.
-			if ( Log_Repository::CONTENT_STORED === ( $entry['content_status'] ?? '' ) && '' !== (string) ( $entry['message'] ?? '' ) ) {
+			// The message is only there when the Store email content setting kept it, and only for the people
+			// it was sent to. A From or Reply-To address, such as the one of the site, must not get it.
+			if ( $received && Log_Repository::CONTENT_STORED === ( $entry['content_status'] ?? '' ) && '' !== (string) ( $entry['message'] ?? '' ) ) {
 				$rows[] = array(
 					'name'  => __( 'Message', 'smtp' ),
 					'value' => $entry['message'],
@@ -246,9 +251,18 @@ class Privacy {
 
 		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the Cc, Bcc, Reply-To and From addresses, the subject, the content type, the Message-ID, how long sending took, whether the email was sent, and the error message when it was not.', 'smtp' );
 
-		$text .= ' ' . ( Log_Settings::CONTENT_OFF === $this->settings->get_content_mode()
-			? __( 'The message content and attachments are not stored. If message content was stored earlier, it stays until its log entry is deleted.', 'smtp' )
-			: __( 'The message content is stored too, for all emails or for failed emails only, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' ) );
+		switch ( $this->settings->get_content_mode() ) {
+			case Log_Settings::CONTENT_ALL:
+				$content = __( 'The message content of every email is stored too, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' );
+				break;
+			case Log_Settings::CONTENT_FAILED:
+				$content = __( 'The message content of emails that fail to send is stored too, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' );
+				break;
+			default:
+				$content = __( 'The message content and attachments are not stored. If message content was stored earlier, it stays until its log entry is deleted.', 'smtp' );
+		}
+
+		$text .= ' ' . $content;
 
 		if ( $days > 0 ) {
 			$text .= "\n\n" . sprintf(
@@ -273,6 +287,7 @@ class Privacy {
 				_n( 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to this external service: %s.', 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to these external services: %s.', count( $services ), 'smtp' ),
 				implode( wp_get_list_item_separator(), $services )
 			);
+			$text .= "\n\n" . __( 'The alert can also include the site name, the site URL and a link to the email log.', 'smtp' );
 		}
 
 		return $text;
@@ -296,7 +311,7 @@ class Privacy {
 		foreach ( explode( ',', $recipient ) as $part ) {
 			$part  = trim( $part );
 			$lower = strtolower( $part );
-			if ( $lower === $email || false !== strpos( $lower, '<' . $email . '>' ) ) {
+			if ( $lower === $email || substr( $lower, -strlen( $email ) - 2 ) === '<' . $email . '>' ) {
 				$own[] = $part;
 			}
 		}

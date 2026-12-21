@@ -102,7 +102,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$fields = $GLOBALS['wp_settings_fields'][ Admin_Page::PAGE_SLUG ];
 
-		$this->assertSame( array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'google_client_id', 'google_client_secret', 'google_refresh_token', 'brevo_api_key', 'werkmail_port', 'werkmail_username', 'werkmail_password', 'sendlayer_api_key' ), array_keys( $fields['smtp_connection'] ) );
+		$this->assertSame( array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'google_client_id', 'google_client_secret', 'google_refresh_token', 'brevo_api_key', 'werkmail_port', 'werkmail_username', 'werkmail_password', 'sendlayer_api_key', 'microsoft_tenant', 'microsoft_client_id', 'microsoft_client_secret', 'microsoft_refresh_token' ), array_keys( $fields['smtp_connection'] ) );
 		$this->assertSame( array( 'from_email', 'from_name' ), array_keys( $fields['smtp_sender'] ) );
 		$this->assertSame( array( 'reply_to', 'return_path' ), array_keys( $fields['smtp_replies'] ) );
 	}
@@ -594,6 +594,18 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/<option value="off"\s+selected=\'selected\'>Off<\/option>/', $html );
 		$this->assertStringContainsString( '<option value="failed" >Failed emails only</option>', $html );
 		$this->assertStringContainsString( '<option value="all" >All emails</option>', $html );
+	}
+
+	public function test_the_log_tab_says_what_is_stored() {
+		$this->assertStringContainsString( 'the message body and attachments are never stored', $this->render( 'log' ) );
+
+		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );
+		$this->assertStringContainsString( 'the message body of failed emails are logged', $this->render( 'log' ) );
+
+		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+		$html = $this->render( 'log' );
+		$this->assertStringContainsString( 'the message body of every email are logged', $html );
+		$this->assertStringNotContainsString( 'the message body and attachments are never stored', $html );
 	}
 
 	public function test_the_log_tab_shows_the_saved_content_mode() {

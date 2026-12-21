@@ -301,6 +301,7 @@ class Admin_Page {
 		wp_enqueue_script( 'smtp-provider-fields', plugins_url( 'assets/js/provider-fields.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
 		// After provider-fields.js, which enables the fields of the selected provider on load.
 		wp_enqueue_script( 'smtp-fields', plugins_url( 'assets/js/fields.js', $this->main_file ), array( 'smtp-provider-fields' ), WP_SMTP_VERSION, true );
+		wp_enqueue_script( 'smtp-saved-secrets', plugins_url( 'assets/js/saved-secrets.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
 
 		if ( 'log' === $this->get_current_tab() ) {
 			$this->enqueue_log_assets();
@@ -381,7 +382,7 @@ class Admin_Page {
 	/**
 	 * Renders the checkbox that reveals the fields of the sending limits section.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	public function render_limits_section() {
 		Field_Renderer::render_limits_toggle( $this->settings );
@@ -489,16 +490,7 @@ class Admin_Page {
 	 * @since 1.2.0
 	 */
 	public function render_provider_field() {
-		$current = $this->settings->get_provider_slug();
-		?>
-		<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]">
-			<?php foreach ( $this->registry->get_all() as $slug => $provider ) : ?>
-				<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
-					<?php echo esc_html( $provider['label'] ); ?>
-				</option>
-			<?php endforeach; ?>
-		</select>
-		<?php
+		Field_Renderer::render_provider_select( $this->settings->get_provider_slug(), $this->registry );
 	}
 
 	/**
@@ -592,7 +584,7 @@ class Admin_Page {
 		}
 		?>
 		<p>
-			<?php esc_html_e( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
+			<?php echo esc_html( $this->get_log_storage_text() ); ?>
 		</p>
 		<?php $this->render_retention_form(); ?>
 		<div id="<?php echo esc_attr( self::LOG_APP_ID ); ?>" class="smtp-log">
@@ -673,6 +665,24 @@ class Admin_Page {
 	}
 
 	/**
+	 * Returns what the log stores, by the Store email content setting.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string Sentence shown on the Email log tab.
+	 */
+	private function get_log_storage_text(): string {
+		switch ( $this->log_settings->get_content_mode() ) {
+			case Log_Settings::CONTENT_ALL:
+				return __( 'The metadata and the message body of every email are logged. Attachments are never stored.', 'smtp' );
+			case Log_Settings::CONTENT_FAILED:
+				return __( 'The metadata of every email and the message body of failed emails are logged. Attachments are never stored.', 'smtp' );
+			default:
+				return __( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' );
+		}
+	}
+
+	/**
 	 * Renders the Store email content field of the log settings form.
 	 *
 	 * @since 1.4.0
@@ -718,7 +728,7 @@ class Admin_Page {
 				echo ' ';
 			}
 
-			esc_html_e( 'The message of an email can hold personal data. Entries keep it until they are deleted. Emails with a login link, like a password reset, are never stored.', 'smtp' );
+			esc_html_e( 'The message of an email can hold personal data. Entries keep it until they are deleted, and large emails make the log table grow. Emails with a login link, like a password reset, are never stored.', 'smtp' );
 			?>
 		</p>
 		<?php

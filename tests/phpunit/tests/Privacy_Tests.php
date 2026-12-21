@@ -263,7 +263,7 @@ class Privacy_Tests extends WP_UnitTestCase {
 
 		$text = $this->privacy->get_policy_text();
 
-		$this->assertStringContainsString( 'The message content is stored too', $text );
+		$this->assertStringContainsString( 'The message content of every email is stored too', $text );
 		$this->assertStringContainsString( 'login link', $text );
 		$this->assertStringNotContainsString( 'The message content and attachments are not stored.', $text );
 	}
@@ -284,6 +284,69 @@ class Privacy_Tests extends WP_UnitTestCase {
 		$values = wp_list_pluck( $this->privacy->export( 'jane@example.org' )['data'][0]['data'], 'value', 'name' );
 
 		$this->assertSame( 'Hi Jane, your order shipped.', $values['Message'] );
+	}
+
+	public function test_export_gives_the_message_only_to_recipients() {
+		$this->log_with(
+			array(
+				'recipient'      => 'jane@example.org',
+				'cc'             => 'john@example.org',
+				'bcc'            => 'ann@example.org',
+				'from_address'   => 'owner@example.org',
+				'reply_to'       => 'help@example.org',
+				'message'        => 'For the recipients',
+				'content_status' => 'stored',
+			)
+		);
+
+		foreach ( array( 'jane', 'john', 'ann', 'owner', 'help' ) as $name ) {
+			$data = $this->privacy->export( $name . '@example.org' )['data'];
+
+			$this->assertCount( 1, $data, $name );
+			$this->assertSame(
+				! in_array( $name, array( 'owner', 'help' ), true ),
+				in_array( 'Message', wp_list_pluck( $data[0]['data'], 'name' ), true ),
+				$name
+			);
+		}
+	}
+
+	public function test_export_ignores_an_address_inside_a_display_name() {
+		$this->log_with(
+			array(
+				'recipient'      => '"Notice <alice@example.org>" <bob@example.org>',
+				'message'        => 'For Bob',
+				'content_status' => 'stored',
+			)
+		);
+
+		$data = $this->privacy->export( 'alice@example.org' )['data'];
+
+		$this->assertNotContains( 'Message', wp_list_pluck( $data[0]['data'], 'name' ) );
+	}
+
+	public function test_policy_text_names_the_failed_only_mode() {
+		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );
+
+		$this->assertStringContainsString( 'emails that fail to send is stored too', $this->privacy->get_policy_text() );
+	}
+
+	public function test_the_purge_deletes_the_stored_message_with_the_entry() {
+		global $wpdb;
+
+		$this->log_with(
+			array(
+				'recipient'      => 'jane@example.org',
+				'message'        => 'Body to purge',
+				'content_status' => 'stored',
+			)
+		);
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update( $this->repository->get_table_name(), array( 'created_at' => '2000-01-01 00:00:00' ), array( 'recipient' => 'jane@example.org' ) );
+
+		$this->repository->purge( 30 );
+
+		$this->assertCount( 0, $this->get_logged_entries() );
 	}
 
 	public function test_export_has_no_message_row_when_nothing_is_stored() {
@@ -358,7 +421,8 @@ class Privacy_Tests extends WP_UnitTestCase {
 
 		$text = $this->privacy->get_policy_text();
 
-		$this->assertStringContainsString( 'sent to this external service: Fake.', $text );
+		$this->assertStringContainsString( 'the error message, the recipient addresses and the subject is sent to this external service: Fake.', $text );
+		$this->assertStringContainsString( 'The alert can also include the site name, the site URL and a link to the email log.', $text );
 		$this->assertStringNotContainsString( 'secret-token', $text );
 	}
 

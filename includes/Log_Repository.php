@@ -22,9 +22,9 @@ class Log_Repository {
 	 * Current version of the log table schema.
 	 *
 	 * @since 1.2.0
-	 * @since 1.4.0 Version 3 adds the email details columns, version 4 the content status.
+	 * @since 1.4.0 Version 3 adds the email details and content status columns.
 	 */
-	const DB_VERSION = '4';
+	const DB_VERSION = '3';
 
 	/**
 	 * Name of the option that stores the installed schema version.
@@ -37,7 +37,7 @@ class Log_Repository {
 	 * Name of the transient that stops several requests from creating the table at once, and
 	 * delays the next attempt after a failure.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	const UPGRADE_LOCK = 'smtp_db_upgrade_lock';
 
@@ -252,7 +252,7 @@ class Log_Repository {
 	 *
 	 * Uses SHOW COLUMNS instead of SHOW TABLES, which does not list temporary tables.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @return bool Whether the table exists.
 	 */
@@ -309,11 +309,20 @@ class Log_Repository {
 		list( $where, $params ) = $this->build_where( $args );
 		$table                  = $this->get_table_name();
 
+		// A list never shows the long columns, and a page of message bodies can use a lot of memory.
+		$columns = array_diff( $this->get_column_names(), array( 'headers', 'message', 'attachments' ) );
+		// No columns means no table. Never fall back to `*`, which includes the message.
+		if ( array() === $columns ) {
+			return array();
+		}
+
+		$select = implode( ', ', $columns );
+
 		$params[] = (int) $args['per_page'];
 		$params[] = (int) $args['offset'];
 
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter, plus limit and offset.
-		$query = $wpdb->prepare( "SELECT * FROM {$table}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", $params );
+		$query = $wpdb->prepare( "SELECT {$select} FROM {$table}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", $params );
 
 		$items = $wpdb->get_results( $query, ARRAY_A );
 

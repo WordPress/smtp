@@ -354,7 +354,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'Early email', $this->get_logged_entries()[0]['subject'] );
 	}
 
-	private const VERSION_3_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'attachments' );
+	private const VERSION_3_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'attachments', 'content_status' );
 
 	private const ADDRESS_COLUMNS = array( 'recipient', 'cc', 'bcc', 'reply_to', 'from_address' );
 
@@ -385,25 +385,18 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$wpdb->query( "ALTER TABLE {$table} {$drops}" );
 	}
 
-	public function test_the_schema_version_is_4() {
-		$this->assertSame( '4', Log_Repository::DB_VERSION );
-	}
+	public function test_get_items_does_not_load_the_message() {
+		$this->repository->insert(
+			$this->entry() + array(
+				'message'        => 'Body',
+				'content_status' => 'stored',
+			)
+		);
 
-	public function test_maybe_upgrade_from_version_3_adds_the_content_status_column() {
-		global $wpdb;
+		$item = $this->repository->get_items()[0];
 
-		$table = $this->repository->get_table_name();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$wpdb->query( "ALTER TABLE {$table} DROP COLUMN content_status" );
-		update_option( Log_Repository::DB_VERSION_OPTION, '3' );
-		delete_transient( Log_Repository::UPGRADE_LOCK );
-
-		$this->assertNotContains( 'content_status', $this->get_column_names() );
-
-		$this->repository->maybe_upgrade();
-
-		$this->assertContains( 'content_status', $this->get_column_names() );
-		$this->assertSame( '4', get_option( Log_Repository::DB_VERSION_OPTION ) );
+		$this->assertArrayNotHasKey( 'message', $item );
+		$this->assertSame( 'stored', $item['content_status'] );
 	}
 
 	public function test_insert_keeps_the_message_out_when_the_table_has_no_content_status_column() {
@@ -442,7 +435,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 
 		$this->repository->maybe_upgrade();
 
-		$this->assertSame( '4', get_option( Log_Repository::DB_VERSION_OPTION ) );
+		$this->assertSame( '3', get_option( Log_Repository::DB_VERSION_OPTION ) );
 		foreach ( self::VERSION_3_COLUMNS as $column ) {
 			$this->assertContains( $column, $this->get_column_names(), $column );
 		}
