@@ -484,6 +484,49 @@ class Settings_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'between 1 and 65535', $errors[0]['message'] );
 	}
 
+	/**
+	 * @dataProvider data_invalid_emails
+	 */
+	public function test_sanitize_reports_an_invalid_email_once( string $email ) {
+		global $wp_settings_errors;
+		$wp_settings_errors = array();
+
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+
+		$this->assertSame( '', $this->settings->sanitize( array( 'from_email' => $email ) )['from_email'] );
+		$this->settings->sanitize( array( 'from_email' => $email ) );
+
+		$errors = get_settings_errors( Settings::OPTION );
+		$this->assertCount( 1, $errors );
+		$this->assertSame( 'smtp_invalid_from_email', $errors[0]['code'] );
+		$this->assertStringContainsString( 'From email must be a valid email address', $errors[0]['message'] );
+	}
+
+	public function data_invalid_emails(): array {
+		return array(
+			'no dot in the domain'         => array( 'noreply@localhost' ),
+			'would become another address' => array( 'me@example.com, you@example.com' ),
+		);
+	}
+
+	public function test_sanitize_does_not_report_a_valid_or_empty_email() {
+		global $wp_settings_errors;
+		$wp_settings_errors = array();
+
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+
+		$clean = $this->settings->sanitize(
+			array(
+				'from_email' => ' me@example.com ',
+				'reply_to'   => '',
+			)
+		);
+
+		$this->assertSame( 'me@example.com', $clean['from_email'] );
+		$this->assertSame( '', $clean['reply_to'] );
+		$this->assertSame( array(), get_settings_errors( Settings::OPTION ) );
+	}
+
 	public function test_sanitize_does_not_report_an_empty_number() {
 		global $wp_settings_errors;
 		$wp_settings_errors = array();

@@ -270,6 +270,32 @@ class Connections_Tab_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'sponsors-secret', $this->connections->get_settings( 'sponsors-team' )->get( 'password' ) );
 	}
 
+	public function test_save_keeps_the_messages_about_reset_values_for_the_next_page() {
+		global $wp_settings_errors;
+		$wp_settings_errors = array();
+
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+
+		$this->nonce( Connections_Tab::SAVE_ACTION );
+		$_POST = array(
+			'connection_is_new' => '1',
+			'connection_label'  => 'Sponsors',
+			'smtp_settings'     => array(
+				'provider'   => 'smtp',
+				'port'       => '99999',
+				'from_email' => 'noreply@localhost',
+			),
+		);
+
+		$location = $this->run_handler( 'handle_save' );
+
+		$this->assertStringContainsString( 'settings-updated=true', $location );
+		$this->assertSame(
+			array( 'smtp_invalid_port', 'smtp_invalid_from_email' ),
+			wp_list_pluck( get_transient( 'settings_errors' ), 'code' )
+		);
+	}
+
 	public function test_save_ignores_a_posted_id_when_adding() {
 		$this->nonce( Connections_Tab::SAVE_ACTION );
 		$_POST = array(

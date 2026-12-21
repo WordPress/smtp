@@ -331,7 +331,13 @@ class Settings {
 					break;
 
 				case 'email':
-					$clean[ $key ] = is_string( $raw ) ? sanitize_email( $raw ) : '';
+					// Validated as typed: sanitize_email() can turn an address into a different one.
+					$email         = is_string( $raw ) ? trim( $raw ) : '';
+					$clean[ $key ] = is_email( $email ) ? sanitize_email( $email ) : '';
+
+					if ( '' !== $email && '' === $clean[ $key ] ) {
+						$this->report_reset( $key, $field );
+					}
 					break;
 
 				default:
@@ -572,12 +578,13 @@ class Settings {
 	}
 
 	/**
-	 * Tells the admin that an invalid number was replaced by its default.
+	 * Tells the admin that an invalid number was replaced by its default, or an invalid email address removed.
 	 *
 	 * The settings screen shows it after saving. Settings::sanitize() can run twice when the option
 	 * is first created, so the same message is only added once.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Also reports email addresses.
 	 *
 	 * @param string $key   Field key.
 	 * @param array  $field Normalized field.
@@ -594,11 +601,16 @@ class Settings {
 			}
 		}
 
-		$message = (int) $field['max'] > 0
+		if ( 'email' === $field['type'] ) {
+			/* translators: %s: field label */
+			$message = sprintf( __( '%s must be a valid email address, so it was left empty.', 'smtp' ), $field['label'] );
+		} elseif ( (int) $field['max'] > 0 ) {
 			/* translators: 1: field label, 2: highest allowed number, 3: default value */
-			? sprintf( __( '%1$s must be a number between 1 and %2$d, so it was reset to %3$s.', 'smtp' ), $field['label'], (int) $field['max'], (string) $field['default'] )
+			$message = sprintf( __( '%1$s must be a number between 1 and %2$d, so it was reset to %3$s.', 'smtp' ), $field['label'], (int) $field['max'], (string) $field['default'] );
+		} else {
 			/* translators: 1: field label, 2: default value */
-			: sprintf( __( '%1$s must be a positive number, so it was reset to %2$s.', 'smtp' ), $field['label'], (string) $field['default'] );
+			$message = sprintf( __( '%1$s must be a positive number, so it was reset to %2$s.', 'smtp' ), $field['label'], (string) $field['default'] );
+		}
 
 		add_settings_error( self::OPTION, $code, $message );
 	}

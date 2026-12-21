@@ -169,7 +169,16 @@ class Connections_Tab {
 
 		$saved = $this->connections->save( $clean_id, $label, $submitted );
 
-		$this->redirect( self::get_url( is_wp_error( $saved ) ? '' : $saved, array( 'notice' => is_wp_error( $saved ) ? 'not_found' : 'saved' ) ) );
+		$args   = array( 'notice' => is_wp_error( $saved ) ? 'not_found' : 'saved' );
+		$errors = get_settings_errors( Settings::OPTION );
+
+		// Values that were reset. Shown after the redirect, in the same way as options.php does.
+		if ( $errors ) {
+			set_transient( 'settings_errors', $errors, 30 );
+			$args['settings-updated'] = 'true';
+		}
+
+		$this->redirect( self::get_url( is_wp_error( $saved ) ? '' : $saved, $args ) );
 	}
 
 	/**
