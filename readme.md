@@ -29,6 +29,7 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 | `SMTP_ENCRYPTION` | Encryption (`none`, `ssl` or `tls`) |
 | `SMTP_USER` | Username |
 | `SMTP_PASSWORD` | Password |
+| `SMTP_AUTH` | Authentication, on by default. Set it to `false` for a server that needs no login |
 | `SMTP_FROM_EMAIL` | From email |
 | `SMTP_SLACK_WEBHOOK_URL` | Slack webhook URL (Alerts tab) |
 | `SMTP_WHATSAPP_ACCESS_TOKEN` | WhatsApp access token (Alerts tab) |
