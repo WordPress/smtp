@@ -17,6 +17,7 @@ namespace WordPress\SMTP\Providers;
  * @since 1.3.0
  */
 class Brevo {
+	use Api_Request_Helpers;
 
 	/**
 	 * Brevo API endpoint that sends a transactional email.
@@ -96,7 +97,7 @@ class Brevo {
 				/* translators: 1: HTTP status code, 2: error message returned by Brevo */
 				__( 'Brevo refused the email (HTTP %1$d): %2$s', 'smtp' ),
 				$code,
-				self::get_error_message( $response, (string) $values['brevo_api_key'] )
+				self::get_error_message( $response, (string) $values['brevo_api_key'], array( self::class, 'parse_error' ) )
 			)
 		);
 	}
@@ -156,151 +157,39 @@ class Brevo {
 		// JSON needs UTF-8, so text in another charset is converted. Attachments are base64 and added after.
 		$body = self::to_utf8( $body, (string) $phpmailer->CharSet ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 
-		$attachments = $this->get_attachments( $phpmailer );
+		$attachments = self::read_attachments( $phpmailer, 'smtp_brevo_attachment' );
 		if ( is_wp_error( $attachments ) ) {
 			return $attachments;
 		}
 		if ( $attachments ) {
-			$body['attachment'] = $attachments;
+			// Brevo has no inline (`cid:`) attachments, so inline images are sent as regular attachments.
+			foreach ( $attachments as $attachment ) {
+				$body['attachment'][] = array(
+					'content' => $attachment['content'],
+					'name'    => $attachment['name'],
+				);
+			}
 		}
 
 		return $body;
 	}
 
 	/**
-	 * Returns the attachments of the email in the format of the Brevo API.
-	 *
-	 * Brevo has no inline (`cid:`) attachments, so inline images are sent as regular attachments.
+	 * Returns the message of a Brevo error body.
 	 *
 	 * @since 1.3.0
 	 *
-	 * @param \PHPMailer\PHPMailer\PHPMailer $phpmailer PHPMailer instance.
-	 * @return array[]|\WP_Error Attachments, or an error when a file cannot be read.
+	 * @param array $body Decoded response body.
+	 * @return string Error message, or an empty string when the body is not a Brevo error.
 	 */
-	private function get_attachments( $phpmailer ) {
-		$attachments = array();
-
-		foreach ( $phpmailer->getAttachments() as $attachment ) {
-			// Each attachment is: path or content, file name, name, encoding, type, is string, disposition, cid.
-			$name = '' !== (string) $attachment[2] ? (string) $attachment[2] : (string) $attachment[1];
-
-			if ( ! empty( $attachment[5] ) ) {
-				$content = (string) $attachment[0];
-			} else {
-				$path    = (string) $attachment[0];
-				$content = is_readable( $path ) ? file_get_contents( $path ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local attachment file.
-				if ( false === $content ) {
-					return new \WP_Error(
-						'smtp_brevo_attachment',
-						sprintf(
-							/* translators: %s: attachment file name */
-							__( 'Could not read the attachment %s.', 'smtp' ),
-							$name
-						)
-					);
-				}
-			}
-
-			$attachments[] = array(
-				// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- The Brevo API requires base64 attachment content.
-				'content' => base64_encode( $content ),
-				'name'    => $name,
-			);
-		}
-
-		return $attachments;
-	}
-
-	/**
-	 * Returns a list of PHPMailer addresses in the format of the Brevo API.
-	 *
-	 * @since 1.3.0
-	 *
-	 * @param array $addresses Addresses as `array( email, name )` pairs.
-	 * @return array[] Contacts.
-	 */
-	private static function contacts( array $addresses ): array {
-		$contacts = array();
-		foreach ( $addresses as $address ) {
-			$contacts[] = self::contact( (string) $address[0], (string) ( $address[1] ?? '' ) );
-		}
-
-		return $contacts;
-	}
-
-	/**
-	 * Returns a contact in the format of the Brevo API.
-	 *
-	 * @since 1.3.0
-	 *
-	 * @param string $email Email address.
-	 * @param string $name  Display name, omitted when empty.
-	 * @return array Contact.
-	 */
-	private static function contact( string $email, string $name ): array {
-		$contact = array( 'email' => $email );
-		if ( '' !== $name ) {
-			$contact['name'] = $name;
-		}
-
-		return $contact;
-	}
-
-	/**
-	 * Converts the strings of the request body from the charset of the email to UTF-8.
-	 *
-	 * @since 1.3.0
-	 *
-	 * @param array  $data    Request body.
-	 * @param string $charset Charset of the email.
-	 * @return array Request body with UTF-8 strings.
-	 */
-	private static function to_utf8( array $data, string $charset ): array {
-		if ( '' === $charset || 'UTF-8' === strtoupper( $charset ) || ! function_exists( 'mb_convert_encoding' ) ) {
-			return $data;
-		}
-
-		if ( ! in_array( strtoupper( $charset ), array_map( 'strtoupper', mb_list_encodings() ), true ) ) {
-			return $data;
-		}
-
-		array_walk_recursive(
-			$data,
-			static function ( &$value ) use ( $charset ) {
-				if ( is_string( $value ) ) {
-					$value = mb_convert_encoding( $value, 'UTF-8', $charset );
-				}
-			}
-		);
-
-		return $data;
-	}
-
-	/**
-	 * Returns the error message of a Brevo API response.
-	 *
-	 * @since 1.3.0
-	 *
-	 * @param array  $response HTTP response.
-	 * @param string $api_key  API key, redacted before the message is shortened so no part of it is left.
-	 * @return string Error message, or the response body when it has no known error format.
-	 */
-	private static function get_error_message( $response, string $api_key = '' ): string {
-		$raw  = (string) wp_remote_retrieve_body( $response );
-		$body = json_decode( $raw, true );
-
+	private static function parse_error( array $body ): string {
 		// Brevo errors have a code, such as `unauthorized`, and a message.
-		if ( is_array( $body ) && isset( $body['message'] ) && is_string( $body['message'] ) ) {
-			$code = isset( $body['code'] ) && is_string( $body['code'] ) ? $body['code'] : '';
-
-			return '' === $code ? $body['message'] : $code . ': ' . $body['message'];
+		if ( ! isset( $body['message'] ) || ! is_string( $body['message'] ) ) {
+			return '';
 		}
 
-		$raw = trim( wp_strip_all_tags( $raw ) );
-		if ( '' !== $api_key ) {
-			$raw = str_replace( $api_key, '[redacted]', $raw );
-		}
+		$code = isset( $body['code'] ) && is_string( $body['code'] ) ? $body['code'] : '';
 
-		return '' === $raw ? __( 'No error message was returned.', 'smtp' ) : substr( $raw, 0, 200 );
+		return '' === $code ? $body['message'] : $code . ': ' . $body['message'];
 	}
 }
