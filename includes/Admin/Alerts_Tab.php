@@ -326,6 +326,11 @@ class Alerts_Tab {
 								value=""
 								autocomplete="new-password"
 								<?php echo $describedby; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above. ?>
+								<?php
+								if ( '' !== $value && ! $locked ) {
+									Field_Renderer::render_saved_secret_attributes();
+								}
+								?>
 								<?php disabled( $locked ); ?>
 							/>
 							<?php if ( '' !== $value && ! $locked ) : ?>
