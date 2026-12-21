@@ -117,7 +117,7 @@ When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mai
 
 ### Settings and credentials
 
-- A field value resolves in this order: constant, secret (for `password` fields) or saved option, field default. See `Settings::resolve()`.
+- A field value resolves in this order: constant, secret (for `password` fields) or saved option, field default. See `Settings::resolve()`. The constant of a `select` field is matched to an option ignoring case, and an unknown value gives the default of the field.
 - Options: `smtp_settings` (everything except secrets) and `smtp_credentials` (secrets, not autoloaded).
 - **Never read or write secrets outside `Credentials`.** WordPress 7.2 is expected to add a credentials encryption API, and `Credentials` is the single place that will change.
 - **Never print a saved secret into HTML.** Password fields render with an empty value: a background of dots (hidden from screen readers) and the description say when one is saved, and an empty submission keeps the current secret.
