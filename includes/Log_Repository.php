@@ -194,31 +194,36 @@ class Log_Repository {
 	 * Returns a page of log entries, newest first.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status   Status to filter by, or an empty string for all.
-	 * @param int    $per_page Entries per page.
-	 * @param int    $offset   Offset.
+	 * @param array $args {
+	 *     Query arguments.
+	 *
+	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
+	 *     @type int    $per_page Optional. Entries per page. Default 20.
+	 *     @type int    $offset   Optional. Offset. Default 0.
+	 * }
 	 * @return array[] Entries.
 	 */
-	public function get_items( string $status, int $per_page, int $offset ): array {
+	public function get_items( array $args = array() ): array {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$args = wp_parse_args(
+			$args,
+			array(
+				'per_page' => 20,
+				'offset'   => 0,
+			)
+		);
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} WHERE status = %s ORDER BY id DESC LIMIT %d OFFSET %d",
-				$status,
-				$per_page,
-				$offset
-			);
-		} else {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} ORDER BY id DESC LIMIT %d OFFSET %d",
-				$per_page,
-				$offset
-			);
-		}
+		list( $where, $params ) = $this->build_where( $args );
+		$table                  = $this->get_table_name();
+
+		$params[] = (int) $args['per_page'];
+		$params[] = (int) $args['offset'];
+
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter, plus limit and offset.
+		$query = $wpdb->prepare( "SELECT * FROM {$table}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", $params );
 
 		$items = $wpdb->get_results( $query, ARRAY_A );
 
@@ -229,22 +234,88 @@ class Log_Repository {
 	 * Counts log entries.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status Status to filter by, or an empty string for all.
+	 * @param array $args Query arguments, see get_items().
 	 * @return int Number of entries.
 	 */
-	public function count( string $status = '' ): int {
+	public function count( array $args = array() ): int {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		list( $where, $params ) = $this->build_where( $args );
+		$table                  = $this->get_table_name();
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE status = %s", $status );
-		} else {
-			$query = "SELECT COUNT(*) FROM {$table}";
-		}
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter.
+		$query = $params ? $wpdb->prepare( "SELECT COUNT(*) FROM {$table}{$where}", $params ) : "SELECT COUNT(*) FROM {$table}";
 
 		return (int) $wpdb->get_var( $query );
+	}
+
+	/**
+	 * Counts the entries per status, ignoring the status filter of the query.
+	 *
+	 * The status tabs of the log still show how many entries the other filters match once a
+	 * status is selected, so the status itself is not part of the query.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $args Query arguments, see get_items(). `status` is ignored.
+	 * @return array{all: int, sent: int, failed: int} Number of entries per status.
+	 */
+	public function get_status_counts( array $args = array() ): array {
+		global $wpdb;
+
+		unset( $args['status'] );
+
+		list( $where, $params ) = $this->build_where( $args );
+		$table                  = $this->get_table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter.
+		$query = $params ? $wpdb->prepare( "SELECT status, COUNT(*) AS total FROM {$table}{$where} GROUP BY status", $params ) : "SELECT status, COUNT(*) AS total FROM {$table} GROUP BY status";
+
+		$rows   = $wpdb->get_results( $query, ARRAY_A );
+		$counts = array(
+			'all'    => 0,
+			'sent'   => 0,
+			'failed' => 0,
+		);
+
+		if ( ! is_array( $rows ) ) {
+			return $counts;
+		}
+
+		foreach ( $rows as $row ) {
+			$total          = (int) $row['total'];
+			$counts['all'] += $total;
+
+			if ( isset( $counts[ $row['status'] ] ) ) {
+				$counts[ $row['status'] ] = $total;
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * Builds the WHERE clause shared by the entries, the total and the status counts.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $args Query arguments, see get_items().
+	 * @return array{0: string, 1: array} The WHERE clause, empty without filters, and its values.
+	 */
+	private function build_where( array $args ): array {
+		$clauses = array();
+		$params  = array();
+
+		if ( ! empty( $args['status'] ) ) {
+			$clauses[] = 'status = %s';
+			$params[]  = $args['status'];
+		}
+
+		$where = array() === $clauses ? '' : ' WHERE ' . implode( ' AND ', $clauses );
+
+		return array( $where, $params );
 	}
 
 	/**

@@ -60,4 +60,62 @@ class Error_Hints_Tests extends WP_UnitTestCase {
 			'successful' => array( "CLIENT -> SERVER: STARTTLS\nSERVER -> CLIENT: 220 2.0.0 Ready to start TLS\nCLIENT -> SERVER: EHLO mba.local\nSERVER -> CLIENT: 235 2.0.0 Authentication succeeded" ),
 		);
 	}
+
+	/**
+	 * @dataProvider data_errors
+	 */
+	public function test_get_for_error_recognizes_a_stored_message( string $error, string $expected ) {
+		$this->assertStringContainsString( $expected, Error_Hints::get_for_error( $error ) );
+	}
+
+	public function data_errors(): array {
+		// The messages of wp_mail() in the form the log stores them.
+		$from   = 'The following From address failed: wordpress@example.org : MAIL FROM command failed,';
+		$detail = ' SMTP server error: MAIL FROM command failed';
+		$host   = 'SMTP Error: Could not connect to SMTP host.';
+
+		return array(
+			'rejected login'       => array( 'SMTP Error: Could not authenticate.', 'rejected the login' ),
+			'login required'       => array( $from . 'Authentication required ,530,5.7.0' . $detail, 'requires a login' ),
+			'starttls required'    => array( $from . 'Must issue a STARTTLS command first,530,5.7.0' . $detail, 'only accepts a login' ),
+			'encryption required'  => array( $from . 'Encryption required,538,5.7.11' . $detail, 'only accepts a login' ),
+			'sender rejected'      => array( $from . 'Sender address rejected ,550,5.7.1' . $detail, 'rejected the sender' ),
+			'recipient refused'    => array( 'SMTP Error: The following recipients failed: to@example.org: User unknown', 'rejected the recipient' ),
+			'message refused'      => array( 'SMTP Error: Data not accepted.', 'rejected the message' ),
+			'message refused 6.6'  => array( 'SMTP Error: data not accepted.', 'rejected the message' ),
+			'starttls refused'     => array( $host . ' STARTTLS command failed TLS not available', 'could not be set up' ),
+			'certificate rejected' => array( $host . ' Connection failed. stream_socket_enable_crypto(): SSL operation failed with code 1. OpenSSL Error messages: error:0A000086:SSL routines::certificate verify failed', 'could not be set up' ),
+			'unreachable'          => array( $host . ' Failed to connect to server', 'could not be reached' ),
+			'connection refused'   => array( $host, 'could not be reached' ),
+			'mail() failed'        => array( 'Could not instantiate mail function.', 'default WordPress mailer' ),
+		);
+	}
+
+	public function test_get_for_error_recognizes_a_translated_core_message() {
+		add_filter(
+			'gettext_default',
+			static function ( $translation, $text ) {
+				return 'SMTP Error: Could not authenticate.' === $text ? 'SMTP-Fehler: Anmeldung fehlgeschlagen.' : $translation;
+			},
+			10,
+			2
+		);
+
+		$this->assertStringContainsString( 'rejected the login', Error_Hints::get_for_error( 'SMTP-Fehler: Anmeldung fehlgeschlagen.' ) );
+	}
+
+	/**
+	 * @dataProvider data_unrecognized_errors
+	 */
+	public function test_get_for_error_returns_nothing_when_the_problem_is_not_recognized( string $error ) {
+		$this->assertSame( '', Error_Hints::get_for_error( $error ) );
+	}
+
+	public function data_unrecognized_errors(): array {
+		return array(
+			'no message'      => array( '' ),
+			'invalid address' => array( 'Invalid address:  (to): nobody' ),
+			'api provider'    => array( 'Brevo API error: Key not found (401)' ),
+		);
+	}
 }
