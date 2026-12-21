@@ -9,8 +9,8 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-// Per-user dismissal of the recent failures notice. User meta is shared by the whole network,
-// so it is removed once, before the per-site loop.
+// Per-user dismissal of the recent failures notice, as saved by 1.3.0 and older. User meta is shared by
+// the whole network, so it is removed once, before the per-site loop.
 delete_metadata( 'user', 0, 'smtp_failures_dismissed', '', true );
 
 // A closure, not a function, so the file can be loaded more than once (tests).
@@ -26,6 +26,9 @@ $smtp_uninstall_site = static function () {
 	delete_option( 'smtp_alert_settings' );
 	delete_option( 'smtp_alert_state' );
 	delete_transient( 'smtp_db_upgrade_lock' );
+
+	// The dismissal of the recent failures notice, saved per site.
+	delete_metadata( 'user', 0, $wpdb->get_blog_prefix() . 'smtp_failures_dismissed', '', true );
 
 	// Data of the legacy plugin that this one replaces, and the import bookkeeping.
 	delete_option( 'smtp_options' );
