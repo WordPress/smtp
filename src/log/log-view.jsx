@@ -40,7 +40,6 @@ const EMPTY_RESULT = {
 	total: 0,
 	total_pages: 0,
 	counts: { all: 0, sent: 0, failed: 0 },
-	providers: [],
 };
 
 /**
@@ -116,8 +115,7 @@ export default function LogView( { config } ) {
 	const [ isLoading, setIsLoading ] = useState( true );
 	const [ error, setError ] = useState( '' );
 
-	const providers = result.providers ?? [];
-	const fields = getFields( { showConnection, providers } );
+	const fields = getFields( { showConnection } );
 	const actions = useMemo( () => getLogActions( config ), [ config ] );
 	const queryKey = JSON.stringify( {
 		page: view.page,
@@ -198,7 +196,8 @@ export default function LogView( { config } ) {
 
 	const queryPending = isQueryPending( result, queryKey );
 	const visible = resolveResult( result, queryKey );
-	const counts = visible.counts;
+	// The last counts and total stay while a request is pending, so the tabs and Clear log do not flash.
+	const { counts, total } = result;
 
 	return (
 		<>
@@ -250,10 +249,7 @@ export default function LogView( { config } ) {
 						</Tabs.List>
 						<div className="smtp-log-toolbar-end">
 							<DataViews.FiltersToggle />
-							<ClearLog
-								config={ config }
-								total={ visible.total }
-							/>
+							<ClearLog config={ config } total={ total } />
 							<DataViews.ViewConfig />
 						</div>
 					</div>
