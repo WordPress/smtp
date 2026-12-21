@@ -577,7 +577,7 @@ class Settings {
 	 * The settings screen shows it after saving. Settings::sanitize() can run twice when the option
 	 * is first created, so the same message is only added once.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @param string $key   Field key.
 	 * @param array  $field Normalized field.

@@ -102,7 +102,7 @@ class Log_List_Table extends \WP_List_Table {
 	/**
 	 * Returns the sortable columns.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return array[] Sortable column settings keyed by column slug.
 	 */
@@ -226,7 +226,7 @@ class Log_List_Table extends \WP_List_Table {
 	 * Loads the entries for the current page, status filter and sort order.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Loads the requested sort order and marks the Date and Status columns as sortable.
+	 * @since 1.4.0 Loads the requested sort order and marks the Date and Status columns as sortable.
 	 */
 	public function prepare_items() {
 		$status  = $this->get_current_status();
@@ -338,7 +338,7 @@ class Log_List_Table extends \WP_List_Table {
 	/**
 	 * Returns the sort column from the request.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return string `created_at` or `status`.
 	 */
@@ -351,7 +351,7 @@ class Log_List_Table extends \WP_List_Table {
 	/**
 	 * Returns the sort direction from the request.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return string `asc` or `desc`.
 	 */
@@ -371,7 +371,7 @@ class Log_List_Table extends \WP_List_Table {
 	 * WP_List_Table compares the raw values to draw the headers and the caption, so they are not
 	 * cleaned up here. Callers only use a value that matches an allowed one exactly.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param string $key `orderby` or `order`.
 	 * @return string Value, or an empty string.

@@ -36,7 +36,7 @@ class Log_Repository {
 	 * Name of the transient that stops several requests from creating the table at once, and
 	 * delays the next attempt after a failure.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	const UPGRADE_LOCK = 'smtp_db_upgrade_lock';
 
@@ -175,7 +175,7 @@ class Log_Repository {
 	 *
 	 * Uses SHOW COLUMNS instead of SHOW TABLES, which does not list temporary tables.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @return bool Whether the table exists.
 	 */
@@ -194,7 +194,7 @@ class Log_Repository {
 	 * Returns a page of log entries, sorted by date or status.
 	 *
 	 * @since 1.2.0
-	 * @since 1.3.0 Added the `$orderby` and `$order` arguments.
+	 * @since 1.4.0 Added the `$orderby` and `$order` arguments.
 	 *
 	 * @param string $status   Status to filter by, or an empty string for all.
 	 * @param int    $per_page Entries per page.

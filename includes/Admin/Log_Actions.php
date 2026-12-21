@@ -66,6 +66,36 @@ class Log_Actions {
 	}
 
 	/**
+	 * Returns the log tab URL with the status filter and sort order of the current request.
+	 *
+	 * The delete requests and their redirect use it, so the list stays as it was.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string URL of the log tab.
+	 */
+	public static function get_log_url(): string {
+		$allowed = array(
+			'status'  => array( 'sent', 'failed' ),
+			'orderby' => array( 'created_at', 'status' ),
+			'order'   => array( 'asc', 'desc' ),
+		);
+
+		$args = array();
+		foreach ( $allowed as $key => $values ) {
+			// Read-only view parameter, only an exact allowed value is used.
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$value = isset( $_GET[ $key ] ) ? wp_unslash( $_GET[ $key ] ) : '';
+
+			if ( in_array( $value, $values, true ) ) {
+				$args[ $key ] = $value;
+			}
+		}
+
+		return add_query_arg( $args, Admin_Page::get_url( 'log' ) );
+	}
+
+	/**
 	 * Returns the URL of a row action that deletes one entry.
 	 *
 	 * @since 1.3.0
@@ -79,7 +109,7 @@ class Log_Actions {
 				'action' => self::DELETE_ACTION,
 				'entry'  => $id,
 			),
-			Admin_Page::get_url( 'log' )
+			self::get_log_url()
 		);
 
 		return wp_nonce_url( $url, self::DELETE_ACTION . '_' . $id );
@@ -123,7 +153,7 @@ class Log_Actions {
 			self::RESULT_ARG => false === $result ? 'error' : ( self::CLEAR_ACTION === $action ? 'cleared' : (int) $result ),
 		);
 
-		wp_safe_redirect( add_query_arg( $args, Admin_Page::get_url( 'log' ) ) );
+		wp_safe_redirect( add_query_arg( $args, self::get_log_url() ) );
 		exit;
 	}
 
