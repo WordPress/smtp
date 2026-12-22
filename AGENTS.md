@@ -63,13 +63,13 @@ smtp/
 │   │   ├── Command.php       # wp smtp status, wp smtp test
 │   │   └── Settings_Command.php # wp smtp settings set
 │   ├── Admin/                # Tools > SMTP screen
-│       ├── Admin_Page.php    # Tabs (the Email log tab comes first once configured), Settings API registration, field rendering
-│       ├── Connections_Tab.php # Settings tab connections: switch, add, edit and delete connections
-│       ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
-│       ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
-│       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
-│       ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
-│       └── Test_Email.php    # admin-post handler for the test email
+│   │   ├── Admin_Page.php    # Tabs (the Email log tab comes first once configured), Settings API registration, field rendering
+│   │   ├── Connections_Tab.php # Settings tab connections: switch, add, edit and delete connections
+│   │   ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
+│   │   ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
+│   │   ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
+│   │   ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
+│   │   └── Test_Email.php    # admin-post handler for the test email
 │   └── REST/
 │       └── Log_Controller.php # GET smtp/v1/logs, read by the email log app
 ├── tests/
@@ -153,7 +153,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 - Table `{prefix}smtp_logs`, created with `dbDelta()` by `Log_Repository::maybe_upgrade()` (schema version in the `smtp_db_version` option).
 - Only metadata is stored: recipient, subject, status, error, provider and connection. **Never store the message body, headers or attachments.**
-- The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings and Test tabs warn when another plugin controls outgoing email.
+- The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings, Test and Email log tabs warn when another plugin controls outgoing email.
 - Microsoft rotates refresh tokens: every exchange returns a new one and the old one expires after about 90 days. `Providers\Microsoft` stores the newest in `Credentials` under `microsoft_rotated_refresh_token_{md5 of client ID and configured token}` (not the tenant, so editing it keeps the token), so a new configured token (field or `SMTP_MICROSOFT_REFRESH_TOKEN`) starts over. The daily `smtp_microsoft_refresh_tokens` cron event renews the token of every Microsoft connection, fires `smtp_microsoft_token_refresh_failed` (which sends a failure alert) when Microsoft refuses one, and prunes stored tokens no connection uses; changes to `smtp_settings` and `smtp_connections` prune them too. `Credentials` writes re-read the option from the database, so a cached copy never puts back an old secret.
 - Entries older than the retention are deleted daily by the `smtp_purge_logs` cron event. `Log_Settings` is the only class that knows the retention: `SMTP_LOG_RETENTION_DAYS` constant (locks the field), then the value saved in the `smtp_log_settings` option from the Email log tab or `wp smtp settings set log_retention_days=N`, then 30. `0` keeps entries forever. The `smtp_log_retention_days` filter runs last. `Logger` and `Privacy` both read it from `Log_Settings`, so the privacy policy text stays in sync.
 - `Log_Actions` handles the delete requests of the Email log tab (row, bulk and Clear log) on `load-tools_page_smtp`. The DataViews delete action, bulk Delete and Clear log submit POST forms. Each request checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
