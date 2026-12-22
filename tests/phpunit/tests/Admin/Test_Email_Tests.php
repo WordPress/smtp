@@ -10,6 +10,7 @@ use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Mailer;
+use WordPress\SMTP\Pause;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
@@ -590,5 +591,15 @@ class Test_Email_Tests extends WP_UnitTestCase {
 			),
 			$this->redact( $log )
 		);
+	}
+
+	public function test_send_explains_that_sending_is_paused() {
+		update_option( Pause::OPTION, '1' );
+
+		$result = $this->test_email->send( 'to@example.org' );
+
+		$this->assertFalse( $result['success'] );
+		$this->assertStringContainsString( 'paused', $result['error'] );
+		$this->assertSame( 'paused', $this->get_logged_entries()[0]['status'] );
 	}
 }

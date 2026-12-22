@@ -264,4 +264,30 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( '>removed<', $html );
 		$this->assertStringContainsString( '>—<', $html );
 	}
+
+	public function test_paused_entries_have_their_own_status_and_filter() {
+		$this->add_entry( 'sent', 'Delivered' );
+		$this->repository->insert(
+			array(
+				'recipient' => 'to@example.org',
+				'subject'   => 'Held back',
+				'status'    => 'paused',
+				'error'     => '',
+				'provider'  => '',
+			)
+		);
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'Not sent (paused)', $html );
+		$this->assertStringContainsString( 'Paused <span class="count">(1)</span>', $html );
+		$this->assertStringContainsString( 'Failed <span class="count">(0)</span>', $html );
+		$this->assertMatchesRegularExpression( '/data-colname="Provider">—</', $html );
+
+		$_GET['status'] = 'paused';
+		$html           = $this->render_table();
+
+		$this->assertStringContainsString( 'Held back', $html );
+		$this->assertStringNotContainsString( 'Delivered', $html );
+	}
 }

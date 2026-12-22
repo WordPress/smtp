@@ -10,6 +10,7 @@ namespace WordPress\SMTP\Admin;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Logger;
 use WordPress\SMTP\Provider_Registry;
 
 /**
@@ -181,6 +182,7 @@ class Log_List_Table extends \WP_List_Table {
 			''       => __( 'All', 'smtp' ),
 			'sent'   => __( 'Sent', 'smtp' ),
 			'failed' => __( 'Failed', 'smtp' ),
+			'paused' => __( 'Paused', 'smtp' ),
 		);
 
 		$views = array();
@@ -230,7 +232,7 @@ class Log_List_Table extends \WP_List_Table {
 	protected function column_default( $item, $column_name ) {
 		switch ( $column_name ) {
 			case 'status':
-				return esc_html( 'sent' === $item['status'] ? __( 'Sent', 'smtp' ) : __( 'Failed', 'smtp' ) );
+				return esc_html( Logger::get_status_label( (string) $item['status'] ) );
 
 			case 'provider':
 				return esc_html( $this->get_provider_label( (string) $item['provider'] ) );
@@ -261,10 +263,14 @@ class Log_List_Table extends \WP_List_Table {
 	 *
 	 * @since 1.2.0
 	 *
-	 * @param string $provider Logged provider: a provider slug, `default` or `other`.
-	 * @return string Provider label.
+	 * @param string $provider Logged provider: a provider slug, `default`, `other` or an empty string.
+	 * @return string Provider label, or a dash when nobody delivered the email.
 	 */
 	private function get_provider_label( string $provider ): string {
+		if ( '' === $provider ) {
+			return '—';
+		}
+
 		if ( Delivery_Tracker::PROVIDER_DEFAULT === $provider ) {
 			return __( 'WordPress default', 'smtp' );
 		}
@@ -298,9 +304,9 @@ class Log_List_Table extends \WP_List_Table {
 		}
 
 		// Entries of the default connection have no ID. Those that went through the WordPress mailer or
-		// another plugin did not use a connection at all.
+		// another plugin, or that were not sent because sending is paused, did not use a connection at all.
 		$provider = (string) $item['provider'];
-		if ( in_array( $provider, array( Delivery_Tracker::PROVIDER_DEFAULT, Delivery_Tracker::PROVIDER_OTHER ), true ) ) {
+		if ( in_array( $provider, array( '', Delivery_Tracker::PROVIDER_DEFAULT, Delivery_Tracker::PROVIDER_OTHER ), true ) ) {
 			return '—';
 		}
 
@@ -312,13 +318,13 @@ class Log_List_Table extends \WP_List_Table {
 	 *
 	 * @since 1.2.0
 	 *
-	 * @return string `sent`, `failed` or an empty string.
+	 * @return string `sent`, `failed`, `paused` or an empty string.
 	 */
 	private function get_current_status(): string {
 		// Read-only filter parameter, no state is changed.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
 
-		return in_array( $status, array( 'sent', 'failed' ), true ) ? $status : '';
+		return in_array( $status, array( 'sent', 'failed', 'paused' ), true ) ? $status : '';
 	}
 }

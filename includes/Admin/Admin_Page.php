@@ -12,6 +12,7 @@ use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Error_Hints;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Log_Settings;
+use WordPress\SMTP\Pause;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 
@@ -94,6 +95,14 @@ class Admin_Page {
 	private $log_settings;
 
 	/**
+	 * Pause setting.
+	 *
+	 * @since 1.4.0
+	 * @var Pause
+	 */
+	private $pause;
+
+	/**
 	 * Option group of the log settings form.
 	 *
 	 * @since 1.3.0
@@ -105,6 +114,7 @@ class Admin_Page {
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added the `$log_settings` parameter.
+	 * @since 1.4.0 Added the `$pause` parameter.
 	 *
 	 * @param Settings             $settings        Settings of the default connection.
 	 * @param Provider_Registry    $registry        Provider registry.
@@ -114,8 +124,9 @@ class Admin_Page {
 	 * @param Alerts_Tab|null      $alerts_tab      Optional. Alerts tab. Default null, which hides the tab.
 	 * @param Connections_Tab|null $connections_tab Optional. Connections of the Settings tab. Default null, which hides them.
 	 * @param Log_Settings|null    $log_settings    Optional. Log settings. Default the stored settings.
+	 * @param Pause|null           $pause           Optional. Pause setting. Default the stored setting.
 	 */
-	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null, ?Connections_Tab $connections_tab = null, ?Log_Settings $log_settings = null ) {
+	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null, ?Connections_Tab $connections_tab = null, ?Log_Settings $log_settings = null, ?Pause $pause = null ) {
 		$this->settings        = $settings;
 		$this->registry        = $registry;
 		$this->repository      = $repository;
@@ -124,6 +135,7 @@ class Admin_Page {
 		$this->alerts_tab      = $alerts_tab;
 		$this->connections_tab = $connections_tab;
 		$this->log_settings    = $log_settings ?? new Log_Settings();
+		$this->pause           = $pause ?? new Pause();
 	}
 
 	/**
@@ -207,6 +219,17 @@ class Admin_Page {
 			)
 		);
 
+		// In the same group as the settings, so the Settings tab saves both.
+		register_setting(
+			self::PAGE_SLUG,
+			Pause::OPTION,
+			array(
+				'type'              => 'string',
+				'sanitize_callback' => array( $this->pause, 'sanitize' ),
+				'default'           => '0',
+			)
+		);
+
 		$sections = Field_Renderer::get_sections();
 
 		foreach ( $sections as $section => $title ) {
@@ -273,6 +296,9 @@ class Admin_Page {
 				$args
 			);
 		}
+
+		add_settings_section( 'smtp_pause', __( 'Pause sending', 'smtp' ), '__return_empty_string', self::PAGE_SLUG );
+		add_settings_field( Pause::OPTION, __( 'Outgoing email', 'smtp' ), array( $this, 'render_pause_field' ), self::PAGE_SLUG, 'smtp_pause' );
 	}
 
 	/**
@@ -392,6 +418,50 @@ class Admin_Page {
 	}
 
 	/**
+	 * Renders the checkbox that pauses all outgoing email.
+	 *
+	 * @since 1.4.0
+	 */
+	public function render_pause_field() {
+		$locked = $this->pause->is_locked();
+		?>
+		<?php if ( ! $locked ) : ?>
+			<?php // An unchecked box is not submitted, and a missing value keeps the pause as it is. ?>
+			<input type="hidden" name="<?php echo esc_attr( Pause::OPTION ); ?>" value="0" />
+		<?php endif; ?>
+		<label for="smtp-pause-sending">
+			<input
+				type="checkbox"
+				id="smtp-pause-sending"
+				name="<?php echo esc_attr( Pause::OPTION ); ?>"
+				value="1"
+				aria-describedby="smtp-pause-sending-description"
+				<?php checked( $this->pause->is_paused() ); ?>
+				<?php disabled( $locked ); ?>
+			/>
+			<?php esc_html_e( 'Pause all outgoing email', 'smtp' ); ?>
+		</label>
+		<p class="description" style="max-width: 600px;" id="smtp-pause-sending-description">
+			<?php
+			if ( $locked ) {
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: PHP constant name */
+						__( 'Defined by the %s constant.', 'smtp' ),
+						'<code>' . esc_html( Pause::CONSTANT ) . '</code>'
+					),
+					array( 'code' => array() )
+				);
+				echo ' ';
+			}
+
+			esc_html_e( 'For staging sites. Emails sent with wp_mail() are added to the email log but not delivered, whichever connection they use.', 'smtp' );
+			?>
+		</p>
+		<?php
+	}
+
+	/**
 	 * Renders a settings field.
 	 *
 	 * @since 1.2.0
@@ -442,7 +512,7 @@ class Admin_Page {
 		$this->render_other_mailer_notice();
 
 		// Saved but incomplete settings, for example after removing a required password.
-		if ( false !== get_option( Settings::OPTION, false ) && ! $this->settings->is_configured() && '' === $this->tracker->get_wp_mail_owner() ) {
+		if ( ! $this->pause->is_paused() && false !== get_option( Settings::OPTION, false ) && ! $this->settings->is_configured() && '' === $this->tracker->get_wp_mail_owner() ) {
 			?>
 			<div class="notice notice-warning inline">
 				<p><?php esc_html_e( 'SMTP is not fully configured, so emails are sent with the default WordPress mailer. Fill in the required fields to use SMTP.', 'smtp' ); ?></p>
@@ -592,7 +662,7 @@ class Admin_Page {
 
 		$this->render_other_mailer_notice();
 
-		if ( ! $this->settings->is_configured() && '' === $this->tracker->get_wp_mail_owner() ) {
+		if ( ! $this->pause->is_paused() && ! $this->settings->is_configured() && '' === $this->tracker->get_wp_mail_owner() ) {
 			?>
 			<div class="notice notice-warning inline">
 				<p><?php esc_html_e( 'SMTP is not configured yet, so the test email will be sent with the default WordPress mailer.', 'smtp' ); ?></p>
