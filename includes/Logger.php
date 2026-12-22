@@ -84,6 +84,7 @@ class Logger {
 		add_action( 'wp_mail_succeeded', array( $this, 'log_success' ) );
 		add_action( 'wp_mail_failed', array( $this, 'log_failure' ) );
 		add_action( Plugin_Main::PURGE_HOOK, array( $this, 'purge' ) );
+		$this->protected_emails->add_hooks();
 	}
 
 	/**

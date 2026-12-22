@@ -177,6 +177,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Email log: new entries also keep the Cc, Bcc, Reply-To and From addresses, the content type, the Message-ID and how long sending took. The View action shows them, and the privacy export and eraser find an address in them.
 * Email log: new Store email content setting (off, failed emails only, or all emails), also set with the `SMTP_LOG_CONTENT` constant or `wp smtp settings set log_content=failed`. It is off by default. Emails with a login link, like a password reset, never have their message stored, and the `smtp_log_store_content` filter can keep other emails out. The privacy export includes the message.
 * WordPress 6.6 is now required.
+* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array, and the `Log_List_Table` class is removed.
 
 = 1.3.0 =
 

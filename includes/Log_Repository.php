@@ -63,7 +63,20 @@ class Log_Repository {
 	 *
 	 * @since 1.4.0
 	 */
-	const NEW_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'attachments', 'content_status' );
+	const NEW_COLUMNS = array(
+		'cc'             => 'text',
+		'bcc'            => 'text',
+		'reply_to'       => 'text',
+		'from_address'   => 'text',
+		'content_type'   => 'varchar(100)',
+		'message_id'     => 'varchar(255)',
+		'duration_ms'    => 'int(10) unsigned',
+		'headers'        => 'longtext',
+		'initiator'      => 'varchar(191)',
+		'message'        => 'longtext',
+		'attachments'    => 'longtext',
+		'content_status' => 'varchar(20)',
+	);
 
 	/**
 	 * Value of `content_status` for an entry whose message body is stored.
@@ -123,6 +136,8 @@ class Log_Repository {
 		$table   = $this->get_table_name();
 		$charset = $wpdb->get_charset_collate();
 
+		$this->add_new_columns();
+
 		dbDelta(
 			"CREATE TABLE {$table} (
 				id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -157,7 +172,7 @@ class Log_Repository {
 		// dbDelta() adds each new column with its own query and does not say when one failed, so check
 		// the columns too. An old table keeps working: insert() and the privacy lookup use what it has.
 		$columns = $this->get_column_names();
-		if ( array() === $columns || array() !== array_diff( self::NEW_COLUMNS, $columns ) ) {
+		if ( array() === $columns || array() !== array_diff( array_keys( self::NEW_COLUMNS ), $columns ) ) {
 			set_transient( self::UPGRADE_LOCK, '1', HOUR_IN_SECONDS );
 
 			return;
@@ -165,6 +180,37 @@ class Log_Repository {
 
 		update_option( self::DB_VERSION_OPTION, self::DB_VERSION );
 		delete_transient( self::UPGRADE_LOCK );
+	}
+
+	/**
+	 * Adds the missing new columns to an existing table in one query.
+	 *
+	 * Without this, dbDelta() adds them one at a time, and on MySQL 5.7 each query can rebuild the table. When
+	 * this query fails, dbDelta() still adds them.
+	 *
+	 * @since 1.4.0
+	 */
+	private function add_new_columns() {
+		global $wpdb;
+
+		$columns = $this->get_column_names();
+		$missing = array_diff_key( self::NEW_COLUMNS, array_flip( $columns ) );
+
+		// No columns means no table yet, which dbDelta() creates.
+		if ( array() === $columns || array() === $missing ) {
+			return;
+		}
+
+		$clauses = array();
+		foreach ( $missing as $column => $type ) {
+			$clauses[] = "ADD COLUMN {$column} {$type}";
+		}
+
+		$table    = $this->get_table_name();
+		$suppress = $wpdb->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.NotPrepared -- The names and types are constants.
+		$wpdb->query( "ALTER TABLE {$table} " . implode( ', ', $clauses ) );
+		$wpdb->suppress_errors( $suppress );
 	}
 
 	/**
@@ -442,19 +488,20 @@ class Log_Repository {
 	 * @since 1.2.0
 	 * @since 1.4.0 Also matches the Cc, Bcc, Reply-To and From addresses.
 	 *
-	 * @param string $email  Email address.
-	 * @param int    $limit  Maximum number of entries.
-	 * @param int    $offset Offset.
+	 * @param string   $email  Email address.
+	 * @param int      $limit  Maximum number of entries.
+	 * @param int      $offset          Offset.
+	 * @param string[] $address_columns Optional. Address columns to search. Default all of them.
 	 * @return array[] Entries.
 	 */
-	public function get_items_by_recipient( string $email, int $limit, int $offset = 0 ): array {
+	public function get_items_by_recipient( string $email, int $limit, int $offset = 0, array $address_columns = self::ADDRESS_COLUMNS ): array {
 		global $wpdb;
 
 		$table    = $this->get_table_name();
 		$patterns = $this->get_recipient_patterns( $email );
 		// The columns the table has, not the saved version: the version is saved late, or never when an
 		// upgrade fails, and a request must not skip an address column that exists.
-		$columns = array_values( array_intersect( self::ADDRESS_COLUMNS, $this->get_column_names() ) );
+		$columns = array_values( array_intersect( self::ADDRESS_COLUMNS, $address_columns, $this->get_column_names() ) );
 		if ( array() === $columns ) {
 			return array();
 		}

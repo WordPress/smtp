@@ -285,6 +285,29 @@ class Logger_Tests extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_multisite_welcome_emails_without_a_login_link_are_not_stored() {
+		$this->logger->add_hooks();
+
+		// A custom welcome text, or a login URL changed by another plugin, has no wp-login.php link.
+		$text = 'Log in at https://example.org/sign-in';
+		$this->assertSame( $text, apply_filters( 'update_welcome_email', $text, 2, 3, 'siteSecret12', 'Title', array() ) );
+		$this->assertSame( $text, apply_filters( 'update_welcome_user_email', $text, 3, 'userSecret34', array() ) );
+
+		foreach ( array( 'siteSecret12', 'userSecret34' ) as $password ) {
+			$entry = $this->log_with_content( 'all', 'sent', "Password: {$password}\n{$text}" );
+
+			$this->assertNull( $entry['message'], $password );
+			$this->assertSame( 'protected', $entry['content_status'], $password );
+		}
+	}
+
+	public function test_the_password_of_an_existing_account_is_not_remembered() {
+		$this->logger->add_hooks();
+		apply_filters( 'update_welcome_email', 'Welcome', 2, 3, 'N/A', 'Title', array() );
+
+		$this->assertSame( 'Size: N/A', $this->log_with_content( 'all', 'sent', 'Size: N/A' )['message'] );
+	}
+
 	public function test_a_failed_email_with_a_login_link_is_not_stored_either() {
 		$entry = $this->log_with_content( 'failed', 'failed', 'https://example.org/wp-login.php?action=rp&key=abc123' );
 

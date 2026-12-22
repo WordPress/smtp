@@ -728,7 +728,7 @@ class Admin_Page {
 				echo ' ';
 			}
 
-			esc_html_e( 'The message of an email can hold personal data. Entries keep it until they are deleted, and large emails make the log table grow. Emails with a login link, like a password reset, are never stored.', 'smtp' );
+			esc_html_e( 'The message of an email can hold personal data. Entries keep it until they are deleted, and large emails make the log table grow. Emails with a login link or a link to the login page, like a password reset, are never stored, and neither are multisite welcome emails with a new password.', 'smtp' );
 			?>
 		</p>
 		<?php

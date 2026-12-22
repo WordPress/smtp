@@ -58,19 +58,31 @@ class Privacy {
 	private $settings;
 
 	/**
+	 * Connections, to know the addresses the site sends with.
+	 *
+	 * @since 1.4.0
+	 * @var Connections|null
+	 */
+	private $connections;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added the `$alert_settings` and `$settings` parameters.
 	 *
+	 * @since 1.4.0 Added the `$connections` parameter.
+	 *
 	 * @param Log_Repository    $repository     Log repository.
 	 * @param Alert_Settings    $alert_settings Alert settings.
 	 * @param Log_Settings|null $settings       Optional. Log settings. Default the stored settings.
+	 * @param Connections|null  $connections    Optional. Connections. Default none.
 	 */
-	public function __construct( Log_Repository $repository, Alert_Settings $alert_settings, ?Log_Settings $settings = null ) {
+	public function __construct( Log_Repository $repository, Alert_Settings $alert_settings, ?Log_Settings $settings = null, ?Connections $connections = null ) {
 		$this->repository     = $repository;
 		$this->alert_settings = $alert_settings;
 		$this->settings       = $settings ?? new Log_Settings();
+		$this->connections    = $connections;
 	}
 
 	/**
@@ -274,7 +286,7 @@ class Privacy {
 			$text .= "\n\n" . __( 'Log entries are not deleted automatically.', 'smtp' );
 		}
 
-		$text .= "\n\n" . __( 'The log is only visible to administrators. Log entries that name an email address, as a recipient or in the Cc, Bcc, Reply-To or From, are included when that person requests an export of their personal data, and deleted when they request its erasure.', 'smtp' );
+		$text .= "\n\n" . __( 'The log is only visible to administrators. Log entries that name an email address, as a recipient or in the Cc, Bcc, Reply-To or From, are included when that person requests an export of their personal data, and deleted when they request its erasure. For an address this site is set up to send from or reply to, only the recipient, Cc and Bcc are searched.', 'smtp' );
 
 		$services = array();
 		foreach ( $this->alert_settings->get_active_channels() as $channel ) {
@@ -335,6 +347,38 @@ class Privacy {
 			return array();
 		}
 
-		return $this->repository->get_items_by_recipient( $email, self::PER_PAGE, $offset );
+		return $this->repository->get_items_by_recipient( $email, self::PER_PAGE, $offset, $this->get_searched_columns( $email ) );
+	}
+
+	/**
+	 * Returns the address columns to search for an address.
+	 *
+	 * The From and Reply-To that the site is set up to send with are on most entries. Matching them
+	 * would export or erase the whole log, so for such an address only the recipients are searched.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $email Email address.
+	 * @return string[] Column names.
+	 */
+	private function get_searched_columns( string $email ): array {
+		$email = strtolower( $email );
+		$ids   = $this->connections ? $this->connections->get_ids() : array();
+
+		foreach ( $ids as $id ) {
+			$settings = $this->connections->get_settings( $id );
+
+			if ( null === $settings ) {
+				continue;
+			}
+
+			$own = array( (string) $settings->get( 'from_email' ), (string) $settings->get( 'reply_to' ) );
+
+			if ( in_array( $email, array_map( 'strtolower', $own ), true ) ) {
+				return array( 'recipient', 'cc', 'bcc' );
+			}
+		}
+
+		return Log_Repository::ADDRESS_COLUMNS;
 	}
 }

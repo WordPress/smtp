@@ -90,7 +90,7 @@ class Plugin_Main {
 
 		$alert_settings = new Alert_Settings( new Alert_Channel_Registry(), $credentials );
 
-		$privacy = new Privacy( $repository, $alert_settings, $log_settings );
+		$privacy = new Privacy( $repository, $alert_settings, $log_settings, $connections );
 		$privacy->add_hooks();
 
 		$alert_dispatcher = new Alert_Dispatcher( $alert_settings );
