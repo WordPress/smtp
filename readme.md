@@ -38,7 +38,7 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 
 ## Adding a provider
 
-Providers are added with the `smtp_providers` filter. A provider configures the `PHPMailer` instance used by `wp_mail()`, so it works with any service that offers SMTP. Providers that send through an HTTP API are supported too, see below. The built-in Generic SMTP, Google (Gmail API), Brevo, Werkmail, SendLayer and Microsoft (Graph API) providers are registered through the same filter.
+Providers are added with the `smtp_providers` filter. A provider configures the `PHPMailer` instance used by `wp_mail()`, so it works with any service that offers SMTP. Providers that send through an HTTP API are supported too, see below. The built-in Generic SMTP, Google (Gmail API), Brevo, Werkmail, SendLayer, Microsoft (Graph API) and KingSMTP providers are registered through the same filter.
 
 ```php
 add_filter( 'smtp_providers', function ( $providers ) {
@@ -182,6 +182,16 @@ Slug `microsoft`. Fields and constants:
 | `microsoft_refresh_token` | `SMTP_MICROSOFT_REFRESH_TOKEN` | password |
 
 Sends through the [Microsoft Graph `sendMail` API](https://learn.microsoft.com/graph/api/user-sendmail) (`POST /me/sendMail`) as a base64 encoded MIME message, for Microsoft 365 and Outlook.com accounts. It needs an app registered in Microsoft Entra ID with the delegated `Mail.Send` permission. The refresh token needs the `Mail.Send` and `offline_access` scopes. Access tokens are cached per tenant, client ID and refresh token in `smtp_microsoft_token_*` transients, until a minute before they expire, and dropped when Graph answers 401. Microsoft sends from the account of the refresh token, or from an alias it may send as. It replaces SMTP AUTH (basic authentication), which Exchange Online is retiring.
+
+### KingSMTP
+
+Slug `kingsmtp`. Fields and constants:
+
+| Field | Constant | Type |
+| --- | --- | --- |
+| `kingsmtp_api_key` | `SMTP_KINGSMTP_API_KEY` | password |
+
+Sends through the [KingSMTP send API](https://kingsmtp.com/kingmailer-api/controllers/send/raw.html) (`POST /api/v1/send/raw`) as a base64 encoded MIME message, with the API key in the `X-Server-API-Key` header. The recipients (To, Cc and Bcc) are sent apart from the message, and the Bcc header is removed from it. The API answers a refused email with HTTP 200 too, so the `status` in the response decides whether the email was accepted. The From email must use a domain verified in KingSMTP.
 
 ## Multiple connections
 

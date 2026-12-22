@@ -44,7 +44,7 @@ class Provider_Registry {
 	 *
 	 * @since 1.3.0
 	 */
-	const BUILT_IN = array( 'smtp', 'google', 'brevo', 'werkmail', 'sendlayer', 'microsoft' );
+	const BUILT_IN = array( 'smtp', 'google', 'brevo', 'werkmail', 'sendlayer', 'microsoft', 'kingsmtp' );
 
 	/**
 	 * Returns all valid providers.
@@ -70,6 +70,7 @@ class Provider_Registry {
 				'werkmail'  => ( new Providers\Werkmail() )->get_provider(),
 				'sendlayer' => ( new Providers\SendLayer() )->get_provider(),
 				'microsoft' => ( new Providers\Microsoft() )->get_provider(),
+				'kingsmtp'  => ( new Providers\KingSMTP() )->get_provider(),
 			)
 		);
 
