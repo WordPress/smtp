@@ -347,7 +347,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render();
 
 		$this->assertSame( array( 'log', 'settings', 'test' ), $this->get_tab_slugs( $html ) );
-		$this->assertStringContainsString( 'No emails logged yet.', $html );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $html );
 		$this->assertStringNotContainsString( 'name="smtp_settings[host]"', $html );
 	}
 
@@ -360,7 +360,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertStringContainsString( 'No emails logged yet.', $this->render( 'unknown' ) );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $this->render( 'unknown' ) );
 	}
 
 	public function test_the_settings_tab_stays_reachable_once_configured() {
@@ -535,8 +535,19 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 	public function test_render_page_shows_the_log_tab() {
 		$html = $this->render( 'log' );
 
-		$this->assertStringContainsString( 'No emails logged yet.', $html );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $html );
 		$this->assertStringContainsString( 'never stored', $html );
+	}
+
+	public function test_render_page_shows_the_log_delete_result() {
+		$_GET['smtp_log_deleted'] = '2';
+
+		$html = $this->render( 'log' );
+
+		unset( $_GET['smtp_log_deleted'] );
+
+		$this->assertStringContainsString( 'notice-success', $html );
+		$this->assertStringContainsString( '2 log entries deleted.', $html );
 	}
 
 	public function test_the_log_tab_has_a_retention_form() {
@@ -955,10 +966,177 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Sponsors team', $html );
 	}
 
-	public function test_the_log_tab_shows_the_connection_column_when_there_are_several_connections() {
+	public function test_the_log_app_configuration_shows_the_connection_when_there_are_several_connections() {
 		$connections = $this->use_connections_tab();
 		$connections->save( 'sponsors', 'Sponsors team', array( 'host' => 'smtp.example.com' ) );
 
-		$this->assertStringContainsString( '>Connection<', $this->render( 'log' ) );
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertStringContainsString( '"showConnection":true', $this->get_log_configuration() );
+	}
+
+	public function test_the_log_app_configuration_hides_the_connection_for_a_single_connection() {
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$config = $this->get_log_configuration();
+
+		$this->assertStringContainsString( '"showConnection":false', $config );
+		$this->assertStringContainsString( '"perPage":20', $config );
+		$this->assertStringContainsString( '"logUrl":"', $config );
+		$this->assertStringContainsString( '"deleteNonce":"', $config );
+	}
+
+	public function test_the_log_app_is_only_enqueued_on_the_log_tab() {
+		$_GET['tab'] = 'settings';
+		$before      = $this->count_log_configs();
+
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertSame( $before, $this->count_log_configs() );
+
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertSame( $before + 1, $this->count_log_configs() );
+		$this->assertTrue( wp_style_is( 'smtp-log-dataviews', 'enqueued' ) );
+		$this->assertSame( 'replace', wp_styles()->get_data( 'smtp-log-dataviews', 'rtl' ) );
+	}
+
+	public function test_the_log_app_loads_the_smtp_script_translations() {
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$script = wp_scripts()->registered['smtp-log'];
+
+		$this->assertSame( 'smtp', $script->textdomain );
+		$this->assertContains( 'wp-i18n', $script->deps );
+	}
+
+	/**
+	 * Counts the inline configurations added for the log app.
+	 */
+	private function count_log_configs(): int {
+		$data = (array) wp_scripts()->get_data( 'smtp-log', 'before' );
+
+		return count(
+			array_filter(
+				$data,
+				static function ( $line ): bool {
+					return false !== strpos( (string) $line, 'window.smtpLog' );
+				}
+			)
+		);
+	}
+
+	private function get_log_configuration(): string {
+		$this->assertTrue( wp_script_is( 'smtp-log', 'enqueued' ) );
+
+		return implode( "\n", (array) wp_scripts()->get_data( 'smtp-log', 'before' ) );
+	}
+
+	private function become_log_reader(): void {
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'edit_posts';
+			}
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+	}
+
+	public function test_the_menu_uses_the_log_capability() {
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'edit_posts';
+			}
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		unset( $GLOBALS['submenu']['tools.php'] );
+		$this->admin_page->add_menu();
+
+		$items = wp_filter_object_list( $GLOBALS['submenu']['tools.php'], array( 2 => Admin_Page::PAGE_SLUG ) );
+
+		$this->assertSame( array( 'edit_posts' ), array_values( wp_list_pluck( $items, 1 ) ) );
+	}
+
+	public function test_administrators_keep_the_menu_when_the_filtered_capability_is_one_they_lack() {
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'smtp_read_logs';
+			}
+		);
+		unset( $GLOBALS['submenu']['tools.php'] );
+		$this->admin_page->add_menu();
+
+		$items = wp_filter_object_list( $GLOBALS['submenu']['tools.php'], array( 2 => Admin_Page::PAGE_SLUG ) );
+
+		$this->assertSame( array( 'manage_options' ), array_values( wp_list_pluck( $items, 1 ) ) );
+		$this->assertSame( array( 'settings', 'log', 'test' ), $this->get_tab_slugs( $this->render() ) );
+	}
+
+	public function test_a_log_reader_sees_only_the_log_tab() {
+		$this->become_log_reader();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertSame( array( 'log' ), $this->get_tab_slugs( $html ) );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $html );
+		$this->assertStringNotContainsString( 'name="smtp_settings[host]"', $html );
+	}
+
+	public function test_a_log_reader_can_not_open_the_other_tabs() {
+		$this->become_log_reader();
+
+		$this->assertSame( array( 'log' ), $this->get_tab_slugs( $this->render( 'test' ) ) );
+		$this->assertStringNotContainsString( 'smtp_send_test', $this->render( 'test' ) );
+	}
+
+	public function test_a_log_reader_gets_no_retention_form() {
+		$this->become_log_reader();
+
+		$this->assertStringNotContainsString( 'smtp-log-retention-days', $this->render( 'log' ) );
+	}
+
+	public function test_a_log_reader_gets_no_delete_nonce() {
+		$this->become_log_reader();
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$config = $this->get_log_configuration();
+
+		$this->assertStringContainsString( '"canDelete":false', $config );
+		$this->assertStringContainsString( '"deleteNonce":""', $config );
+	}
+
+	public function test_administrators_keep_every_tab_and_can_delete() {
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'edit_posts';
+			}
+		);
+
+		$this->assertSame( array( 'settings', 'log', 'test' ), $this->get_tab_slugs( $this->render() ) );
+
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertStringContainsString( '"canDelete":true', $this->get_log_configuration() );
+	}
+
+	public function test_a_user_without_the_filtered_capability_sees_nothing() {
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'manage_woocommerce';
+			}
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame( '', $this->render() );
 	}
 }

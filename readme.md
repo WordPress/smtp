@@ -14,7 +14,7 @@ Send WordPress emails through an SMTP server, with an extensible provider API an
 
 This is the technical documentation for developers. The user-facing description lives in [`readme.txt`](readme.txt).
 
-- Requires WordPress 6.3+ and PHP 7.4+.
+- Requires WordPress 6.6+ and PHP 7.4+.
 - Namespace `WordPress\SMTP\`, slug and text domain `smtp`.
 - Repository: [github.com/wordpress/smtp](https://github.com/wordpress/smtp)
 
@@ -300,6 +300,7 @@ Use `--remove-secret=password` to delete a saved password. It accepts the keys o
 |---|---|
 | `smtp_log_enabled` | Return `false` to skip logging an email. Receives `$enabled`, `$mail_data` and `$status` (`sent` or `failed`). |
 | `smtp_log_retention_days` | Number of days log entries are kept. Default `30`. A value of `0` or less disables the purge. |
+| `smtp_log_capability` | Capability that reads the email log. Default `manage_options`. Users with it see every logged field, including every recipient, but can not delete entries. Use a primitive capability, not a meta capability such as `edit_post`. |
 | `smtp_failure_notice_period` | Seconds the admin notice about failed emails looks back. Default one day. |
 | `smtp_rate_limits` | Change the sending limits of a provider. Receives `$limits`, the provider slug and the connection ID. See [Sending limits](#sending-limits). |
 | `smtp_connection_for_email` | Pick the connection an email is sent through. Receives `$connection_id` (`default`) and `$mail_data`. See [Multiple connections](#multiple-connections). |

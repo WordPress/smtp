@@ -3,7 +3,7 @@
 Contributors:      wordpressdotorg
 Tested up to:      7.2
 Stable tag:        1.3.0
-Requires at least: 6.3
+Requires at least: 6.6
 Requires PHP:      7.4
 License:           GPLv2 or later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -169,6 +169,13 @@ Yes, for developers. A provider can send the email through an API instead of SMT
 SMTP is developed in the open. Bug reports, ideas and pull requests are welcome at [github.com/wordpress/smtp](https://github.com/wordpress/smtp).
 
 == Changelog ==
+
+= 1.4.0 =
+
+* Email log: the table is built with DataViews. The columns, status filter, pagination and empty state are unchanged.
+* WordPress 6.6 is now required.
+* Developers can let other roles, such as Shop Manager, read the email log with the `smtp_log_capability` filter. They see only the Email log tab and can not delete entries. They see every logged field, including every recipient.
+* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array, and the `Log_List_Table` class is removed.
 
 = 1.3.0 =
 
