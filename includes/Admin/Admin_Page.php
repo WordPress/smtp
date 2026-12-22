@@ -11,6 +11,7 @@ use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Error_Hints;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\REST\Log_Controller;
 use WordPress\SMTP\Settings;
@@ -93,9 +94,25 @@ class Admin_Page {
 	private $connections_tab;
 
 	/**
+	 * Log settings.
+	 *
+	 * @since 1.3.0
+	 * @var Log_Settings
+	 */
+	private $log_settings;
+
+	/**
+	 * Option group of the log settings form.
+	 *
+	 * @since 1.3.0
+	 */
+	const LOG_OPTION_GROUP = 'smtp_log';
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Added the `$log_settings` parameter.
 	 *
 	 * @param Settings             $settings        Settings of the default connection.
 	 * @param Provider_Registry    $registry        Provider registry.
@@ -104,8 +121,9 @@ class Admin_Page {
 	 * @param Delivery_Tracker     $tracker         Delivery tracker.
 	 * @param Alerts_Tab|null      $alerts_tab      Optional. Alerts tab. Default null, which hides the tab.
 	 * @param Connections_Tab|null $connections_tab Optional. Connections of the Settings tab. Default null, which hides them.
+	 * @param Log_Settings|null    $log_settings    Optional. Log settings. Default the stored settings.
 	 */
-	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null, ?Connections_Tab $connections_tab = null ) {
+	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null, ?Connections_Tab $connections_tab = null, ?Log_Settings $log_settings = null ) {
 		$this->settings        = $settings;
 		$this->registry        = $registry;
 		$this->repository      = $repository;
@@ -113,6 +131,7 @@ class Admin_Page {
 		$this->tracker         = $tracker;
 		$this->alerts_tab      = $alerts_tab;
 		$this->connections_tab = $connections_tab;
+		$this->log_settings    = $log_settings ?? new Log_Settings();
 	}
 
 	/**
@@ -182,6 +201,16 @@ class Admin_Page {
 			array(
 				'type'              => 'array',
 				'sanitize_callback' => array( $this->settings, 'sanitize' ),
+				'default'           => array(),
+			)
+		);
+
+		register_setting(
+			self::LOG_OPTION_GROUP,
+			Log_Settings::OPTION,
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array( $this->log_settings, 'sanitize' ),
 				'default'           => array(),
 			)
 		);
@@ -272,6 +301,7 @@ class Admin_Page {
 		wp_enqueue_script( 'smtp-provider-fields', plugins_url( 'assets/js/provider-fields.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
 		// After provider-fields.js, which enables the fields of the selected provider on load.
 		wp_enqueue_script( 'smtp-fields', plugins_url( 'assets/js/fields.js', $this->main_file ), array( 'smtp-provider-fields' ), WP_SMTP_VERSION, true );
+		wp_enqueue_script( 'smtp-saved-secrets', plugins_url( 'assets/js/saved-secrets.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
 
 		if ( 'log' === $this->get_current_tab() ) {
 			$this->enqueue_log_assets();
@@ -352,7 +382,7 @@ class Admin_Page {
 	/**
 	 * Renders the checkbox that reveals the fields of the sending limits section.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	public function render_limits_section() {
 		Field_Renderer::render_limits_toggle( $this->settings );
@@ -460,16 +490,7 @@ class Admin_Page {
 	 * @since 1.2.0
 	 */
 	public function render_provider_field() {
-		$current = $this->settings->get_provider_slug();
-		?>
-		<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]">
-			<?php foreach ( $this->registry->get_all() as $slug => $provider ) : ?>
-				<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
-					<?php echo esc_html( $provider['label'] ); ?>
-				</option>
-			<?php endforeach; ?>
-		</select>
-		<?php
+		Field_Renderer::render_provider_select( $this->settings->get_provider_slug(), $this->registry );
 	}
 
 	/**
@@ -565,6 +586,7 @@ class Admin_Page {
 		<p>
 			<?php esc_html_e( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
 		</p>
+		<?php $this->render_retention_form(); ?>
 		<div id="<?php echo esc_attr( self::LOG_APP_ID ); ?>" class="smtp-log">
 			<noscript>
 				<p><?php esc_html_e( 'The email log needs JavaScript. Enable it in your browser to read the log.', 'smtp' ); ?></p>
@@ -576,6 +598,68 @@ class Admin_Page {
 			</div>
 			<?php
 		endif;
+	}
+
+	/**
+	 * Renders the form that sets how long log entries are kept.
+	 *
+	 * @since 1.3.0
+	 */
+	private function render_retention_form() {
+		$locked     = $this->log_settings->is_locked();
+		$configured = $this->log_settings->get_configured_days();
+		$effective  = $this->log_settings->get_retention_days();
+		?>
+		<form action="options.php" method="post">
+			<?php settings_fields( self::LOG_OPTION_GROUP ); ?>
+			<input type="hidden" name="_wp_http_referer" value="<?php echo esc_url( self::get_url( 'log' ) ); ?>" />
+			<p>
+				<label for="smtp-log-retention-days"><?php esc_html_e( 'Keep log entries for', 'smtp' ); ?></label>
+				<input
+					type="number"
+					id="smtp-log-retention-days"
+					name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[retention_days]"
+					value="<?php echo esc_attr( (string) $configured ); ?>"
+					min="0"
+					max="99999"
+					class="small-text"
+					aria-describedby="smtp-log-retention-days-description"
+					<?php disabled( $locked ); ?>
+				/>
+				<?php esc_html_e( 'days', 'smtp' ); ?>
+				<?php if ( ! $locked ) : ?>
+					<?php submit_button( __( 'Save', 'smtp' ), 'secondary', 'submit', false ); ?>
+				<?php endif; ?>
+			</p>
+			<p class="description" id="smtp-log-retention-days-description">
+				<?php
+				if ( $locked ) {
+					echo wp_kses(
+						sprintf(
+							/* translators: %s: PHP constant name */
+							__( 'Defined by the %s constant.', 'smtp' ),
+							'<code>' . esc_html( Log_Settings::RETENTION_CONSTANT ) . '</code>'
+						),
+						array( 'code' => array() )
+					);
+					echo ' ';
+				}
+
+				esc_html_e( 'Older entries are deleted automatically once a day. Use 0 to keep them forever.', 'smtp' );
+
+				if ( $effective !== $configured ) {
+					echo ' ';
+					echo esc_html(
+						$effective > 0
+							/* translators: %d: number of days */
+							? sprintf( _n( 'Another plugin keeps entries for %d day instead.', 'Another plugin keeps entries for %d days instead.', $effective, 'smtp' ), $effective )
+							: __( 'Another plugin keeps entries forever instead.', 'smtp' )
+					);
+				}
+				?>
+			</p>
+		</form>
+		<?php
 	}
 
 	/**

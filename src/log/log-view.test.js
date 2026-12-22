@@ -6,6 +6,12 @@ import { renderToString } from 'react-dom/server';
 import apiFetch from '@wordpress/api-fetch';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// jsdom has no ResizeObserver, which the tab list uses.
+globalThis.ResizeObserver = class {
+	observe() {}
+	unobserve() {}
+	disconnect() {}
+};
 
 const dataViewsSpy = vi.hoisted( () => ( {
 	latestProps: null,
@@ -105,8 +111,17 @@ describe( 'LogView', () => {
 				path: '/smtp/v1/logs?page=1&per_page=20&status=failed',
 			} );
 
+			const tabs = [ ...container.querySelectorAll( '[role="tab"]' ) ];
+			expect(
+				tabs.map( ( tab ) => tab.getAttribute( 'aria-selected' ) )
+			).toEqual( [ 'false', 'false', 'true' ] );
+			// The table sits in the panel of the selected tab.
+			expect(
+				container.querySelector( '[role="tabpanel"]:not([hidden])' ).id
+			).toBe( tabs[ 2 ].getAttribute( 'aria-controls' ) );
+
 			await act( async () => {
-				container.querySelector( '.nav-tab' ).click();
+				tabs[ 0 ].click();
 			} );
 
 			expect( window.location.search ).toBe( '?page=smtp&tab=log' );
@@ -152,7 +167,6 @@ describe( 'LogView', () => {
 					total: 40,
 					total_pages: 2,
 					counts: { all: 40, sent: 40, failed: 0 },
-					providers: [],
 				} );
 			} );
 
@@ -170,6 +184,9 @@ describe( 'LogView', () => {
 			expect( dataViewsSpy.latestProps.paginationInfo.totalPages ).toBe(
 				1
 			);
+			// The tab counts and Clear log stay while the next page loads.
+			expect( container.textContent ).toContain( '(40)' );
+			expect( container.textContent ).toContain( 'Clear log' );
 			expect( requests ).toHaveLength( 1 );
 
 			await act( async () => {
@@ -178,7 +195,6 @@ describe( 'LogView', () => {
 					total: 40,
 					total_pages: 2,
 					counts: { all: 40, sent: 40, failed: 0 },
-					providers: [],
 				} );
 			} );
 		} finally {

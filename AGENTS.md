@@ -7,11 +7,11 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 **SMTP** is a minimal, community-maintained WordPress plugin that sends the emails of a site through an SMTP server. It is designed to follow WordPress.org canonical plugin conventions (slug and text domain `smtp`, owned by `wordpressdotorg`).
 
 - Settings under _Tools > SMTP_: provider, host, port, encryption, authentication, From email and name (each can be forced), Return-Path and Reply-To.
-- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`). A constant overrides the saved value and locks the field.
+- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`, `SMTP_LOG_RETENTION_DAYS`). A constant overrides the saved value and locks the field.
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - A test email tab that shows the connection log with credentials redacted.
-- An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS, Discord) when an email fails, extensible through the `smtp_alert_channels` filter.
+- An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS, Discord, Telegram, a generic webhook and Microsoft Teams) when an email fails, extensible through the `smtp_alert_channels` filter.
 
 Existing users of the legacy SMTP plugin keep their settings through an automatic import (see "Legacy plugin migration").
 
@@ -22,7 +22,7 @@ Out of scope for the first release: multisite network settings, encryption of st
 ```
 smtp/
 ├── smtp.php                  # Main plugin file: header, constants, requirements checks, bootstrap
-├── uninstall.php             # Removes options, the log table and the cron event
+├── uninstall.php             # Removes options, the log table and the cron events
 ├── readme.txt                # WordPress.org readme (Stable tag, changelog)
 ├── assets/js/alerts.js       # Shows the fields of the selected alert channel, enqueued by Alerts_Tab
 ├── assets/js/fields.js       # Disables settings fields that can not take effect (`enabled_by`, `disabled_by`), enqueued by Admin_Page
@@ -40,6 +40,7 @@ smtp/
 │   ├── Transport_PHPMailer.php # PHPMailer that hands the email to a provider send callback
 │   ├── Delivery_Tracker.php  # Detects when another plugin delivers the email instead of this one
 │   ├── Log_Repository.php    # Log table schema (dbDelta) and queries
+│   ├── Log_Settings.php      # Days to keep log entries: constant > saved value (smtp_log_settings) > 30, then the smtp_log_retention_days filter
 │   ├── Logger.php            # wp_mail_succeeded / wp_mail_failed listeners and retention purge
 │   ├── Privacy.php           # Personal data exporter and eraser for the log, privacy policy text
 │   ├── Alerts/               # Failure alerts sent outside of email
@@ -53,7 +54,10 @@ smtp/
 │   │   ├── Slack_Channel.php          # Slack Incoming Webhook channel
 │   │   ├── WhatsApp_Channel.php       # Meta WhatsApp Cloud API channel, template messages only
 │   │   ├── Twilio_Channel.php         # SMS through the Twilio Messaging API
-│   │   └── Discord_Channel.php        # Discord channel webhook, mentions turned off
+│   │   ├── Discord_Channel.php        # Discord channel webhook, mentions turned off
+│   │   ├── Telegram_Channel.php       # Message from a bot through the Telegram Bot API
+│   │   ├── Webhook_Channel.php        # Versioned JSON payload posted to any https URL
+│   │   └── Teams_Channel.php          # Microsoft Teams Workflows webhook channel, Adaptive Card
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
@@ -62,7 +66,7 @@ smtp/
 │       ├── Admin_Page.php    # Tabs (the Email log tab comes first once configured), Settings API registration, field rendering
 │       ├── Connections_Tab.php # Settings tab connections: switch, add, edit and delete connections
 │       ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
-│       ├── Alerts_Tab.php    # Alerts tab (channel select, fields shown per channel), admin-post handler for the test alert
+│       ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
 │       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
 │       ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
 │       └── Test_Email.php    # admin-post handler for the test email
@@ -119,7 +123,7 @@ When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mai
 - A field value resolves in this order: constant, secret (for `password` fields) or saved option, field default. See `Settings::resolve()`.
 - Options: `smtp_settings` (everything except secrets) and `smtp_credentials` (secrets, not autoloaded).
 - **Never read or write secrets outside `Credentials`.** WordPress 7.2 is expected to add a credentials encryption API, and `Credentials` is the single place that will change.
-- **Never print a saved secret into HTML.** Password fields render empty, the description says when one is saved, and an empty submission keeps the current secret.
+- **Never print a saved secret into HTML.** Password fields render with an empty value: a background of dots (hidden from screen readers) and the description say when one is saved, and an empty submission keeps the current secret.
 - The plugin must do nothing until the active provider has its `required` and `required_if` fields (`Settings::is_configured()`), so activating it never breaks a site's email.
 
 ### Sender
@@ -150,7 +154,8 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - Table `{prefix}smtp_logs`, created with `dbDelta()` by `Log_Repository::maybe_upgrade()` (schema version in the `smtp_db_version` option).
 - Only metadata is stored: recipient, subject, status, error, provider and connection. **Never store the message body, headers or attachments.**
 - The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings and Test tabs warn when another plugin controls outgoing email.
-- Entries older than 30 days are deleted daily by the `smtp_purge_logs` cron event.
+- Microsoft rotates refresh tokens: every exchange returns a new one and the old one expires after about 90 days. `Providers\Microsoft` stores the newest in `Credentials` under `microsoft_rotated_refresh_token_{md5 of client ID and configured token}` (not the tenant, so editing it keeps the token), so a new configured token (field or `SMTP_MICROSOFT_REFRESH_TOKEN`) starts over. The daily `smtp_microsoft_refresh_tokens` cron event renews the token of every Microsoft connection, fires `smtp_microsoft_token_refresh_failed` (which sends a failure alert) when Microsoft refuses one, and prunes stored tokens no connection uses; changes to `smtp_settings` and `smtp_connections` prune them too. `Credentials` writes re-read the option from the database, so a cached copy never puts back an old secret.
+- Entries older than the retention are deleted daily by the `smtp_purge_logs` cron event. `Log_Settings` is the only class that knows the retention: `SMTP_LOG_RETENTION_DAYS` constant (locks the field), then the value saved in the `smtp_log_settings` option from the Email log tab or `wp smtp settings set log_retention_days=N`, then 30. `0` keeps entries forever. The `smtp_log_retention_days` filter runs last. `Logger` and `Privacy` both read it from `Log_Settings`, so the privacy policy text stays in sync.
 - `Log_Actions` handles the delete requests of the Email log tab (row, bulk and Clear log) on `load-tools_page_smtp`. The DataViews delete action, bulk Delete and Clear log submit POST forms. Each request checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
 - `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user meta, and it comes back when a newer email fails.
 - `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by recipient address, and adds suggested text to the privacy policy guide. Keep that text in sync with what the log stores.
@@ -158,12 +163,14 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 ### Alerts
 
 - A channel implements `Alerts\Alert_Channel` and is registered through the `smtp_alert_channels` filter. Channels only format and deliver an `Alert`; the dispatcher decides when.
-- A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. Pass a secret that a header only holds encoded (HTTP Basic) as the last argument of `post_form()`. **Never send a channel request any other way.**
+- Alerts are delivered in the background, one `smtp_send_alert` cron event per channel. The filter, throttle and failure count run in the request where the email failed; `Alert_Dispatcher::deliver()` sends and records the delivery error. The event stores alert metadata only, never channel secrets. The test alert is sent right away. Pending events are removed on deactivation and uninstall.
+- A channel that POSTs to an HTTP API extends `Alerts\Http_Channel` and sends with `post_json()` or `post_form()`. They use a safe request without redirects, accept any 2xx answer and remove the URL and header values from error messages. Pass extra secrets, such as a value a header only holds encoded or a token in the URL, as the last argument of either method. **Never send a channel request any other way.**
+- The JSON of `Webhook_Channel::build_payload()` is a public contract, documented in `readme.md`. Adding a key keeps `PAYLOAD_VERSION`; removing or changing one raises it.
 - Channels read the texts of an alert from `Alerts\Alert_Message` and only add their own markup and escaping. The title has a `%s` placeholder for the site.
 - `Privacy::get_policy_text()` names the enabled and configured channel with its `get_label()`.
 - **A channel must never use `wp_mail()`**: alerts exist because email may be broken. A static guard in `Alert_Dispatcher` stops a failure raised while dispatching from triggering another alert.
-- Options: `smtp_alert_settings` (`channel`: the selected channel ID or `''` for none, and `channels`: the non-secret fields of every channel) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert_{channel}_{field}`.
-- A channel field can name a `constant` (Slack: `SMTP_SLACK_WEBHOOK_URL`, WhatsApp: `SMTP_WHATSAPP_ACCESS_TOKEN`, Twilio: `SMTP_TWILIO_SECRET`). `Alert_Settings::is_locked()` and `get_channel_values()` handle it: a defined constant wins, the field is disabled and never saved. Constants skip `sanitize_settings()`, so `is_configured()` must validate the value. A constant does not select the channel.
+- Options: `smtp_alert_settings` (`channels`: the non-secret fields of every channel, with its `enabled` switch, `'1'` or `'0'`; each channel that is switched on and configured receives the alert. The `channel` key of 1.2.0, a single selected channel ID, still counts as that channel's switch until the settings are saved again) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert_{channel}_{field}`.
+- A channel field can name a `constant` (Slack: `SMTP_SLACK_WEBHOOK_URL`, WhatsApp: `SMTP_WHATSAPP_ACCESS_TOKEN`, Twilio: `SMTP_TWILIO_SECRET`, Discord: `SMTP_DISCORD_WEBHOOK_URL`, Telegram: `SMTP_TELEGRAM_BOT_TOKEN`, Webhook: `SMTP_WEBHOOK_URL`, Microsoft Teams: `SMTP_TEAMS_WEBHOOK_URL`). `Alert_Settings::is_locked()` and `get_channel_values()` handle it: a defined constant wins, the field is disabled and never saved. Constants skip `sanitize_settings()`, so `is_configured()` must validate the value. A constant does not switch the channel on.
 - Alerts are throttled per channel (15 minutes by default); failures in between are reported in the next alert.
 - Alert messages contain the same metadata as the log (error, recipients, subject), never the body.
 
@@ -171,7 +178,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 - `smtp_providers` (filter): add or modify providers.
 - `smtp_log_enabled` (filter): return `false` to skip logging an email. Receives the mail data and the status.
-- `smtp_log_retention_days` (filter): days to keep log entries. Default `30`; `0` or less disables the purge.
+- `smtp_log_retention_days` (filter): days to keep log entries. Receives the days from the constant, the saved setting or the default `30`, and runs last; `0` or less disables the purge.
 - `smtp_failure_notice_period` (filter): seconds the recent failures admin notice looks back. Default one day.
 - `smtp_rate_limits` (filter): change the sending limits of a provider. Receives the limits, the provider slug and the connection ID.
 - `smtp_connection_for_email` (filter): pick the connection an email is sent through. Receives the connection ID (`default`) and the mail data.
@@ -180,6 +187,8 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - `smtp_alert_channels` (filter): add alert channels (`Alert_Channel` instances).
 - `smtp_alert_enabled` (filter): return `false` to skip the alert for a failed email. Receives the `Alert`.
 - `smtp_alert_throttle` (filter): seconds between two alerts on the same channel. Default `900`; `0` disables throttling.
+- `smtp_alert_background` (filter): return `false` to send the alert in the request where the email failed, for sites where WP-Cron does not run. Receives the channel ID.
+- `smtp_teams_webhook_hosts` (filter): domains a Microsoft Teams Workflows webhook URL can be on. Default `logic.azure.com` and `api.powerplatform.com`.
 
 ## Coding Standards
 
@@ -261,7 +270,7 @@ npm run test-php -- --filter Settings_Tests::test_sanitize_is_idempotent
 
 ## Release Process
 
-Current version: `1.2.0` (declared in the `smtp.php` header and the `WP_SMTP_VERSION` constant).
+Current version: `1.3.0` (declared in the `smtp.php` header and the `WP_SMTP_VERSION` constant).
 
 1. Bump the version in the `smtp.php` header (`Version:`), and the `WP_SMTP_VERSION` constant in `smtp.php`. Keep both locations in sync.
 2. Check every `@since` tag against the version actually being released. The version a contributor wrote when opening a PR can be wrong by release time (for example `@since 1.2.1` in a PR, but the release ships as `1.3.0`). Search with `grep -rnE "@since" --include=*.php smtp.php uninstall.php includes/` (also search `n.e.x.t`, `NEXT`, `x.x.x`, `TBD`) and:

@@ -64,6 +64,22 @@ class Field_Renderer_Tests extends WP_UnitTestCase {
 		$this->assert_descriptions_resolve( $html );
 	}
 
+	public function test_a_saved_password_field_is_filled_with_dots_without_a_value() {
+		( new Credentials() )->set( 'sample', 'top-secret-password' );
+
+		$html = $this->render( array( 'type' => 'password' ) );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-sample"[^>]*value=""[^>]*data-smtp-saved-secret style="background-image: url\(&quot;data:image\/svg\+xml,/s', $html );
+		$this->assertStringNotContainsString( 'placeholder=', $html );
+		$this->assertStringNotContainsString( 'top-secret-password', $html );
+	}
+
+	public function test_an_empty_password_shows_no_dots() {
+		$html = $this->render( array( 'type' => 'password' ) );
+
+		$this->assertStringNotContainsString( 'data-smtp-saved-secret', $html );
+	}
+
 	public function test_a_locked_password_is_described_by_the_constant_note() {
 		( new Credentials() )->set( 'sample', 'top-secret-password' );
 
@@ -78,6 +94,7 @@ class Field_Renderer_Tests extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/id="smtp-sample-description">\s*Defined by the/', $html );
 		$this->assertStringNotContainsString( 'A password is saved.', $html );
 		$this->assertStringNotContainsString( 'remove_secrets', $html );
+		$this->assertStringNotContainsString( 'data-smtp-saved-secret', $html );
 		$this->assertStringNotContainsString( 'locked-value', $html );
 	}
 

@@ -15,6 +15,7 @@ use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Described_Fields;
@@ -101,7 +102,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$fields = $GLOBALS['wp_settings_fields'][ Admin_Page::PAGE_SLUG ];
 
-		$this->assertSame( array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'google_client_id', 'google_client_secret', 'google_refresh_token', 'brevo_api_key', 'werkmail_port', 'werkmail_username', 'werkmail_password' ), array_keys( $fields['smtp_connection'] ) );
+		$this->assertSame( array( 'provider', 'host', 'port', 'encryption', 'auth', 'username', 'password', 'google_client_id', 'google_client_secret', 'google_refresh_token', 'brevo_api_key', 'werkmail_port', 'werkmail_username', 'werkmail_password', 'sendlayer_api_key', 'microsoft_tenant', 'microsoft_client_id', 'microsoft_client_secret', 'microsoft_refresh_token' ), array_keys( $fields['smtp_connection'] ) );
 		$this->assertSame( array( 'from_email', 'from_name' ), array_keys( $fields['smtp_sender'] ) );
 		$this->assertSame( array( 'reply_to', 'return_path' ), array_keys( $fields['smtp_replies'] ) );
 	}
@@ -549,6 +550,54 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( '2 log entries deleted.', $html );
 	}
 
+	public function test_the_log_tab_has_a_retention_form() {
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'name="smtp_log_settings[retention_days]"', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="30"/s', $html );
+		$this->assertStringContainsString( "name='option_page' value='smtp_log'", $html );
+		$this->assertStringNotContainsString( 'Defined by the', $html );
+	}
+
+	public function test_the_log_tab_shows_the_saved_retention() {
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 0 ) );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="0"/s', $this->render( 'log' ) );
+	}
+
+	public function test_the_log_tab_locks_the_retention_defined_by_a_constant() {
+		define( 'SMTP_TESTS_ADMIN_RETENTION_LOCKED', 7 );
+		$this->admin_page = $this->create_admin_page_with_log_settings( new Log_Settings( 'SMTP_TESTS_ADMIN_RETENTION_LOCKED' ) );
+
+		$html = $this->render( 'log' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="7"[^>]*disabled/s', $html );
+		$this->assertStringContainsString( '<code>SMTP_LOG_RETENTION_DAYS</code>', $html );
+	}
+
+	public function test_the_log_tab_mentions_a_filter_that_overrides_the_retention() {
+		add_filter(
+			'smtp_log_retention_days',
+			static function () {
+				return 5;
+			}
+		);
+
+		$this->assertStringContainsString( 'Another plugin keeps entries for 5 days instead.', $this->render( 'log' ) );
+	}
+
+	public function test_registers_the_log_settings_option() {
+		$this->admin_page->register_settings();
+
+		$this->assertArrayHasKey( Log_Settings::OPTION, get_registered_settings() );
+	}
+
+	private function create_admin_page_with_log_settings( Log_Settings $log_settings ): Admin_Page {
+		$settings = new Settings( new Provider_Registry(), new Credentials() );
+
+		return new Admin_Page( $settings, new Provider_Registry(), new Log_Repository(), WP_SMTP_MAIN_FILE, new Delivery_Tracker( $settings ), null, null, $log_settings );
+	}
+
 	public function test_the_settings_tab_warns_when_saved_settings_are_incomplete() {
 		$this->admin_page->register_settings();
 		$this->assertStringNotContainsString( 'is not fully configured', $this->render( 'settings' ) );
@@ -789,7 +838,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render( 'alerts' );
 
 		$this->assertMatchesRegularExpression( '/tab=alerts"\s+class="nav-tab nav-tab-active"/', $html );
-		$this->assertStringContainsString( 'name="smtp_alert_settings[channel]"', $html );
+		$this->assertStringContainsString( 'name="smtp_alert_settings[channels][slack][enabled]"', $html );
 	}
 
 	public function test_the_alerts_tab_is_the_last_tab() {

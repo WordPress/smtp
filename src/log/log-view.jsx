@@ -2,6 +2,7 @@ import apiFetch from '@wordpress/api-fetch';
 import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { __ } from '@wordpress/i18n';
+import { Tabs } from '@wordpress/ui';
 import { ClearLog, getLogActions } from './actions';
 import { getFields } from './fields';
 import { buildQuery, getStatusUrl } from './query';
@@ -39,7 +40,6 @@ const EMPTY_RESULT = {
 	total: 0,
 	total_pages: 0,
 	counts: { all: 0, sent: 0, failed: 0 },
-	providers: [],
 };
 
 /**
@@ -115,8 +115,7 @@ export default function LogView( { config } ) {
 	const [ isLoading, setIsLoading ] = useState( true );
 	const [ error, setError ] = useState( '' );
 
-	const providers = result.providers ?? [];
-	const fields = getFields( { showConnection, providers } );
+	const fields = getFields( { showConnection } );
 	const actions = useMemo( () => getLogActions( config ), [ config ] );
 	const queryKey = JSON.stringify( {
 		page: view.page,
@@ -197,12 +196,13 @@ export default function LogView( { config } ) {
 
 	const queryPending = isQueryPending( result, queryKey );
 	const visible = resolveResult( result, queryKey );
-	const counts = visible.counts;
+	// The last counts and total stay while a request is pending, so the tabs and Clear log do not flash.
+	const { counts, total } = result;
 
 	return (
 		<>
 			{ error && (
-				<div className="notice notice-error inline">
+				<div className="notice notice-error inline" role="alert">
 					<p>{ error }</p>
 				</div>
 			) }
@@ -224,43 +224,48 @@ export default function LogView( { config } ) {
 				config={ { perPageSizes: [ perPage ] } }
 				empty={ <p>{ getEmptyMessage( status, view.filters ) }</p> }
 			>
-				<nav
-					className="nav-tab-wrapper"
-					aria-label={ __( 'Status filter', 'smtp' ) }
+				<Tabs.Root
+					value={ status || 'all' }
+					onValueChange={ ( value ) =>
+						selectStatus( 'all' === value ? '' : value )
+					}
 				>
-					{ STATUS_TABS.map( ( tab ) => {
-						const isCurrent = tab.value === status;
-
-						return (
-							<button
-								key={ tab.value || 'all' }
-								type="button"
-								className={ `nav-tab${
-									isCurrent ? ' nav-tab-active' : ''
-								}` }
-								aria-current={ isCurrent ? 'page' : undefined }
-								onClick={ () => selectStatus( tab.value ) }
-							>
-								{ tab.label }{ ' ' }
-								<span className="count">
-									({ counts[ tab.value || 'all' ] ?? 0 })
-								</span>
-							</button>
-						);
-					} ) }
-				</nav>
-
-				<div className="smtp-log-toolbar">
-					<DataViews.FiltersToggle />
-					<div className="smtp-log-toolbar-end">
-						<ClearLog config={ config } total={ visible.total } />
-						<DataViews.ViewConfig />
+					<div className="smtp-log-toolbar">
+						<Tabs.List
+							variant="minimal"
+							aria-label={ __( 'Status filter', 'smtp' ) }
+						>
+							{ STATUS_TABS.map( ( tab ) => (
+								<Tabs.Tab
+									key={ tab.value || 'all' }
+									value={ tab.value || 'all' }
+								>
+									{ tab.label }{ ' ' }
+									<span className="smtp-log-count">
+										({ counts[ tab.value || 'all' ] ?? 0 })
+									</span>
+								</Tabs.Tab>
+							) ) }
+						</Tabs.List>
+						<div className="smtp-log-toolbar-end">
+							<DataViews.FiltersToggle />
+							<ClearLog config={ config } total={ total } />
+							<DataViews.ViewConfig />
+						</div>
 					</div>
-				</div>
 
-				<DataViews.FiltersToggled />
-				<DataViews.Layout />
-				<DataViews.Footer />
+					{ /* Every tab needs its own panel. Only the selected one mounts its content. */ }
+					{ STATUS_TABS.map( ( tab ) => (
+						<Tabs.Panel
+							key={ tab.value || 'all' }
+							value={ tab.value || 'all' }
+						>
+							<DataViews.FiltersToggled />
+							<DataViews.Layout />
+							<DataViews.Footer />
+						</Tabs.Panel>
+					) ) }
+				</Tabs.Root>
 			</DataViews>
 		</>
 	);

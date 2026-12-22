@@ -7,8 +7,8 @@
     "url": "git+https://github.com/WordPress/smtp.git"
   },
   "engines": {
-    "node": "^24.15.0 || >=26.0.0",
-    "npm": ">=11.0.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0",
+    "npm": ">=10.2.3"
   },
   "devDependencies": {
     "@wordpress/api-fetch": "^8.3.0",
@@ -18,6 +18,7 @@
     "@wordpress/env": "^12.2.0",
     "@wordpress/i18n": "^7.3.0",
     "@wordpress/scripts": "37.3.0",
+    "@wordpress/ui": "^0.28.0",
     "jsdom": "^27.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -32,7 +33,7 @@
     "test-php-multisite": "wp-env --config=.wp-env.tests.json run cli --env-cwd=/var/www/html/wp-content/plugins/$(basename \"$(pwd)\") vendor/bin/phpunit -c phpunit-multisite.xml",
     "test-php-coverage": "wp-env --config=.wp-env.tests.json run cli --env-cwd=/var/www/html/wp-content/plugins/$(basename \"$(pwd)\") vendor/bin/phpunit -c phpunit.xml.dist --coverage-clover build/logs/php-coverage.xml",
     "test-php-multisite-coverage": "wp-env --config=.wp-env.tests.json run cli --env-cwd=/var/www/html/wp-content/plugins/$(basename \"$(pwd)\") vendor/bin/phpunit -c phpunit-multisite.xml --coverage-clover build/logs/php-coverage-multisite.xml",
-    "start": "wp-scripts start --output-path=assets/build",
+    "start": "wp-scripts start --output-path=assets/build --no-output-clean",
     "prestart": "npm run copy:log-styles",
     "build": "wp-scripts build --output-path=assets/build",
     "postbuild": "npm run copy:log-styles",
