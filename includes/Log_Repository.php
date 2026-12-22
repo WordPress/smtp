@@ -160,6 +160,7 @@ class Log_Repository {
 	 * Inserts a row of the log table.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Fits the values to their columns when wpdb refuses them.
 	 *
 	 * @param array $row Column values, all strings.
 	 * @return int|false Number of rows inserted, or false on error.
@@ -167,7 +168,37 @@ class Log_Repository {
 	private function insert_row( array $row ) {
 		global $wpdb;
 
-		return $wpdb->insert( $this->get_table_name(), $row, array_fill( 0, count( $row ), '%s' ) );
+		$result = $wpdb->insert( $this->get_table_name(), $row, array_fill( 0, count( $row ), '%s' ) );
+		if ( false !== $result ) {
+			return $result;
+		}
+
+		// wpdb refuses the whole row when a value does not fit its column, for example an emoji in a
+		// table that is not utf8mb4, or recipients longer than the column. Fitted, the entry is kept.
+		$fitted = $this->fit_row( $row );
+
+		return $fitted === $row ? false : $wpdb->insert( $this->get_table_name(), $fitted, array_fill( 0, count( $fitted ), '%s' ) );
+	}
+
+	/**
+	 * Removes the characters a column can not store and shortens values that are too long for it.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $row Column values, all strings.
+	 * @return array Values that fit their columns. A value wpdb can not check is kept as it is.
+	 */
+	private function fit_row( array $row ): array {
+		global $wpdb;
+
+		foreach ( $row as $column => $value ) {
+			$fitted = $wpdb->strip_invalid_text_for_column( $this->get_table_name(), $column, $value );
+			if ( is_string( $fitted ) ) {
+				$row[ $column ] = $fitted;
+			}
+		}
+
+		return $row;
 	}
 
 	/**

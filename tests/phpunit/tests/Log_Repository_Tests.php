@@ -273,6 +273,53 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertSame( '', $this->get_logged_entries()[0]['connection_id'] );
 	}
 
+	public function test_insert_keeps_an_entry_that_is_too_long_for_its_column() {
+		global $wpdb;
+
+		$entry              = $this->entry( 'sent', 'Newsletter' );
+		$entry['recipient'] = str_repeat( 'reader@example.com, ', 3500 );
+		$suppress           = $wpdb->suppress_errors();
+		$this->repository->insert( $entry );
+		$wpdb->suppress_errors( $suppress );
+
+		$logged = $this->get_logged_entries();
+		$this->assertCount( 1, $logged );
+		$this->assertSame( 'Newsletter', $logged[0]['subject'] );
+		$this->assertSame( 65535, strlen( $logged[0]['recipient'] ) );
+	}
+
+	public function test_insert_keeps_an_entry_with_characters_the_table_can_not_store() {
+		global $wpdb;
+
+		$table = $this->repository->get_table_name();
+		// Like a log table created on a site whose database has no utf8mb4.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$table} CONVERT TO CHARACTER SET utf8mb3" );
+		$this->forget_table_charsets();
+
+		$suppress = $wpdb->suppress_errors();
+		$this->repository->insert( $this->entry( 'sent', "Your order \u{1F389} is ready" ) );
+		$wpdb->suppress_errors( $suppress );
+
+		$logged = $this->get_logged_entries();
+		$this->assertCount( 1, $logged );
+		$this->assertSame( 'Your order  is ready', $logged[0]['subject'] );
+	}
+
+	private function forget_table_charsets() {
+		global $wpdb;
+
+		// wpdb keeps the charset of each column for the whole request.
+
+		foreach ( array( 'col_meta', 'table_charset' ) as $name ) {
+			$property = new ReflectionProperty( $wpdb, $name );
+			if ( PHP_VERSION_ID < 80100 ) {
+				$property->setAccessible( true );
+			}
+			$property->setValue( $wpdb, array() );
+		}
+	}
+
 	public function test_insert_keeps_the_entry_when_the_table_has_no_connection_column_yet() {
 		global $wpdb;
 
