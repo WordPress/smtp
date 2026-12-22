@@ -142,6 +142,9 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 - Commands live in `includes/CLI/` and stay thin: the logic belongs in `Settings` and `Test_Email`, so the admin screen and the commands share it.
 - `Settings::sanitize()` expects a complete form and resets whatever is missing. To change some values, use `Settings::update()`.
+- `Alert_Settings::sanitize()` also expects every channel. To change one channel, use `Alert_Settings::update_channel()`.
+- Alert channels report invalid values with `add_settings_error()` and save an empty value. `wp smtp alerts set` checks each value with the channel's `sanitize_settings()` first and fails on any settings error.
+- `Settings_Input` holds the `key=value`, `--remove-secret` and STDIN secret handling shared by `settings set` and `alerts set`.
 - Commands validate their input and fail, since `Settings::sanitize()` silently replaces invalid values.
 - **Never accept a secret as an argument, and never print one.**
 - `--debug` is a global WP-CLI flag, so commands cannot use it as their own.
