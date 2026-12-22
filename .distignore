@@ -10,7 +10,7 @@
 AGENTS.md
 CLAUDE.md
 bin
-build
+/build
 composer.lock
 node_modules
 package-lock.json
@@ -27,3 +27,4 @@ tests
 .DS_Store
 phpstan.neon.dist
 phpstan-baseline.neon
+/src
