@@ -13,21 +13,21 @@ use WordPress\SMTP\Provider_Registry;
 /**
  * Registers and renders the email log of the whole network, under Settings in the network admin.
  *
- * @since 1.3.0
+ * @since 1.4.0
  */
 class Network_Log_Page {
 
 	/**
 	 * Menu page slug.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	const PAGE_SLUG = 'smtp-network-log';
 
 	/**
 	 * Log repository.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 * @var Log_Repository
 	 */
 	private $repository;
@@ -35,7 +35,7 @@ class Network_Log_Page {
 	/**
 	 * Provider registry.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 * @var Provider_Registry
 	 */
 	private $registry;
@@ -43,7 +43,7 @@ class Network_Log_Page {
 	/**
 	 * Constructor.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param Log_Repository    $repository Log repository.
 	 * @param Provider_Registry $registry   Provider registry.
@@ -56,7 +56,7 @@ class Network_Log_Page {
 	/**
 	 * Registers the hooks.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	public function add_hooks() {
 		add_action( 'network_admin_menu', array( $this, 'add_menu' ) );
@@ -65,7 +65,7 @@ class Network_Log_Page {
 	/**
 	 * Adds the Settings > SMTP Log menu item of the network admin.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	public function add_menu() {
 		add_submenu_page(
@@ -81,7 +81,7 @@ class Network_Log_Page {
 	/**
 	 * Renders the screen.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	public function render_page() {
 		if ( ! current_user_can( 'manage_network_options' ) ) {
@@ -109,7 +109,7 @@ class Network_Log_Page {
 	/**
 	 * Renders the select that limits the log to one site.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param Network_Log_List_Table $table List table.
 	 */
@@ -139,7 +139,7 @@ class Network_Log_Page {
 	/**
 	 * Tells when the network has more sites than the log reads.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	private function render_site_limit_notice() {
 		if ( $this->repository->count_network_sites() <= Log_Repository::NETWORK_SITE_LIMIT ) {
@@ -151,7 +151,7 @@ class Network_Log_Page {
 			esc_html(
 				sprintf(
 					/* translators: %s: Number of sites. */
-					__( 'The network has more sites than this log reads. Only the first %s active sites are listed.', 'smtp' ),
+					__( 'The network has more sites than this log reads. Only the first %s active sites by ID are listed.', 'smtp' ),
 					number_format_i18n( Log_Repository::NETWORK_SITE_LIMIT )
 				)
 			)

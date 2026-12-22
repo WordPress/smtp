@@ -91,17 +91,86 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 		$this->assertSame( '__return_true', $provider['send'] );
 	}
 
+	public function test_built_in_providers_have_a_description() {
+		foreach ( Provider_Registry::BUILT_IN as $slug ) {
+			$provider = $this->registry->get( $slug );
+
+			$this->assertIsArray( $provider, $slug );
+			$this->assertNotSame( '', $provider['description'], $slug );
+			$this->assertStringNotContainsString( 'API', $provider['label'], $slug );
+		}
+	}
+
+	public function test_description_defaults_to_an_empty_string() {
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['nodesc']  = array(
+					'label' => 'No description',
+					'send'  => '__return_true',
+				);
+				$providers['baddesc'] = array(
+					'label'       => 'Bad description',
+					'send'        => '__return_true',
+					'description' => array( 'not a string' ),
+				);
+				return $providers;
+			}
+		);
+
+		$this->assertSame( '', $this->registry->get( 'nodesc' )['description'] );
+		$this->assertSame( '', $this->registry->get( 'baddesc' )['description'] );
+	}
+
 	public function test_google_is_registered_as_an_api_provider() {
 		$provider = $this->registry->get( 'google' );
 
 		$this->assertIsArray( $provider );
-		$this->assertSame( 'Google (Gmail API)', $provider['label'] );
+		$this->assertSame( 'Google', $provider['label'] );
 		$this->assertNull( $provider['configure'] );
 		$this->assertTrue( is_callable( $provider['send'] ) );
 		$this->assertSame( array( 'google_client_id', 'google_client_secret', 'google_refresh_token' ), $provider['required'] );
 		$this->assertSame( 'password', $provider['fields']['google_client_secret']['type'] );
 		$this->assertSame( 'password', $provider['fields']['google_refresh_token']['type'] );
 		$this->assertSame( 'SMTP_GOOGLE_REFRESH_TOKEN', $provider['fields']['google_refresh_token']['constant'] );
+	}
+
+	public function test_brevo_is_registered_as_an_api_provider() {
+		$provider = $this->registry->get( 'brevo' );
+
+		$this->assertIsArray( $provider );
+		$this->assertSame( 'Brevo', $provider['label'] );
+		$this->assertNull( $provider['configure'] );
+		$this->assertTrue( is_callable( $provider['send'] ) );
+		$this->assertSame( array( 'brevo_api_key' ), $provider['required'] );
+		$this->assertSame( 'password', $provider['fields']['brevo_api_key']['type'] );
+		$this->assertSame( 'SMTP_BREVO_API_KEY', $provider['fields']['brevo_api_key']['constant'] );
+	}
+
+	public function test_sendlayer_is_registered_as_an_api_provider() {
+		$provider = $this->registry->get( 'sendlayer' );
+
+		$this->assertIsArray( $provider );
+		$this->assertSame( 'SendLayer', $provider['label'] );
+		$this->assertNull( $provider['configure'] );
+		$this->assertTrue( is_callable( $provider['send'] ) );
+		$this->assertSame( array( 'sendlayer_api_key' ), $provider['required'] );
+		$this->assertSame( 'password', $provider['fields']['sendlayer_api_key']['type'] );
+		$this->assertSame( 'SMTP_SENDLAYER_API_KEY', $provider['fields']['sendlayer_api_key']['constant'] );
+		$this->assertContains( 'sendlayer', Provider_Registry::BUILT_IN );
+	}
+
+	public function test_microsoft_is_registered_as_an_api_provider() {
+		$provider = $this->registry->get( 'microsoft' );
+
+		$this->assertIsArray( $provider );
+		$this->assertSame( 'Microsoft 365 / Outlook', $provider['label'] );
+		$this->assertNull( $provider['configure'] );
+		$this->assertTrue( is_callable( $provider['send'] ) );
+		$this->assertSame( array( 'microsoft_client_id', 'microsoft_client_secret', 'microsoft_refresh_token' ), $provider['required'] );
+		$this->assertSame( 'common', $provider['fields']['microsoft_tenant']['default'] );
+		$this->assertSame( 'password', $provider['fields']['microsoft_client_secret']['type'] );
+		$this->assertSame( 'SMTP_MICROSOFT_REFRESH_TOKEN', $provider['fields']['microsoft_refresh_token']['constant'] );
 	}
 
 	public function test_the_default_provider_is_still_generic_smtp() {
@@ -154,7 +223,7 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 			}
 		);
 
-		$this->assertSame( array( 'smtp', 'google' ), array_keys( $this->registry->get_all() ) );
+		$this->assertSame( array( 'smtp', 'google', 'brevo', 'werkmail', 'sendlayer', 'microsoft' ), array_keys( $this->registry->get_all() ) );
 	}
 
 	public function test_filter_returning_a_non_array_leaves_no_providers() {

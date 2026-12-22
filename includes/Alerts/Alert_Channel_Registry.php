@@ -28,10 +28,11 @@ class Alert_Channel_Registry {
 		 * Channels must implement `WordPress\SMTP\Alerts\Alert_Channel`. Anything else is discarded.
 		 *
 		 * @since 1.2.0
+		 * @since 1.3.0 Registers the webhook channel.
 		 *
-		 * @param Alert_Channel[] $channels Channels. Slack is registered by default.
+		 * @param Alert_Channel[] $channels Channels. Slack, WhatsApp, Twilio SMS, Discord, Telegram, the webhook and Microsoft Teams are registered by default.
 		 */
-		$channels = apply_filters( 'smtp_alert_channels', array( new Slack_Channel() ) );
+		$channels = apply_filters( 'smtp_alert_channels', array( new Slack_Channel(), new WhatsApp_Channel(), new Twilio_Channel(), new Discord_Channel(), new Telegram_Channel(), new Webhook_Channel(), new Teams_Channel() ) );
 		$valid    = array();
 
 		foreach ( is_array( $channels ) ? $channels : array() as $channel ) {

@@ -21,7 +21,7 @@ class Log_Repository {
 	/**
 	 * Number of sites the network log reads.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	const NETWORK_SITE_LIMIT = 100;
 
@@ -43,9 +43,16 @@ class Log_Repository {
 	 * Name of the transient that stops several requests from creating the table at once, and
 	 * delays the next attempt after a failure.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	const UPGRADE_LOCK = 'smtp_db_upgrade_lock';
+
+	/**
+	 * Number of entries deleted per query by the purge.
+	 *
+	 * @since 1.3.0
+	 */
+	const PURGE_BATCH_SIZE = 1000;
 
 	/**
 	 * Returns the full table name.
@@ -175,15 +182,14 @@ class Log_Repository {
 	 *
 	 * Uses SHOW COLUMNS instead of SHOW TABLES, which does not list temporary tables.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
-	 * @param string $table Optional. Table name. Default the log table of the current site.
 	 * @return bool Whether the table exists.
 	 */
-	private function table_exists( string $table = '' ): bool {
+	private function table_exists(): bool {
 		global $wpdb;
 
-		$table    = '' === $table ? $this->get_table_name() : $table;
+		$table    = $this->get_table_name();
 		$suppress = $wpdb->suppress_errors( true );
 		$columns  = $wpdb->get_results( "SHOW COLUMNS FROM {$table}" );
 		$wpdb->suppress_errors( $suppress );
@@ -253,7 +259,7 @@ class Log_Repository {
 	 *
 	 * Only active sites of the current network are read, up to NETWORK_SITE_LIMIT.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return string[] Table names keyed by site ID.
 	 */
@@ -272,11 +278,15 @@ class Log_Repository {
 			) + $this->get_network_site_args()
 		);
 
+		// One query for every site. The names are compared in lower case, as some servers store them that way.
+		$found = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->base_prefix ) . '%' . $wpdb->esc_like( 'smtp_logs' ) ) );
+		$found = array_flip( array_map( 'strtolower', $found ) );
+
 		$tables = array();
 		foreach ( $ids as $id ) {
 			$table = $wpdb->get_blog_prefix( $id ) . 'smtp_logs';
 
-			if ( $this->table_exists( $table ) ) {
+			if ( isset( $found[ strtolower( $table ) ] ) ) {
 				$tables[ (int) $id ] = $table;
 			}
 		}
@@ -287,7 +297,7 @@ class Log_Repository {
 	/**
 	 * Counts the active sites of the current network, including the ones beyond NETWORK_SITE_LIMIT.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return int Number of sites.
 	 */
@@ -298,7 +308,7 @@ class Log_Repository {
 	/**
 	 * Returns the query arguments that select the sites of the network log.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return array Arguments for get_sites().
 	 */
@@ -315,9 +325,10 @@ class Log_Repository {
 	 * Returns a page of log entries of several sites, newest first.
 	 *
 	 * Each site returns only its newest `$offset + $per_page` entries, so its `created_at` index
-	 * is used and the result that is sorted again stays small.
+	 * is used and the result that is sorted again stays small. It grows with the page number: page 50
+	 * of 100 sites sorts 100,000 rows.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param string[] $tables   Table names keyed by site ID, from get_network_tables().
 	 * @param string   $status   Status to filter by, or an empty string for all.
@@ -358,7 +369,7 @@ class Log_Repository {
 	 *
 	 * Each site returns one row with its own count, and those are added.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param string[] $tables Table names keyed by site ID, from get_network_tables().
 	 * @param string   $status Status to filter by, or an empty string for all.
@@ -472,17 +483,64 @@ class Log_Repository {
 	/**
 	 * Deletes entries older than the given number of days.
 	 *
+	 * Entries are deleted in batches: on a large log one query could lock the table for a long time,
+	 * or time out and delete nothing. Each batch is kept even if a later one fails.
+	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Deletes in batches and returns the number of deleted entries.
 	 *
 	 * @param int $days Number of days to keep.
+	 * @return int|false Number of deleted entries, or false when a query failed.
 	 */
 	public function purge( int $days ) {
 		global $wpdb;
 
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
-		$table  = $this->get_table_name();
 
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s", $cutoff ) );
+		return $this->delete_in_batches( $wpdb->prepare( 'created_at < %s', $cutoff ), 'created_at, id' );
+	}
+
+	/**
+	 * Deletes every entry.
+	 *
+	 * Uses the same batches as the purge, instead of a `TRUNCATE` or one unbounded `DELETE`.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return int|false Number of deleted entries, or false when a query failed.
+	 */
+	public function clear() {
+		return $this->delete_in_batches( '1=1', 'id' );
+	}
+
+	/**
+	 * Deletes the entries that match a condition, one batch at a time.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $where Prepared SQL condition.
+	 * @param string $order Columns to order by. A fixed order keeps the batches safe under statement based replication.
+	 * @return int|false Number of deleted entries, or false when a query failed.
+	 */
+	private function delete_in_batches( string $where, string $order ) {
+		global $wpdb;
+
+		$table   = $this->get_table_name();
+		$deleted = 0;
+
+		do {
+			// The condition is prepared by the caller and the order is a fixed string.
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$count = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE {$where} ORDER BY {$order} LIMIT %d", self::PURGE_BATCH_SIZE ) );
+
+			if ( false === $count ) {
+				return false;
+			}
+
+			$deleted += $count;
+		} while ( self::PURGE_BATCH_SIZE === $count );
+
+		return $deleted;
 	}
 
 	/**

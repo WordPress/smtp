@@ -30,10 +30,15 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 | `SMTP_USER` | Username |
 | `SMTP_PASSWORD` | Password |
 | `SMTP_FROM_EMAIL` | From email |
+| `SMTP_SLACK_WEBHOOK_URL` | Slack webhook URL (Alerts tab) |
+| `SMTP_WHATSAPP_ACCESS_TOKEN` | WhatsApp access token (Alerts tab) |
+| `SMTP_TWILIO_SECRET` | Twilio API key secret or Auth Token (Alerts tab) |
+| `SMTP_DISCORD_WEBHOOK_URL` | Discord webhook URL (Alerts tab) |
+| `SMTP_WEBHOOK_URL` | Webhook URL (Alerts tab) |
 
 ## Adding a provider
 
-Providers are added with the `smtp_providers` filter. A provider configures the `PHPMailer` instance used by `wp_mail()`, so it works with any service that offers SMTP. Providers that send through an HTTP API are supported too, see below. The built-in Generic SMTP and Google (Gmail API) providers are registered through the same filter.
+Providers are added with the `smtp_providers` filter. A provider configures the `PHPMailer` instance used by `wp_mail()`, so it works with any service that offers SMTP. Providers that send through an HTTP API are supported too, see below. The built-in Generic SMTP, Google (Gmail API), Brevo, Werkmail, SendLayer and Microsoft (Graph API) providers are registered through the same filter.
 
 ```php
 add_filter( 'smtp_providers', function ( $providers ) {
@@ -145,6 +150,39 @@ Slug `google`. Fields and constants:
 
 The refresh token needs the `https://www.googleapis.com/auth/gmail.send` scope. Access tokens are cached per client ID and refresh token in `smtp_google_token_*` transients, until a minute before they expire, and dropped when Gmail answers 401. Gmail sends from the account of the refresh token, or from one of its verified _Send mail as_ addresses.
 
+### Brevo
+
+Slug `brevo`. Fields and constants:
+
+| Field | Constant | Type |
+| --- | --- | --- |
+| `brevo_api_key` | `SMTP_BREVO_API_KEY` | password |
+
+Sends through the [Brevo transactional email API](https://developers.brevo.com/reference/sendtransacemail) (`POST /v3/smtp/email`), with the API key in the `api-key` header. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To (only the first one, Brevo accepts one), custom headers, content and attachments. Inline (`cid:`) images are sent as regular attachments. The From email must be a sender or domain verified in Brevo.
+
+### SendLayer
+
+Slug `sendlayer`. Fields and constants:
+
+| Field | Constant | Type |
+| --- | --- | --- |
+| `sendlayer_api_key` | `SMTP_SENDLAYER_API_KEY` | password |
+
+Sends through the [SendLayer email API](https://developers.sendlayer.com/api-reference/endpoint/email) (`POST /api/v1/email`), with the API key as a Bearer token. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To addresses, custom headers, content and attachments. SendLayer drops inline attachments, so inline (`cid:`) images are sent as regular attachments. The From email must use a domain verified in SendLayer.
+
+### Microsoft
+
+Slug `microsoft`. Fields and constants:
+
+| Field | Constant | Type |
+| --- | --- | --- |
+| `microsoft_tenant` | `SMTP_MICROSOFT_TENANT` | text (default `common`) |
+| `microsoft_client_id` | `SMTP_MICROSOFT_CLIENT_ID` | text |
+| `microsoft_client_secret` | `SMTP_MICROSOFT_CLIENT_SECRET` | password |
+| `microsoft_refresh_token` | `SMTP_MICROSOFT_REFRESH_TOKEN` | password |
+
+Sends through the [Microsoft Graph `sendMail` API](https://learn.microsoft.com/graph/api/user-sendmail) (`POST /me/sendMail`) as a base64 encoded MIME message, for Microsoft 365 and Outlook.com accounts. It needs an app registered in Microsoft Entra ID with the delegated `Mail.Send` permission. The refresh token needs the `Mail.Send` and `offline_access` scopes. Access tokens are cached per tenant, client ID and refresh token in `smtp_microsoft_token_*` transients, until a minute before they expire, and dropped when Graph answers 401. Microsoft sends from the account of the refresh token, or from an alias it may send as. It replaces SMTP AUTH (basic authentication), which Exchange Online is retiring.
+
 ## Multiple connections
 
 A connection is a provider with its own settings, credentials, From address and sending limits. The settings saved under _Tools > SMTP > Settings_ are the **default connection**, so existing sites keep working unchanged. Add the others from the same _Settings_ tab with **Add connection**: the ID used in code (such as `sponsors`) is generated from the name.
@@ -238,15 +276,23 @@ wp smtp test someone@example.com
 wp smtp status --format=json
 ```
 
+To switch authentication off later and delete the saved password:
+
+```bash
+wp smtp settings set auth=no --remove-secret=password
+```
+
 | Command | Description |
 |---|---|
-| `wp smtp settings set <setting>...` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
+| `wp smtp settings set [<setting>...] [--remove-secret=<keys>]` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
 | `wp smtp test [<to>] [--connection-log]` | Sends a test email, to the admin email by default. Exits with a non-zero code on failure, with a hint on what to check when the problem is recognized. |
 | `wp smtp status [--format=<format>]` | Shows the active provider, each setting and whether it comes from a constant, the database or the default. |
 
 Like saving the admin form, `settings set` saves every field, so afterwards `status` reports `database` for all of them. The exceptions are fields set by a constant, which show `constant`, and passwords that were never set, which show `default`.
 
 Passwords cannot be passed as arguments, since those end up in the shell history. Use `password=-` to read the value from STDIN, or to get a hidden prompt in a terminal. Passwords are never printed, and they are removed from the output of `--connection-log`.
+
+Use `--remove-secret=password` to delete a saved password. It accepts the keys of password settings, separated by commas, and can be combined with other settings. It fails for a password set by a constant, and for a password that the same command sets.
 
 ## Other filters
 
@@ -261,6 +307,7 @@ Passwords cannot be passed as arguments, since those end up in the shell history
 | `smtp_timeout` | Seconds to wait for the SMTP server to connect and to answer each command. Default `15`. A value of `0` or less keeps the PHPMailer default of 300 seconds. |
 | `smtp_alert_channels` | Add alert channels. Receives an array of `WordPress\SMTP\Alerts\Alert_Channel` instances. |
 | `smtp_alert_enabled` | Return `false` to skip the alert for a failed email. Receives `$enabled` and the `Alert`. |
+| `smtp_alert_background` | Return `false` to send the alert right away instead of through WP-Cron. Receives `$background` and the channel ID. |
 | `smtp_alert_throttle` | Minimum number of seconds between two alerts on the same channel. Default `900`. Receives `$seconds` and the channel ID. `0` sends an alert for every failure. |
 
 ## Migration from the legacy plugin
@@ -286,13 +333,21 @@ Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table wit
 
 ## Alerts
 
-The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. Slack (Incoming Webhook) is the first channel.
+The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, because a broken mailer cannot report itself. The built-in channels are Slack (Incoming Webhook), WhatsApp (Meta WhatsApp Cloud API), Twilio SMS, Discord (channel webhook), Telegram (bot message) and a generic webhook.
 
-- Pick the channel in _Send failure alerts via_ (`None` by default). Only the fields of the selected channel are shown, and alerts are sent once it is configured. The fields of the other channels are kept.
-- The Slack webhook URL is stored as a secret through `Credentials` and never printed back.
+- Every channel has its own _Send failure alerts via_ switch (all off by default), and several can be on at once. Only the fields of the channels that are switched on are shown, and each one receives alerts once it is configured. The fields of the channels that are off are kept.
+- The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL, the Telegram bot token and the generic webhook URL are stored as secrets through `Credentials` and never printed back.
+- They can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET`, `SMTP_DISCORD_WEBHOOK_URL`, `SMTP_TELEGRAM_BOT_TOKEN` and `SMTP_WEBHOOK_URL` constants in `wp-config.php` instead, which locks the field. Alerts still need the channel to be switched on in the tab.
+- WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 3 numbers. A success means the API accepted the message, not that it was delivered.
+- Twilio SMS sends one plain text message of at most 306 characters to each of up to 3 numbers, without the log link. It signs in with an API key, or with the Account SID and Auth Token. A success means Twilio accepted the message, not that it was delivered.
+- Discord messages cannot mention anyone: the text is escaped and `allowed_mentions` is empty. Webhooks of forum channels (with a thread) are not supported.
+- Telegram sends the alert to one chat: a user, a group or a channel. The user must start the bot first, and a channel must have the bot as an administrator.
+- The generic webhook posts a versioned JSON payload to an `https` URL. The URL must be public and answer without a redirect. See [Webhook payload](#webhook-payload).
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
+- Alerts are sent in the background through WP-Cron (the `smtp_send_alert` event), so a slow channel does not delay the request where the email failed. On a site with few visits an alert can arrive late. The test alert is sent right away.
+- With `DISABLE_WP_CRON` set, a server cron job must run the due events, otherwise alerts are not sent. Return `false` from `smtp_alert_background` to send them right away instead.
 - When an alert cannot be delivered, the error is shown in the tab. It never triggers another alert.
-- The message contains the error, the recipients and the subject (the same metadata as the email log), and a link to the failed entries of the log.
+- The message contains the error, the recipients and the subject (the same metadata as the email log). Slack, WhatsApp, Discord, Telegram and the webhook also include a link to the failed entries of the log.
 
 Add a channel by implementing `WordPress\SMTP\Alerts\Alert_Channel` and registering it:
 
@@ -304,7 +359,54 @@ add_filter( 'smtp_alert_channels', function ( $channels ) {
 } );
 ```
 
+The IDs `slack`, `discord` and `webhook` are taken by the built-in channels.
+
 A channel declares its fields (`text`, `url` or `password`), sanitizes them, says whether it is configured and delivers an `Alert`. It must never use `wp_mail()`.
+
+A field can name a `constant`. When it is defined, it overrides the saved value and locks the field. The value of a constant is not passed to `sanitize_settings()`, so `is_configured()` has to validate it.
+
+### Webhook payload
+
+The _Webhook_ channel sends a `POST` request with a JSON body and the `User-Agent` `WordPress-SMTP/{version}`:
+
+```json
+{
+	"version": 1,
+	"event": "failure",
+	"time": "2026-01-15T10:30:00+00:00",
+	"site": {
+		"name": "My Site",
+		"url": "https://example.com/"
+	},
+	"email": {
+		"error": "SMTP connect() failed.",
+		"recipients": [ "jane@example.com" ],
+		"subject": "Your order"
+	},
+	"failures": 1,
+	"log_url": "https://example.com/wp-admin/tools.php?page=smtp&tab=log&status=failed"
+}
+```
+
+| Key | Type | Value |
+| --- | --- | --- |
+| `version` | integer | Payload version, `1`. |
+| `event` | string | `failure` for a failed email, `test` for a test alert. |
+| `time` | string | Time of the event, ISO 8601 in UTC. |
+| `site.name`, `site.url` | string | Name and home URL of the site. |
+| `email.error` | string | Error message. |
+| `email.recipients` | array of strings | Recipients of the failed email. |
+| `email.subject` | string | Subject of the failed email. |
+| `failures` | integer | Failed emails reported by this alert, counting the ones since the previous alert. |
+| `log_url` | string | Failed entries of the email log. |
+
+A test alert has the same keys. Its `email.error`, `email.subject` and `log_url` are empty strings, `email.recipients` is an empty array and `failures` is `1`, so check `event` before you count failures.
+
+New keys can be added without changing `version`, so ignore the keys you do not know. Removing a key, renaming it or changing its type raises `version`.
+
+- Any 2xx answer counts as delivered. Redirects are not followed, and the request times out after 5 seconds.
+- The request is not signed. Keep the URL secret, as anyone who has it can post to it.
+- The URL must use `https`. WordPress blocks local and private addresses and ports other than 443, 80 and 8080. To reach a service you host yourself on a private IPv4 address or another port, still over `https`, allow it with the core `http_request_host_is_external` and `http_allowed_safe_ports` filters.
 
 ## Development
 

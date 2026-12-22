@@ -10,8 +10,10 @@ use WordPress\SMTP\Alerts\Alert_Dispatcher;
 use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Migration;
 use WordPress\SMTP\Plugin_Main;
+use WordPress\SMTP\Providers\Microsoft;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
@@ -33,7 +35,8 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		update_option( Settings::OPTION, array( 'host' => 'smtp.example.com' ) );
 		( new Credentials() )->set( 'password', 'secret' );
 		( new Credentials() )->set( Alert_Settings::get_secret_key( 'slack', 'webhook_url' ), 'https://hooks.slack.com/services/secret' );
-		update_option( Alert_Settings::OPTION, array( 'channel' => 'slack' ) );
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'slack' => array( 'enabled' => '1' ) ) ) );
 		update_option( Alert_Dispatcher::STATE_OPTION, array( 'slack' => array( 'last_sent' => time() ) ) );
 		update_option( Migration::LEGACY_OPTION, array( 'host' => 'smtp.example.com' ) );
 		update_option( Migration::DONE_OPTION, '1' );
@@ -49,6 +52,8 @@ class Uninstall_Tests extends WP_UnitTestCase {
 			)
 		);
 		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Plugin_Main::PURGE_HOOK );
+		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Microsoft::REFRESH_HOOK );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) );
 		$user_id = self::factory()->user->create();
 		update_user_meta( $user_id, 'smtp_failures_dismissed', '2026-01-01 00:00:00' );
 
@@ -67,6 +72,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		$this->assertFalse( get_option( Settings::OPTION ) );
 		$this->assertFalse( get_option( Credentials::OPTION ) );
 		$this->assertFalse( get_option( Log_Repository::DB_VERSION_OPTION ) );
+		$this->assertFalse( get_option( Log_Settings::OPTION ) );
 		$this->assertFalse( get_option( Alert_Settings::OPTION ) );
 		$this->assertFalse( get_option( Alert_Dispatcher::STATE_OPTION ) );
 		$this->assertFalse( get_option( Migration::LEGACY_OPTION ) );
@@ -74,6 +80,8 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		$this->assertFalse( get_option( Migration::NOTICE_OPTION ) );
 		$this->assertFalse( get_transient( Log_Repository::UPGRADE_LOCK ) );
 		$this->assertFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
+		$this->assertFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
+		$this->assertFalse( wp_next_scheduled( Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) ) );
 		$this->assertSame( '', get_user_meta( $user_id, 'smtp_failures_dismissed', true ) );
 
 		$this->assertNotEmpty(
@@ -94,7 +102,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 			$this->create_log_table();
 			update_option( Settings::OPTION, array( 'host' => 'smtp.example.com' ) );
 			( new Credentials() )->set( 'password', 'secret' );
-			update_option( Alert_Settings::OPTION, array( 'channel' => 'slack' ) );
+			update_option( Alert_Settings::OPTION, array( 'channels' => array( 'slack' => array( 'enabled' => '1' ) ) ) );
 			update_option( Migration::LEGACY_OPTION, array( 'host' => 'smtp.example.com' ) );
 			set_transient( Log_Repository::UPGRADE_LOCK, '1', HOUR_IN_SECONDS );
 			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Plugin_Main::PURGE_HOOK );

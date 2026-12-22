@@ -5,6 +5,7 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Admin\Log_Actions;
 use WordPress\SMTP\Admin\Network_Log_List_Table;
 use WordPress\SMTP\Admin\Network_Log_Page;
 use WordPress\SMTP\Log_Repository;
@@ -82,6 +83,35 @@ class Network_Log_Page_Tests extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'From the other site', $html );
 		$this->assertStringContainsString( esc_url( get_admin_url( $site, 'tools.php?page=smtp&tab=log' ) ), $html );
+	}
+
+	public function test_page_has_no_delete_controls() {
+		$site = self::factory()->blog->create();
+		switch_to_blog( $site );
+		$this->create_log_table();
+		( new Log_Repository() )->insert(
+			array(
+				'recipient' => 'to@example.org',
+				'subject'   => 'Keep me',
+				'status'    => 'sent',
+				'error'     => '',
+				'provider'  => 'smtp',
+			)
+		);
+		restore_current_blog();
+
+		$admin = self::factory()->user->create();
+		grant_super_admin( $admin );
+		wp_set_current_user( $admin );
+
+		$html = $this->render_page();
+
+		$this->assertStringContainsString( 'Keep me', $html );
+		$this->assertStringNotContainsString( Log_Actions::DELETE_ACTION, $html );
+		$this->assertStringNotContainsString( Log_Actions::CLEAR_ACTION, $html );
+		$this->assertStringNotContainsString( 'name="email[]"', $html );
+		$this->assertStringNotContainsString( 'cb-select-all', $html );
+		$this->assertStringNotContainsString( 'name="action"', $html );
 	}
 
 	public function test_site_filter_limits_the_list() {
@@ -190,6 +220,6 @@ class Network_Log_Page_Tests extends WP_UnitTestCase {
 		ob_start();
 		( new Network_Log_Page( $repository, new Provider_Registry() ) )->render_page();
 
-		$this->assertStringContainsString( 'Only the first 100 active sites are listed.', (string) ob_get_clean() );
+		$this->assertStringContainsString( 'Only the first 100 active sites by ID are listed.', (string) ob_get_clean() );
 	}
 }
