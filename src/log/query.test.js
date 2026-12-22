@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildQuery, filtersToQuery } from './query';
+import { buildQuery, filtersToQuery, getStatusUrl } from './query';
 
 describe( 'buildQuery', () => {
 	it( 'builds the page and the page size', () => {
@@ -55,6 +55,18 @@ describe( 'filtersToQuery', () => {
 		).toEqual( { after: '2026-11-01', before: '2026-11-03' } );
 	} );
 
+	it( 'swaps a reversed date range', () => {
+		expect(
+			filtersToQuery( [
+				{
+					field: 'date',
+					operator: 'between',
+					value: [ '2026-11-03', '2026-11-01' ],
+				},
+			] )
+		).toEqual( { after: '2026-11-01', before: '2026-11-03' } );
+	} );
+
 	it( 'keeps an open date range open', () => {
 		expect(
 			filtersToQuery( [
@@ -93,5 +105,25 @@ describe( 'filtersToQuery', () => {
 				{ field: 'subject', operator: 'contains', value: 'hello' },
 			] )
 		).toEqual( {} );
+	} );
+} );
+
+describe( 'getStatusUrl', () => {
+	it( 'sets the status and keeps the other parameters', () => {
+		expect(
+			getStatusUrl(
+				'https://example.org/wp-admin/tools.php?page=smtp&tab=log',
+				'failed'
+			)
+		).toBe( '/wp-admin/tools.php?page=smtp&tab=log&status=failed' );
+	} );
+
+	it( 'removes the status for All and keeps the hash', () => {
+		expect(
+			getStatusUrl(
+				'https://example.org/wp-admin/tools.php?tab=log&status=failed#top',
+				''
+			)
+		).toBe( '/wp-admin/tools.php?tab=log#top' );
 	} );
 } );

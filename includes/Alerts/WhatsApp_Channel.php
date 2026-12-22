@@ -85,6 +85,7 @@ class WhatsApp_Channel extends Http_Channel {
 				'label'       => __( 'Access token', 'smtp' ),
 				'type'        => 'password',
 				'description' => __( 'A WhatsApp Cloud API access token, preferably of a system user so it does not expire after a day. It is stored as a secret.', 'smtp' ),
+				'constant'    => 'SMTP_WHATSAPP_ACCESS_TOKEN',
 			),
 			'phone_number_id'   => array(
 				'label'       => __( 'Phone number ID', 'smtp' ),

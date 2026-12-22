@@ -298,6 +298,7 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 	public function test_a_date_bound_must_be_a_real_date() {
 		$this->assertSame( 400, $this->request( array( 'after' => '2026-02-30' ) )->get_status() );
 		$this->assertSame( 400, $this->request( array( 'before' => 'yesterday' ) )->get_status() );
+		$this->assertSame( 400, $this->request( array( 'after' => "2026-12-13\0" ) )->get_status() );
 	}
 
 	public function test_get_items_filters_by_provider() {
@@ -316,6 +317,15 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 			),
 			$data['counts']
 		);
+	}
+
+	public function test_get_items_filters_by_a_provider_slug_with_a_dot() {
+		$this->insert( 'Dotted', 'sent', 'acme.mail' );
+		$this->insert( 'Other' );
+
+		$data = $this->request( array( 'provider' => 'acme.mail' ) )->get_data();
+
+		$this->assertSame( array( 'Dotted' ), wp_list_pluck( $data['items'], 'subject' ) );
 	}
 
 	public function test_the_provider_list_contains_only_the_providers_in_the_log() {

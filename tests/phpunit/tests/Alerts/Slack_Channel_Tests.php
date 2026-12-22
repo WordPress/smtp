@@ -57,6 +57,10 @@ class Slack_Channel_Tests extends WP_UnitTestCase {
 		return $this->response;
 	}
 
+	public function test_the_webhook_url_can_be_defined_by_a_constant() {
+		$this->assertSame( 'SMTP_SLACK_WEBHOOK_URL', $this->channel->get_fields()['webhook_url']['constant'] );
+	}
+
 	public function test_the_webhook_url_is_a_secret_field() {
 		$fields = $this->channel->get_fields();
 

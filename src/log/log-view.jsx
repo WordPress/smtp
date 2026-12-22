@@ -1,9 +1,11 @@
 import apiFetch from '@wordpress/api-fetch';
-import { useCallback, useEffect, useState } from '@wordpress/element';
+import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { __ } from '@wordpress/i18n';
+import { Tabs } from '@wordpress/ui';
+import { ClearLog, getLogActions } from './actions';
 import { getFields } from './fields';
-import { buildQuery } from './query';
+import { buildQuery, getStatusUrl } from './query';
 
 /**
  * Status tabs of the log.
@@ -13,6 +15,22 @@ const STATUS_TABS = [
 	{ value: 'sent', label: __( 'Sent', 'smtp' ) },
 	{ value: 'failed', label: __( 'Failed', 'smtp' ) },
 ];
+
+/**
+ * Returns the status filter from a URL query string.
+ *
+ * @param {string} search Query string, including the leading question mark.
+ * @return {string} `sent`, `failed`, or an empty string for All.
+ */
+export function getInitialStatus( search ) {
+	const status = new URLSearchParams( search ).get( 'status' );
+
+	return STATUS_TABS.some(
+		( tab ) => '' !== tab.value && tab.value === status
+	)
+		? status
+		: '';
+}
 
 /**
  * Empty result of the log endpoint.
@@ -63,6 +81,20 @@ export function hasActiveFilters( status, filters = [] ) {
 
 		return value !== undefined && value !== null && value !== '';
 	} );
+}
+
+/**
+ * Returns whether the result belongs to another query and is still loading.
+ *
+ * DataViews must treat this state as loading, or its page clamp sees a total of zero
+ * and resets pagination before the request for the next page starts.
+ *
+ * @param {Object} result   Result of the endpoint, with the key of its query.
+ * @param {string} queryKey Key of the current query.
+ * @return {boolean} Whether a result for the current query is still pending.
+ */
+export function isQueryPending( result, queryKey ) {
+	return result.key !== queryKey;
 }
 
 /**
@@ -123,7 +155,11 @@ export default function LogView( { config } ) {
 		// DataViews renders only the ids in view.fields, so all columns are listed.
 		fields: getFields( { showConnection } ).map( ( field ) => field.id ),
 	} ) );
-	const [ status, setStatus ] = useState( '' );
+	const [ status, setStatus ] = useState( () =>
+		getInitialStatus(
+			typeof window === 'undefined' ? '' : window.location.search
+		)
+	);
 	const [ result, setResult ] = useState( {
 		...EMPTY_RESULT,
 		key: '',
@@ -131,8 +167,12 @@ export default function LogView( { config } ) {
 	const [ isLoading, setIsLoading ] = useState( true );
 	const [ error, setError ] = useState( '' );
 
-	const providers = result.providers ?? [];
-	const fields = getFields( { showConnection, providers } );
+	// The last providers stay while a request is pending, so the Provider filter keeps its options.
+	const fields = getFields( {
+		showConnection,
+		providers: result.providers ?? [],
+	} );
+	const actions = useMemo( () => getLogActions( config ), [ config ] );
 	const queryKey = JSON.stringify( {
 		page: view.page,
 		perPage: view.perPage,
@@ -203,43 +243,27 @@ export default function LogView( { config } ) {
 	);
 
 	const selectStatus = ( nextStatus ) => {
+		if ( typeof window !== 'undefined' && window.history?.replaceState ) {
+			window.history.replaceState(
+				window.history.state,
+				'',
+				getStatusUrl( window.location.href, nextStatus )
+			);
+		}
+
 		setStatus( nextStatus );
 		setView( ( current ) => ( { ...current, page: 1 } ) );
 	};
 
+	const queryPending = isQueryPending( result, queryKey );
 	const visible = resolveResult( result, queryKey );
-	const counts = visible.counts;
+	// The last counts and total stay while a request is pending, so the tabs and Clear log do not flash.
+	const { counts, total } = result;
 
 	return (
 		<>
-			<nav
-				className="nav-tab-wrapper"
-				aria-label={ __( 'Status filter', 'smtp' ) }
-			>
-				{ STATUS_TABS.map( ( tab ) => {
-					const isCurrent = tab.value === status;
-
-					return (
-						<button
-							key={ tab.value || 'all' }
-							type="button"
-							className={ `nav-tab${
-								isCurrent ? ' nav-tab-active' : ''
-							}` }
-							aria-current={ isCurrent ? 'page' : undefined }
-							onClick={ () => selectStatus( tab.value ) }
-						>
-							{ tab.label }{ ' ' }
-							<span className="count">
-								({ counts[ tab.value || 'all' ] ?? 0 })
-							</span>
-						</button>
-					);
-				} ) }
-			</nav>
-
 			{ error && (
-				<div className="notice notice-error inline">
+				<div className="notice notice-error inline" role="alert">
 					<p>{ error }</p>
 				</div>
 			) }
@@ -249,17 +273,61 @@ export default function LogView( { config } ) {
 				fields={ fields }
 				view={ view }
 				onChangeView={ onChangeView }
+				actions={ actions }
 				defaultLayouts={ { table: {} } }
 				paginationInfo={ {
 					totalItems: visible.total,
 					totalPages: Math.max( 1, visible.total_pages ),
 				} }
 				getItemId={ ( item ) => String( item.id ) }
-				isLoading={ isLoading }
+				isLoading={ isLoading || queryPending }
 				search={ false }
 				config={ { perPageSizes: [ perPage ] } }
 				empty={ <p>{ getEmptyMessage( status, view.filters ) }</p> }
-			/>
+			>
+				<Tabs.Root
+					value={ status || 'all' }
+					onValueChange={ ( value ) =>
+						selectStatus( 'all' === value ? '' : value )
+					}
+				>
+					<div className="smtp-log-toolbar">
+						<Tabs.List
+							variant="minimal"
+							aria-label={ __( 'Status filter', 'smtp' ) }
+						>
+							{ STATUS_TABS.map( ( tab ) => (
+								<Tabs.Tab
+									key={ tab.value || 'all' }
+									value={ tab.value || 'all' }
+								>
+									{ tab.label }{ ' ' }
+									<span className="smtp-log-count">
+										({ counts[ tab.value || 'all' ] ?? 0 })
+									</span>
+								</Tabs.Tab>
+							) ) }
+						</Tabs.List>
+						<div className="smtp-log-toolbar-end">
+							<DataViews.FiltersToggle />
+							<ClearLog config={ config } total={ total } />
+							<DataViews.ViewConfig />
+						</div>
+					</div>
+
+					{ /* Every tab needs its own panel. Only the selected one mounts its content. */ }
+					{ STATUS_TABS.map( ( tab ) => (
+						<Tabs.Panel
+							key={ tab.value || 'all' }
+							value={ tab.value || 'all' }
+						>
+							<DataViews.FiltersToggled />
+							<DataViews.Layout />
+							<DataViews.Footer />
+						</Tabs.Panel>
+					) ) }
+				</Tabs.Root>
+			</DataViews>
 		</>
 	);
 }

@@ -18,42 +18,42 @@ use WordPress\SMTP\Provider_Registry;
 /**
  * Serves the email log to the admin screen.
  *
- * @since 1.3.0
+ * @since 1.4.0
  */
 class Log_Controller {
 
 	/**
 	 * Namespace of the plugin routes.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	const REST_NAMESPACE = 'smtp/v1';
 
 	/**
 	 * Route of the log collection.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	const ROUTE = '/logs';
 
 	/**
 	 * Entries shown per page.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	const PER_PAGE = 20;
 
 	/**
 	 * Highest number of entries a request may ask for.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	const MAX_PER_PAGE = 100;
 
 	/**
 	 * Log repository.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 * @var Log_Repository
 	 */
 	private $repository;
@@ -61,7 +61,7 @@ class Log_Controller {
 	/**
 	 * Provider registry.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 * @var Provider_Registry
 	 */
 	private $registry;
@@ -69,7 +69,7 @@ class Log_Controller {
 	/**
 	 * Connections, or null when the connection of each email is not shown.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 * @var Connections|null
 	 */
 	private $connections;
@@ -77,7 +77,7 @@ class Log_Controller {
 	/**
 	 * Constructor.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param Log_Repository    $repository  Log repository.
 	 * @param Provider_Registry $registry    Provider registry.
@@ -93,7 +93,7 @@ class Log_Controller {
 	/**
 	 * Registers the hooks.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	public function add_hooks() {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
@@ -102,7 +102,7 @@ class Log_Controller {
 	/**
 	 * Registers the log route.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
 	public function register_routes() {
 		register_rest_route(
@@ -145,7 +145,7 @@ class Log_Controller {
 					'provider' => array(
 						'description'       => __( 'Only entries delivered by this provider.', 'smtp' ),
 						'type'              => 'string',
-						'sanitize_callback' => 'sanitize_key',
+						'sanitize_callback' => 'sanitize_text_field',
 					),
 				),
 			)
@@ -155,7 +155,7 @@ class Log_Controller {
 	/**
 	 * Returns whether the current user may read the log.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return bool Whether the user has the capability.
 	 */
@@ -166,7 +166,7 @@ class Log_Controller {
 	/**
 	 * Validates a date range bound.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param mixed $value Date in the Y-m-d format.
 	 * @return true|\WP_Error Whether the date is valid.
@@ -189,7 +189,7 @@ class Log_Controller {
 	/**
 	 * Returns a page of the log.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return WP_REST_Response Response.
@@ -232,7 +232,7 @@ class Log_Controller {
 	/**
 	 * Converts the local start of a day to GMT.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param string $date Local date in the Y-m-d format.
 	 * @return string GMT datetime, or an empty string when no valid date was given.
@@ -253,7 +253,7 @@ class Log_Controller {
 	 * Using the next local midnight keeps a whole day inclusive across daylight saving
 	 * changes, where the day does not always last 24 hours.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param string $date Local date in the Y-m-d format.
 	 * @return string GMT datetime, or an empty string when no valid date was given.
@@ -271,13 +271,14 @@ class Log_Controller {
 	/**
 	 * Parses a local calendar day.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param string $date Date in the Y-m-d format.
 	 * @return \DateTimeImmutable|null The date at local midnight, or null when invalid.
 	 */
 	private function parse_local_date( string $date ): ?\DateTimeImmutable {
-		if ( '' === $date ) {
+		// createFromFormat() throws on a NUL byte.
+		if ( '' === $date || false !== strpos( $date, "\0" ) ) {
 			return null;
 		}
 
@@ -294,7 +295,7 @@ class Log_Controller {
 	/**
 	 * Returns the providers that appear in the log, for the provider filter.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @return array[] Options with `value` and `label`.
 	 */
@@ -314,7 +315,7 @@ class Log_Controller {
 	/**
 	 * Returns a log entry in the shape the admin screen expects.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param array $item Log entry.
 	 * @return array Prepared entry.
@@ -344,7 +345,7 @@ class Log_Controller {
 	/**
 	 * Returns the label of a logged provider.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param string $provider Logged provider: a provider slug, `default` or `other`.
 	 * @return string Provider label.
@@ -366,7 +367,7 @@ class Log_Controller {
 	/**
 	 * Returns the name of the connection that sent an email.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param array $item Log entry.
 	 * @return string Connection name, or a dash when no connection delivered the email.

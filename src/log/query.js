@@ -40,7 +40,12 @@ export function filtersToQuery( filters = [] ) {
 			operator === 'between' &&
 			Array.isArray( value )
 		) {
-			const [ after, before ] = value;
+			let [ after, before ] = value;
+
+			// A reversed range would match nothing, so read it the other way round.
+			if ( after && before && after > before ) {
+				[ after, before ] = [ before, after ];
+			}
 
 			if ( after ) {
 				query.after = after;
@@ -57,4 +62,23 @@ export function filtersToQuery( filters = [] ) {
 	} );
 
 	return query;
+}
+
+/**
+ * Returns an admin URL with the selected status, preserving the other parameters.
+ *
+ * @param {string} currentUrl Current URL.
+ * @param {string} status     Status filter, empty for All.
+ * @return {string} Relative URL for history.replaceState().
+ */
+export function getStatusUrl( currentUrl, status ) {
+	const url = new URL( currentUrl );
+
+	if ( [ 'sent', 'failed' ].includes( status ) ) {
+		url.searchParams.set( 'status', status );
+	} else {
+		url.searchParams.delete( 'status' );
+	}
+
+	return `${ url.pathname }${ url.search }${ url.hash }`;
 }

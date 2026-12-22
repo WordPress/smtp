@@ -1,56 +1,74 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
-import { renderToString } from 'react-dom/server';
-import DateRangeFilter, { getRange, setRange } from './date-filter.jsx';
-import { getFields } from './fields';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import apiFetch from '@wordpress/api-fetch';
+import LogView from './log-view.jsx';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// jsdom lacks these, which DataViews and its popovers use.
+globalThis.ResizeObserver = class {
+	observe() {}
+	unobserve() {}
+	disconnect() {}
+};
+window.matchMedia = () => ( {
+	matches: false,
+	addEventListener() {},
+	removeEventListener() {},
+	addListener() {},
+	removeListener() {},
+} );
+
+vi.mock( '@wordpress/api-fetch', () => ( { default: vi.fn() } ) );
 
 describe( 'Date filter', () => {
-	it( 'provides the edit control DataViews needs to render the filter', () => {
-		const field = getFields().find(
-			( candidate ) => candidate.id === 'date'
-		);
+	it( 'gets its date inputs from DataViews', async () => {
+		apiFetch.mockResolvedValue( {
+			items: [],
+			total: 0,
+			total_pages: 0,
+			counts: { all: 0, sent: 0, failed: 0 },
+			providers: [],
+		} );
 
-		expect( field.Edit ).toBe( DateRangeFilter );
-	} );
+		const container = document.createElement( 'div' );
+		document.body.appendChild( container );
+		const root = createRoot( container );
 
-	it( 'reads both ends of a range', () => {
-		expect( getRange( [ '2026-12-01', '2026-12-13' ] ) ).toEqual( [
-			'2026-12-01',
-			'2026-12-13',
-		] );
-		expect( getRange( [ '2026-12-01', '' ] ) ).toEqual( [
-			'2026-12-01',
-			'',
-		] );
-		expect( getRange( undefined ) ).toEqual( [ '', '' ] );
-	} );
+		await act( async () => {
+			root.render(
+				createElement( LogView, {
+					config: { restPath: '/smtp/v1/logs' },
+				} )
+			);
+		} );
 
-	it( 'keeps the other end when one end changes', () => {
-		expect( setRange( [ '2026-12-01', '2026-12-13' ], 1, '' ) ).toEqual( [
-			'2026-12-01',
-			'',
-		] );
-		expect( setRange( [ '', '2026-12-13' ], 0, '2026-12-02' ) ).toEqual( [
-			'2026-12-02',
-			'2026-12-13',
-		] );
-	} );
+		const click = async ( label ) => {
+			const target = [
+				...document.querySelectorAll( 'button, [role="button"]' ),
+			].find( ( button ) =>
+				( button.textContent || button.ariaLabel || '' ).includes(
+					label
+				)
+			);
+			await act( async () => {
+				target.click();
+			} );
+		};
 
-	it( 'renders both dates', () => {
-		const field = getFields().find(
-			( candidate ) => candidate.id === 'date'
-		);
-		const html = renderToString(
-			createElement( field.Edit, {
-				data: { date: [ '2026-12-01', '2026-12-13' ] },
-				field,
-				onChange: vi.fn(),
-			} )
-		);
+		if ( ! document.body.textContent.includes( 'Add filter' ) ) {
+			await click( 'Filter' );
+		}
+		await click( 'Date' );
 
-		expect( html ).toContain( 'From' );
-		expect( html ).toContain( 'To' );
-		expect( html ).toContain( 'value="2026-12-01"' );
-		expect( html ).toContain( 'value="2026-12-13"' );
+		expect(
+			document.querySelectorAll( 'input[type="date"]' )
+		).toHaveLength( 2 );
+
+		await act( async () => {
+			root.unmount();
+		} );
+		container.remove();
 	} );
 } );

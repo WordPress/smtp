@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { getFields } from './fields';
 
 describe( 'getFields', () => {
@@ -67,7 +68,9 @@ describe( 'getFields', () => {
 		expect( fields.date.render( { item } ) ).toBe(
 			'December 13, 2026 10:00'
 		);
-		expect( fields.status.render( { item } ) ).toBe( 'Failed' );
+		expect( renderToStaticMarkup( fields.status.render( { item } ) ) ).toBe(
+			'<span class="smtp-log-status smtp-log-status--failed">Failed</span>'
+		);
 		expect( fields.provider.render( { item } ) ).toBe( 'Generic SMTP' );
 		expect( fields.connection.getValue( { item } ) ).toBe( 'Default' );
 	} );

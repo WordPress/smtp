@@ -12,6 +12,7 @@ use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Plugin_Main;
+use WordPress\SMTP\Providers\Microsoft;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
@@ -23,6 +24,7 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		parent::set_up();
 
 		wp_clear_scheduled_hook( Plugin_Main::PURGE_HOOK );
+		wp_clear_scheduled_hook( Microsoft::REFRESH_HOOK );
 	}
 
 	public function test_plugin_registers_mail_hooks() {
@@ -149,6 +151,39 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'daily', wp_get_schedule( Plugin_Main::PURGE_HOOK ) );
 	}
 
+	public function test_schedule_purge_schedules_the_daily_renewal_of_the_microsoft_tokens() {
+		$plugin_main = new Plugin_Main( WP_SMTP_MAIN_FILE );
+
+		$plugin_main->schedule_purge();
+
+		$this->assertNotFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
+		$this->assertSame( 'daily', wp_get_schedule( Microsoft::REFRESH_HOOK ) );
+	}
+
+	public function test_plugin_renews_the_microsoft_tokens_on_the_cron_event() {
+		$callbacks = $GLOBALS['wp_filter'][ Microsoft::REFRESH_HOOK ]->callbacks[10] ?? array();
+		$methods   = array();
+		foreach ( $callbacks as $callback ) {
+			if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof Microsoft ) {
+				$methods[] = $callback['function'][1];
+			}
+		}
+
+		$this->assertSame( array( 'refresh_tokens' ), $methods );
+	}
+
+	public function test_a_failed_renewal_of_a_microsoft_token_sends_an_alert() {
+		$callbacks = $GLOBALS['wp_filter'][ Microsoft::REFRESH_FAILED_HOOK ]->callbacks[10] ?? array();
+		$methods   = array();
+		foreach ( $callbacks as $callback ) {
+			if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof Alert_Dispatcher ) {
+				$methods[] = $callback['function'][1];
+			}
+		}
+
+		$this->assertSame( array( 'handle_failure' ), $methods );
+	}
+
 	public function test_schedule_purge_does_not_duplicate_the_event() {
 		$plugin_main = new Plugin_Main( WP_SMTP_MAIN_FILE );
 
@@ -163,7 +198,16 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		Plugin_Main::activate();
 
 		$this->assertNotFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
+		$this->assertNotFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
 		$this->assertSame( Log_Repository::DB_VERSION, get_option( 'smtp_db_version' ) );
+	}
+
+	public function test_deactivate_removes_the_pending_alerts() {
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) );
+
+		Plugin_Main::deactivate();
+
+		$this->assertFalse( wp_next_scheduled( Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) ) );
 	}
 
 	public function test_activate_on_a_new_site_keeps_the_return_path_default() {
@@ -193,5 +237,6 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		Plugin_Main::deactivate();
 
 		$this->assertFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
+		$this->assertFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
 	}
 }

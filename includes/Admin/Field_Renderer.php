@@ -180,6 +180,11 @@ class Field_Renderer {
 					name="<?php echo esc_attr( $name ); ?>"
 					value=""
 					autocomplete="new-password"
+					<?php
+					if ( $has_saved_secret ) {
+						self::render_saved_secret_attributes();
+					}
+					?>
 					<?php self::render_dependencies( $field ); ?>
 					<?php disabled( $disabled ); ?><?php echo $data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped when built. ?>
 				/>
@@ -275,6 +280,27 @@ class Field_Renderer {
 	}
 
 	/**
+	 * Prints the attributes that fill an empty password field with dots when a value is saved.
+	 *
+	 * The dots are a background image, not a value or a placeholder, so the secret is never printed and
+	 * screen readers do not announce them. assets/js/saved-secrets.js hides them while the field has
+	 * focus or a new value.
+	 *
+	 * @since 1.3.0
+	 */
+	public static function render_saved_secret_attributes() {
+		$dots = '';
+		for ( $i = 0; $i < 8; $i++ ) {
+			$dots .= '<circle cx="' . ( 4 + $i * 9 ) . '" cy="4" r="3"/>';
+		}
+		$svg   = '<svg xmlns="http://www.w3.org/2000/svg" width="76" height="8"><g fill="#50575e">' . $dots . '</g></svg>';
+		$style = 'background-image: url("data:image/svg+xml,' . rawurlencode( $svg ) . '"); background-repeat: no-repeat; background-position: 9px center;';
+
+		echo ' data-smtp-saved-secret style="' . esc_attr( $style ) . '"';
+	}
+
+
+	/**
 	 * Renders a checkbox wrapped in its label.
 	 *
 	 * @since 1.3.0
@@ -325,6 +351,39 @@ class Field_Renderer {
 	}
 
 	/**
+	 * Renders the provider select, with the description of each provider below it.
+	 *
+	 * The descriptions of the providers that are not selected are hidden, and
+	 * assets/js/provider-fields.js shows the one of the selected provider.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string            $current  Slug of the selected provider.
+	 * @param Provider_Registry $registry Provider registry.
+	 */
+	public static function render_provider_select( string $current, Provider_Registry $registry ) {
+		$providers = $registry->get_all();
+		?>
+		<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]" aria-describedby="smtp-provider-description">
+			<?php foreach ( $providers as $slug => $provider ) : ?>
+				<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
+					<?php echo esc_html( $provider['label'] ); ?>
+				</option>
+			<?php endforeach; ?>
+		</select>
+		<div id="smtp-provider-description">
+			<?php foreach ( $providers as $slug => $provider ) : ?>
+				<?php if ( '' !== $provider['description'] ) : ?>
+					<p class="description<?php echo $current === $slug ? '' : ' hidden'; ?>" style="max-width: 600px;" data-smtp-provider-description="<?php echo esc_attr( $slug ); ?>">
+						<?php echo esc_html( $provider['description'] ); ?>
+					</p>
+				<?php endif; ?>
+			<?php endforeach; ?>
+		</div>
+		<?php
+	}
+
+	/**
 	 * Renders the note that a field is defined by a constant.
 	 *
 	 * @since 1.3.0
@@ -332,7 +391,7 @@ class Field_Renderer {
 	 * @param array  $field Normalized field.
 	 * @param string $id    ID of the note, which the input refers to with `aria-describedby`.
 	 */
-	private static function render_constant_notice( array $field, string $id ) {
+	public static function render_constant_notice( array $field, string $id ) {
 		?>
 		<p class="description" style="max-width: 600px;" id="<?php echo esc_attr( $id ); ?>">
 			<?php

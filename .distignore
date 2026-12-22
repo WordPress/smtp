@@ -21,10 +21,9 @@ phpunit-multisite.xml
 .phpunit.result.cache.multisite
 readme.md
 SECURITY.md
+CONTRIBUTING.md
 tests
 .worktrees
-.claude
-.zcode
 .DS_Store
 phpstan.neon.dist
 phpstan-baseline.neon

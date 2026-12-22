@@ -1,5 +1,5 @@
+import { createElement } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import DateRangeFilter from './date-filter';
 
 /**
  * Returns the columns of the email log.
@@ -24,7 +24,6 @@ export function getFields( { showConnection = false, providers = [] } = {} ) {
 			},
 			getValue: ( { item } ) => item.date,
 			render: ( { item } ) => item.date_formatted,
-			Edit: DateRangeFilter,
 		},
 		{
 			id: 'recipient',
@@ -49,7 +48,14 @@ export function getFields( { showConnection = false, providers = [] } = {} ) {
 			enableSorting: false,
 			enableGlobalSearch: false,
 			filterBy: false,
-			render: ( { item } ) => item.status_label,
+			render: ( { item } ) =>
+				createElement(
+					'span',
+					{
+						className: `smtp-log-status smtp-log-status--${ item.status }`,
+					},
+					item.status_label
+				),
 		},
 		{
 			id: 'error',
