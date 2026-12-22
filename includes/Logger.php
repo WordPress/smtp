@@ -154,6 +154,12 @@ class Logger {
 			$connection_id = '';
 		}
 
+		// The Cc, Bcc, Reply-To and From addresses are not in the email data, they come from PHPMailer.
+		$details = array();
+		foreach ( $this->tracker->get_mail_details() as $key => $value ) {
+			$details[ $key ] = is_string( $value ) ? $this->clean_text( $value ) : $value;
+		}
+
 		$this->repository->insert(
 			array(
 				'recipient'     => $this->clean_text( implode( ', ', $recipients ) ),
@@ -162,7 +168,7 @@ class Logger {
 				'error'         => $this->clean_text( $error ),
 				'provider'      => $provider,
 				'connection_id' => $connection_id,
-			)
+			) + $details
 		);
 	}
 
