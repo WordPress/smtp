@@ -20,6 +20,7 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Brevo:** send through the Brevo API with an API key, also where SMTP ports are blocked.
 * **SendLayer:** send through the SendLayer API with an API key, also where SMTP ports are blocked.
 * **Microsoft 365 / Outlook:** send through the Microsoft Graph API with OAuth 2.0, without SMTP passwords.
+* **KingSMTP:** send through the KingSMTP API with an API key, also where SMTP ports are blocked.
 * **Constants support:** define `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO` and `SMTP_REPLY_TO_SENDER` (and `SMTP_LOG_RETENTION_DAYS` for the email log) in `wp-config.php` to override the saved values. Recommended for production, so credentials stay out of the database.
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days by default. Change it in the Email log tab, with `SMTP_LOG_RETENTION_DAYS` or `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
 * **Alerts:** get a Slack, WhatsApp, Twilio SMS, Discord, Telegram or Microsoft Teams message, or a webhook request, when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL, the Telegram bot token, the generic webhook URL and the Teams webhook URL can be defined with constants. Developers can add more channels.
@@ -79,6 +80,14 @@ The plugin sends through the SendLayer API, not over SMTP, so it also works on h
 Microsoft sends from the account of the refresh token, or from an alias it may send as. Because it uses the Graph API, it does not depend on SMTP AUTH.
 
 Microsoft replaces the refresh token every time it is used, and an unused one expires after about 90 days. The plugin stores the newest one in the database, also when the credentials are defined with constants, and renews it once a day, so the token you entered is only needed again if you change it. If the daily renewal fails, for example because the client secret expired, the alert channels report it. A stored token is deleted when its connection is deleted, switched to another provider or given a new token. Emails sent through Graph are saved in the Sent Items folder of the account, and Graph accepts messages of up to 4 MB, so attachments larger than about 3 MB are refused.
+
+= How do I send through KingSMTP? =
+
+1. In KingSMTP, verify the domain of your From email.
+2. Under _Credentials > API_, copy your API key.
+3. Under _Tools > SMTP_, pick _KingSMTP_ and enter the API key, or define `SMTP_KINGSMTP_API_KEY` in `wp-config.php`.
+
+The plugin sends through the KingSMTP API, not over SMTP, so it also works on hosts that block SMTP ports.
 
 = How do I get alerts on WhatsApp? =
 
@@ -162,7 +171,7 @@ When an alert is sent, the site name and URL, the error, the recipients and subj
 
 = Does it support providers that use an HTTP API instead of SMTP? =
 
-Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API), Brevo, SendLayer and Microsoft (Graph API). See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
+Yes, for developers. A provider can send the email through an API instead of SMTP, while the email log, the alerts and the test email keep working. The plugin ships with Generic SMTP, Google (Gmail API), Brevo, SendLayer, Microsoft (Graph API) and KingSMTP. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
 
 == Contributing ==
 
