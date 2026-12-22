@@ -8,6 +8,7 @@
 namespace WordPress\SMTP\CLI;
 
 use WordPress\SMTP\Log_Settings;
+use WordPress\SMTP\Pause;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 
@@ -31,6 +32,13 @@ class Settings_Command {
 	 * @since 1.3.0
 	 */
 	const LOG_RETENTION_KEY = 'log_retention_days';
+
+	/**
+	 * Setting key of the pause of all outgoing email.
+	 *
+	 * @since 1.4.0
+	 */
+	const PAUSE_KEY = 'pause_sending';
 
 	/**
 	 * Settings.
@@ -65,20 +73,31 @@ class Settings_Command {
 	private $log_settings;
 
 	/**
+	 * Pause setting.
+	 *
+	 * @since 1.4.0
+	 * @var Pause
+	 */
+	private $pause;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the `$pause` parameter.
 	 *
 	 * @param Settings          $settings Settings.
 	 * @param Provider_Registry $registry Provider registry.
 	 * @param resource|null     $input    Stream that secrets are read from. Defaults to STDIN.
 	 * @param Log_Settings|null $log_settings Optional. Log settings. Default the stored settings.
+	 * @param Pause|null        $pause        Optional. Pause setting. Default the stored setting.
 	 */
-	public function __construct( Settings $settings, Provider_Registry $registry, $input = null, ?Log_Settings $log_settings = null ) {
+	public function __construct( Settings $settings, Provider_Registry $registry, $input = null, ?Log_Settings $log_settings = null, ?Pause $pause = null ) {
 		$this->settings     = $settings;
 		$this->registry     = $registry;
 		$this->input        = $input ?? STDIN;
 		$this->log_settings = $log_settings ?? new Log_Settings();
+		$this->pause        = $pause ?? new Pause();
 	}
 
 	/**
@@ -93,7 +112,7 @@ class Settings_Command {
 	 * ## OPTIONS
 	 *
 	 * [<setting>...]
-	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever.
+	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever. `pause_sending=yes` stops all outgoing email.
 	 *
 	 * [--remove-secret=<keys>]
 	 * : Comma-separated keys of the saved passwords to delete.
@@ -105,9 +124,11 @@ class Settings_Command {
 	 *     wp smtp settings set auth=no --remove-secret=password
 	 *     wp smtp settings set from_email=me@example.com from_name="My site" force_from_email=yes force_from_name=yes
 	 *     wp smtp settings set log_retention_days=90
+	 *     wp smtp settings set pause_sending=yes
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added `--remove-secret` and `log_retention_days`.
+	 * @since 1.4.0 Added `pause_sending`.
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
@@ -117,6 +138,7 @@ class Settings_Command {
 		$input  = $this->parse( $args );
 		$slug   = $this->settings->get_provider_slug();
 		$days   = null;
+		$paused = null;
 
 		if ( ! $input && ! $remove ) {
 			\WP_CLI::error( __( 'Nothing to change. Pass at least one key=value setting or --remove-secret=<key>.', 'smtp' ) );
@@ -125,6 +147,11 @@ class Settings_Command {
 		if ( isset( $input[ self::LOG_RETENTION_KEY ] ) ) {
 			$days = $this->validate_retention( $input[ self::LOG_RETENTION_KEY ] );
 			unset( $input[ self::LOG_RETENTION_KEY ] );
+		}
+
+		if ( isset( $input[ self::PAUSE_KEY ] ) ) {
+			$paused = $this->validate_pause( $input[ self::PAUSE_KEY ] );
+			unset( $input[ self::PAUSE_KEY ] );
 		}
 
 		if ( isset( $input['provider'] ) ) {
@@ -147,7 +174,7 @@ class Settings_Command {
 
 			if ( ! isset( $fields[ $key ] ) ) {
 				/* translators: 1: setting key, 2: comma-separated list of setting keys */
-				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY ) ) ) ) );
+				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY, self::PAUSE_KEY ) ) ) ) );
 			}
 
 			$this->assert_not_locked( $key, $fields[ $key ] );
@@ -191,6 +218,10 @@ class Settings_Command {
 			$this->log_settings->update( $days );
 		}
 
+		if ( null !== $paused ) {
+			$this->pause->update( $paused );
+		}
+
 		if ( array() !== $values ) {
 			$this->settings->update( $values );
 
@@ -222,6 +253,30 @@ class Settings_Command {
 		}
 
 		return (int) $value;
+	}
+
+	/**
+	 * Validates whether to pause sending.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $value Value from the command line.
+	 * @return bool Whether to pause sending.
+	 */
+	private function validate_pause( string $value ): bool {
+		if ( $this->pause->is_locked() ) {
+			/* translators: 1: setting key, 2: constant name */
+			\WP_CLI::error( sprintf( __( 'The setting "%1$s" is defined by the constant %2$s.', 'smtp' ), self::PAUSE_KEY, Pause::CONSTANT ) );
+		}
+
+		$paused = '' === $value ? null : filter_var( $value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE );
+
+		if ( null === $paused ) {
+			/* translators: %s: setting key */
+			\WP_CLI::error( sprintf( __( 'Invalid value for "%s".', 'smtp' ), self::PAUSE_KEY ) );
+		}
+
+		return (bool) $paused;
 	}
 
 	/**

@@ -9,6 +9,7 @@ namespace WordPress\SMTP\Admin;
 
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
+use WordPress\SMTP\Pause;
 use WordPress\SMTP\Settings;
 
 /**
@@ -50,18 +51,29 @@ class Test_Email {
 	private $connections;
 
 	/**
+	 * Pause setting.
+	 *
+	 * @since 1.4.0
+	 * @var Pause
+	 */
+	private $pause;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the `$pause` parameter.
 	 *
 	 * @param Settings         $settings    Settings of the default connection.
 	 * @param Delivery_Tracker $tracker     Delivery tracker.
 	 * @param Connections|null $connections Optional. Connections. Default null, which only tests the default connection.
+	 * @param Pause|null       $pause       Optional. Pause setting. Default the stored setting.
 	 */
-	public function __construct( Settings $settings, Delivery_Tracker $tracker, ?Connections $connections = null ) {
+	public function __construct( Settings $settings, Delivery_Tracker $tracker, ?Connections $connections = null, ?Pause $pause = null ) {
 		$this->settings    = $settings;
 		$this->tracker     = $tracker;
 		$this->connections = $connections;
+		$this->pause       = $pause ?? new Pause();
 	}
 
 	/**
@@ -204,6 +216,12 @@ class Test_Email {
 		remove_action( 'wp_mail_failed', $capture_error );
 		remove_action( 'wp_mail_succeeded', $capture_provider );
 		remove_action( 'wp_mail_failed', $capture_provider );
+
+		// wp_mail() returns true for a paused email, but nothing was tested.
+		if ( $this->pause->is_paused() ) {
+			$sent  = false;
+			$error = __( 'All outgoing email is paused. Resume sending to test the connection.', 'smtp' );
+		}
 
 		return array(
 			'success'       => $sent,

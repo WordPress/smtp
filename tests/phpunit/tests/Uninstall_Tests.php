@@ -12,6 +12,7 @@ use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Migration;
+use WordPress\SMTP\Pause;
 use WordPress\SMTP\Plugin_Main;
 use WordPress\SMTP\Providers\Microsoft;
 use WordPress\SMTP\Settings;
@@ -36,6 +37,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		( new Credentials() )->set( 'password', 'secret' );
 		( new Credentials() )->set( Alert_Settings::get_secret_key( 'slack', 'webhook_url' ), 'https://hooks.slack.com/services/secret' );
 		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
+		update_option( Pause::OPTION, '1' );
 		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'slack' => array( 'enabled' => '1' ) ) ) );
 		update_option( Alert_Dispatcher::STATE_OPTION, array( 'slack' => array( 'last_sent' => time() ) ) );
 		update_option( Migration::LEGACY_OPTION, array( 'host' => 'smtp.example.com' ) );
@@ -73,6 +75,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		$this->assertFalse( get_option( Credentials::OPTION ) );
 		$this->assertFalse( get_option( Log_Repository::DB_VERSION_OPTION ) );
 		$this->assertFalse( get_option( Log_Settings::OPTION ) );
+		$this->assertFalse( get_option( Pause::OPTION ) );
 		$this->assertFalse( get_option( Alert_Settings::OPTION ) );
 		$this->assertFalse( get_option( Alert_Dispatcher::STATE_OPTION ) );
 		$this->assertFalse( get_option( Migration::LEGACY_OPTION ) );

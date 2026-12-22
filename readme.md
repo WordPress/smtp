@@ -30,6 +30,7 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 | `SMTP_USER` | Username |
 | `SMTP_PASSWORD` | Password |
 | `SMTP_FROM_EMAIL` | From email |
+| `SMTP_PAUSE_SENDING` | Pause all outgoing email, see [Pause all outgoing email](#pause-all-outgoing-email) |
 | `SMTP_SLACK_WEBHOOK_URL` | Slack webhook URL (Alerts tab) |
 | `SMTP_WHATSAPP_ACCESS_TOKEN` | WhatsApp access token (Alerts tab) |
 | `SMTP_TWILIO_SECRET` | Twilio API key secret or Auth Token (Alerts tab) |
@@ -223,6 +224,21 @@ Notes:
 - The email log has a **Connection** column once there is more than one connection.
 - Deleting a connection also deletes its saved credentials. `wp smtp` commands only handle the default connection for now.
 
+## Pause all outgoing email
+
+A staging site is often a copy of production, with real users and orders. To make sure it never emails them, define the constant in its `wp-config.php`:
+
+```php
+define( 'SMTP_PAUSE_SENDING', true );
+```
+
+The constant wins over the **Pause all outgoing email** checkbox in _Tools > SMTP > Settings_, so the site stays paused after its database is replaced with a copy of production. `false` does the opposite: it keeps production sending, whatever is saved. Any value that is not a recognized boolean pauses sending.
+
+- `wp_mail()` stops before PHPMailer is set up, so nothing is sent through any connection or the default WordPress mailer. It returns `true`, so checkouts and forms carry on as if the email was sent.
+- `wp_mail_succeeded` and `wp_mail_failed` do not fire, so there are no failure alerts. The email log shows the email as _Not sent (paused)_.
+- Test emails are paused too, and the Test tab and `wp smtp test` say so.
+- Emails that a plugin sends without `wp_mail()` can not be stopped.
+
 ## Sending limits
 
 Email providers limit how much you can send. A provider can declare its limits with the optional `rate_limits` key, and every value is optional, since not every provider publishes a limit for every interval:
@@ -298,7 +314,7 @@ Use `--remove-secret=password` to delete a saved password. It accepts the keys o
 
 | Filter | Description |
 |---|---|
-| `smtp_log_enabled` | Return `false` to skip logging an email. Receives `$enabled`, `$mail_data` and `$status` (`sent` or `failed`). |
+| `smtp_log_enabled` | Return `false` to skip logging an email. Receives `$enabled`, `$mail_data` and `$status` (`sent`, `failed` or `paused`). |
 | `smtp_log_retention_days` | Number of days log entries are kept. Default `30`. A value of `0` or less disables the purge. |
 | `smtp_failure_notice_period` | Seconds the admin notice about failed emails looks back. Default one day. |
 | `smtp_rate_limits` | Change the sending limits of a provider. Receives `$limits`, the provider slug and the connection ID. See [Sending limits](#sending-limits). |

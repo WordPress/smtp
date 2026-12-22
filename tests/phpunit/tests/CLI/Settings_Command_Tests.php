@@ -8,6 +8,7 @@
 use WordPress\SMTP\CLI\Settings_Command;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Log_Settings;
+use WordPress\SMTP\Pause;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 
@@ -432,5 +433,41 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 
 	public function test_set_requires_a_setting_or_a_removal() {
 		$this->assert_set_fails( array(), 'Nothing to change' );
+	}
+
+	public function test_set_pauses_and_resumes_sending() {
+		$this->run_set( array( 'pause_sending=yes' ) );
+		$this->assertSame( '1', get_option( Pause::OPTION ) );
+
+		$this->run_set( array( 'pause_sending=no' ) );
+		$this->assertSame( '0', get_option( Pause::OPTION ) );
+
+		$this->assertFalse( get_option( Settings::OPTION ), 'The other settings should not be saved.' );
+	}
+
+	/**
+	 * @dataProvider data_invalid_pause
+	 */
+	public function test_set_rejects_an_invalid_pause( string $value ) {
+		update_option( Pause::OPTION, '1' );
+
+		$this->assert_set_fails( array( 'host=smtp.example.com', 'pause_sending=' . $value ), 'Invalid value for "pause_sending"' );
+		$this->assertSame( '1', get_option( Pause::OPTION ) );
+	}
+
+	public function data_invalid_pause(): array {
+		return array(
+			'empty' => array( '' ),
+			'text'  => array( 'maybe' ),
+		);
+	}
+
+	public function test_set_rejects_a_pause_defined_by_a_constant() {
+		define( 'SMTP_TESTS_CLI_PAUSE_LOCKED', true );
+
+		$this->expectException( RuntimeException::class );
+		$this->expectExceptionMessage( Pause::CONSTANT );
+
+		( new Settings_Command( $this->settings, new Provider_Registry(), null, null, new Pause( null, 'SMTP_TESTS_CLI_PAUSE_LOCKED' ) ) )->set( array( 'pause_sending=no' ) );
 	}
 }

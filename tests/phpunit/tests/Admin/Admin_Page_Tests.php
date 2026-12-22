@@ -16,6 +16,7 @@ use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Log_Settings;
+use WordPress\SMTP\Pause;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Described_Fields;
@@ -112,7 +113,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$sections = $GLOBALS['wp_settings_sections'][ Admin_Page::PAGE_SLUG ];
 
-		$this->assertSame( array( 'smtp_connection', 'smtp_sender', 'smtp_replies', 'smtp_limits' ), array_keys( $sections ) );
+		$this->assertSame( array( 'smtp_connection', 'smtp_sender', 'smtp_replies', 'smtp_limits', 'smtp_pause' ), array_keys( $sections ) );
 		$this->assertSame( 'Connection', $sections['smtp_connection']['title'] );
 		$this->assertSame( 'Sender', $sections['smtp_sender']['title'] );
 		$this->assertSame( 'Replies and bounces', $sections['smtp_replies']['title'] );
@@ -960,5 +961,48 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$connections->save( 'sponsors', 'Sponsors team', array( 'host' => 'smtp.example.com' ) );
 
 		$this->assertStringContainsString( '>Connection<', $this->render( 'log' ) );
+	}
+
+	private function create_admin_page_with_pause( Pause $pause ): Admin_Page {
+		$settings = new Settings( new Provider_Registry(), new Credentials() );
+
+		return new Admin_Page( $settings, new Provider_Registry(), new Log_Repository(), WP_SMTP_MAIN_FILE, new Delivery_Tracker( $settings ), null, null, null, $pause );
+	}
+
+	public function test_the_settings_tab_saves_the_pause_with_the_other_settings() {
+		$this->admin_page->register_settings();
+
+		$this->assertSame( Admin_Page::PAGE_SLUG, get_registered_settings()[ Pause::OPTION ]['group'] );
+
+		$html = $this->render( 'settings' );
+
+		$this->assertStringContainsString( '<input type="hidden" name="smtp_pause_sending" value="0" />', $html );
+		$this->assertMatchesRegularExpression( '/<input\s+type="checkbox"\s+id="smtp-pause-sending"\s+name="smtp_pause_sending"\s+value="1"/', $html );
+		$this->assertSame( 1, substr_count( $html, 'id="smtp-pause-sending-description"' ) );
+		$this->assertDoesNotMatchRegularExpression( '/id="smtp-pause-sending"[^>]*checked/', $html );
+
+		update_option( Pause::OPTION, '1' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-pause-sending"[^>]*checked/', $this->render( 'settings' ) );
+	}
+
+	public function test_a_constant_disables_the_pause_checkbox() {
+		define( 'SMTP_TESTS_PAUSE_PAGE', true );
+		$this->admin_page = $this->create_admin_page_with_pause( new Pause( null, 'SMTP_TESTS_PAUSE_PAGE' ) );
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-pause-sending"[^>]*checked[^>]*disabled/', $html );
+		$this->assertStringContainsString( '<code>SMTP_PAUSE_SENDING</code>', $html );
+		$this->assertStringNotContainsString( '<input type="hidden" name="smtp_pause_sending"', $html );
+	}
+
+	public function test_the_tabs_do_not_say_that_the_default_mailer_sends_while_paused() {
+		update_option( Settings::OPTION, array( 'host' => '' ) );
+		update_option( Pause::OPTION, '1' );
+
+		$this->assertStringNotContainsString( 'default WordPress mailer', $this->render( 'settings' ) );
+		$this->assertStringNotContainsString( 'default WordPress mailer', $this->render( 'test' ) );
 	}
 }
