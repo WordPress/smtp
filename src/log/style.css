@@ -1,0 +1,74 @@
+/**
+ * Styles of the email log app.
+ */
+
+.smtp-log {
+	margin-top: 1em;
+	background: #fff;
+	border: 1px solid #ddd;
+}
+
+.smtp-log-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5em;
+	padding-inline: 8px 24px;
+	border-bottom: 1px solid #f0f0f0;
+}
+
+.smtp-log-count {
+	margin-inline-start: 0.25em;
+	color: #757575;
+}
+
+/* Free composition has no scroll container, so a wide table would spill out. */
+.smtp-log [role="tabpanel"] {
+	overflow-x: auto;
+}
+
+.smtp-log-toolbar-end {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+}
+
+.smtp-log-status {
+	display: inline-block;
+	padding: 0.15em 0.5em;
+	border-radius: 2px;
+	font-weight: 500;
+}
+
+.smtp-log-status--sent {
+	color: #0f5132;
+	background: #d1e7dd;
+}
+
+.smtp-log-status--failed {
+	color: #842029;
+	background: #f8d7da;
+}
+
+.smtp-log-delete-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.5em;
+	margin-top: 1em;
+}
+
+.smtp-log-details {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 0.5em 1.5em;
+}
+
+.smtp-log-details dt {
+	font-weight: 600;
+}
+
+.smtp-log-details dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}

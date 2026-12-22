@@ -53,11 +53,11 @@ class Log_Actions_Tests extends WP_UnitTestCase {
 			)
 		);
 
-		return (int) $this->repository->get_items( '', 1, 0 )[0]['id'];
+		return (int) $this->repository->get_items( array( 'per_page' => 1 ) )[0]['id'];
 	}
 
 	private function subjects(): array {
-		return wp_list_pluck( $this->repository->get_items( '', 50, 0 ), 'subject' );
+		return wp_list_pluck( $this->repository->get_items( array( 'per_page' => 50 ) ), 'subject' );
 	}
 
 	/**

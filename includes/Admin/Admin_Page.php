@@ -13,6 +13,7 @@ use WordPress\SMTP\Error_Hints;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
+use WordPress\SMTP\REST\Log_Controller;
 use WordPress\SMTP\Settings;
 
 /**
@@ -28,6 +29,13 @@ class Admin_Page {
 	 * @since 1.2.0
 	 */
 	const PAGE_SLUG = 'smtp';
+
+	/**
+	 * ID of the element the email log app mounts on.
+	 *
+	 * @since 1.4.0
+	 */
+	const LOG_APP_ID = 'smtp-log-app';
 
 	/**
 	 * Settings.
@@ -280,6 +288,7 @@ class Admin_Page {
 	 * fields that can not take effect.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Enqueues the email log app when its tab is open.
 	 *
 	 * @param string $hook_suffix Current admin page.
 	 */
@@ -293,6 +302,81 @@ class Admin_Page {
 		// After provider-fields.js, which enables the fields of the selected provider on load.
 		wp_enqueue_script( 'smtp-fields', plugins_url( 'assets/js/fields.js', $this->main_file ), array( 'smtp-provider-fields' ), WP_SMTP_VERSION, true );
 		wp_enqueue_script( 'smtp-saved-secrets', plugins_url( 'assets/js/saved-secrets.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
+
+		if ( 'log' === $this->get_current_tab() ) {
+			$this->enqueue_log_assets();
+		}
+	}
+
+	/**
+	 * Enqueues the built email log app.
+	 *
+	 * The app is built with @wordpress/scripts. Its asset file lists the WordPress packages it needs,
+	 * so the dependencies stay in sync with the bundle.
+	 *
+	 * @since 1.4.0
+	 */
+	private function enqueue_log_assets() {
+		$build_dir  = plugin_dir_path( $this->main_file ) . 'assets/build/';
+		$asset_file = $build_dir . 'index.asset.php';
+
+		if ( ! file_exists( $asset_file ) ) {
+			return;
+		}
+
+		$asset = require $asset_file;
+
+		wp_enqueue_script(
+			'smtp-log',
+			plugins_url( 'assets/build/index.js', $this->main_file ),
+			$asset['dependencies'],
+			$asset['version'],
+			true
+		);
+		wp_set_script_translations( 'smtp-log', 'smtp' );
+
+		if ( file_exists( $build_dir . 'dataviews.css' ) ) {
+			wp_enqueue_style(
+				'smtp-log-dataviews',
+				plugins_url( 'assets/build/dataviews.css', $this->main_file ),
+				array( 'wp-components' ),
+				$asset['version']
+			);
+			wp_style_add_data( 'smtp-log-dataviews', 'rtl', 'replace' );
+		}
+
+		if ( file_exists( $build_dir . 'style-index.css' ) ) {
+			wp_enqueue_style(
+				'smtp-log',
+				plugins_url( 'assets/build/style-index.css', $this->main_file ),
+				array( 'smtp-log-dataviews' ),
+				$asset['version']
+			);
+			wp_style_add_data( 'smtp-log', 'rtl', 'replace' );
+		}
+
+		wp_add_inline_script(
+			'smtp-log',
+			'window.smtpLog = ' . wp_json_encode( $this->get_log_config() ) . ';',
+			'before'
+		);
+	}
+
+	/**
+	 * Returns the configuration of the email log app.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return array Configuration.
+	 */
+	private function get_log_config(): array {
+		return array(
+			'restPath'       => '/' . Log_Controller::REST_NAMESPACE . Log_Controller::ROUTE,
+			'logUrl'         => self::get_url( 'log' ),
+			'deleteNonce'    => wp_create_nonce( 'bulk-emails' ),
+			'perPage'        => Log_Controller::PER_PAGE,
+			'showConnection' => $this->connections_tab ? $this->connections_tab->get_connections()->has_extra() : false,
+		);
 	}
 
 	/**
@@ -316,12 +400,7 @@ class Admin_Page {
 
 		$tabs = $this->get_tabs();
 
-		// Read-only navigation parameter, no state is changed.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$current = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
-		if ( ! isset( $tabs[ $current ] ) ) {
-			$current = (string) key( $tabs );
-		}
+		$current = $this->get_current_tab();
 		?>
 		<div class="wrap">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
@@ -380,6 +459,29 @@ class Admin_Page {
 		}
 
 		return $tabs;
+	}
+
+	/**
+	 * Returns the tab of the current request.
+	 *
+	 * An unknown tab opens the first one, which is the log once the plugin is configured.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string Tab slug.
+	 */
+	private function get_current_tab(): string {
+		$tabs = $this->get_tabs();
+
+		// Read-only navigation parameter, no state is changed.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$current = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+
+		if ( ! isset( $tabs[ $current ] ) ) {
+			$current = (string) key( $tabs );
+		}
+
+		return $current;
 	}
 
 	/**
@@ -467,13 +569,14 @@ class Admin_Page {
 	/**
 	 * Renders the Email log tab.
 	 *
+	 * The log itself is a DataViews app that reads this endpoint through the REST API. The
+	 * built assets ship with the plugin; a checkout that was not built gets a hint instead.
+	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Renders the DataViews app.
 	 */
 	private function render_log_tab() {
-		require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
-
-		$table = new Log_List_Table( $this->repository, $this->registry, $this->connections_tab ? $this->connections_tab->get_connections() : null );
-		$table->prepare_items();
+		$this->render_other_mailer_notice();
 
 		$notice = Log_Actions::get_notice();
 		if ( $notice ) {
@@ -481,22 +584,27 @@ class Admin_Page {
 		}
 		?>
 		<p>
-			<?php esc_html_e( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
+			<?php echo esc_html( $this->get_log_storage_text() ); ?>
 		</p>
-		<?php
-		$this->render_retention_form();
-		$table->views();
-		?>
-		<form method="post" action="<?php echo esc_url( self::get_url( 'log' ) ); ?>">
-			<?php $table->display(); ?>
-		</form>
-		<?php
+		<?php $this->render_retention_form(); ?>
+		<div id="<?php echo esc_attr( self::LOG_APP_ID ); ?>" class="smtp-log">
+			<noscript>
+				<p><?php esc_html_e( 'The email log needs JavaScript. Enable it in your browser to read the log.', 'smtp' ); ?></p>
+			</noscript>
+		</div>
+		<?php if ( ! file_exists( plugin_dir_path( $this->main_file ) . 'assets/build/index.asset.php' ) ) : ?>
+			<div class="notice notice-error inline">
+				<p><?php esc_html_e( 'The email log assets are missing. Run npm run build in the plugin directory.', 'smtp' ); ?></p>
+			</div>
+			<?php
+		endif;
 	}
 
 	/**
-	 * Renders the form that sets how long log entries are kept.
+	 * Renders the form that sets how long log entries are kept and whether the message body is stored.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Added the Store email content field.
 	 */
 	private function render_retention_form() {
 		$locked     = $this->log_settings->is_locked();
@@ -551,7 +659,78 @@ class Admin_Page {
 				}
 				?>
 			</p>
+			<?php $this->render_content_field( $locked ); ?>
 		</form>
+		<?php
+	}
+
+	/**
+	 * Returns what the log stores, by the Store email content setting.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string Sentence shown on the Email log tab.
+	 */
+	private function get_log_storage_text(): string {
+		switch ( $this->log_settings->get_content_mode() ) {
+			case Log_Settings::CONTENT_ALL:
+				return __( 'The metadata and the message body of every email are logged. Attachments are never stored.', 'smtp' );
+			case Log_Settings::CONTENT_FAILED:
+				return __( 'The metadata of every email and the message body of failed emails are logged. Attachments are never stored.', 'smtp' );
+			default:
+				return __( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' );
+		}
+	}
+
+	/**
+	 * Renders the Store email content field of the log settings form.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param bool $retention_locked Whether the retention is locked, which hides the Save button of its field.
+	 */
+	private function render_content_field( bool $retention_locked ) {
+		$locked  = $this->log_settings->is_content_locked();
+		$mode    = $this->log_settings->get_content_mode();
+		$choices = array(
+			Log_Settings::CONTENT_OFF    => __( 'Off', 'smtp' ),
+			Log_Settings::CONTENT_FAILED => __( 'Failed emails only', 'smtp' ),
+			Log_Settings::CONTENT_ALL    => __( 'All emails', 'smtp' ),
+		);
+		?>
+		<p>
+			<label for="smtp-log-content"><?php esc_html_e( 'Store email content', 'smtp' ); ?></label>
+			<select
+				id="smtp-log-content"
+				name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[content]"
+				aria-describedby="smtp-log-content-description"
+				<?php disabled( $locked ); ?>
+			>
+				<?php foreach ( $choices as $value => $label ) : ?>
+					<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $mode, $value ); ?>><?php echo esc_html( $label ); ?></option>
+				<?php endforeach; ?>
+			</select>
+			<?php if ( ! $locked && $retention_locked ) : ?>
+				<?php submit_button( __( 'Save', 'smtp' ), 'secondary', 'submit', false ); ?>
+			<?php endif; ?>
+		</p>
+		<p class="description" id="smtp-log-content-description">
+			<?php
+			if ( $locked ) {
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: PHP constant name */
+						__( 'Defined by the %s constant.', 'smtp' ),
+						'<code>' . esc_html( Log_Settings::CONTENT_CONSTANT ) . '</code>'
+					),
+					array( 'code' => array() )
+				);
+				echo ' ';
+			}
+
+			esc_html_e( 'The message of an email can hold personal data. Entries keep it until they are deleted, and large emails make the log table grow. Emails with a login link or a link to the login page, like a password reset, are never stored, and neither are multisite welcome emails with a new password.', 'smtp' );
+			?>
+		</p>
 		<?php
 	}
 

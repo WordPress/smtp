@@ -7,10 +7,13 @@
 
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Settings;
+use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Privacy;
+use WordPress\SMTP\Provider_Registry;
+use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Alerts\Fake_Channel;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
@@ -86,6 +89,151 @@ class Privacy_Tests extends WP_UnitTestCase {
 		$values = wp_list_pluck( $this->privacy->export( 'jane@example.com', 1 )['data'][0]['data'], 'value', 'name' );
 
 		$this->assertSame( 'Jane <JANE@example.com>', $values['To'] );
+	}
+
+	private function log_with( array $fields, string $subject = 'Subject' ) {
+		$this->repository->insert(
+			$fields + array(
+				'recipient' => 'someone@example.org',
+				'subject'   => $subject,
+				'status'    => 'sent',
+				'error'     => '',
+				'provider'  => 'smtp',
+			)
+		);
+	}
+
+	public function test_export_finds_the_entries_that_list_the_address_in_cc_bcc_reply_to_or_from() {
+		$this->log_with( array( 'cc' => 'Jane <jane@example.com>' ), 'In Cc' );
+		$this->log_with( array( 'bcc' => 'jane@example.com' ), 'In Bcc' );
+		$this->log_with( array( 'reply_to' => 'Jane <jane@example.com>' ), 'In Reply-To' );
+		$this->log_with( array( 'from_address' => 'Jane <jane@example.com>' ), 'In From' );
+		$this->log_with( array( 'cc' => 'john@example.com' ), 'Not hers' );
+
+		$export   = $this->privacy->export( 'jane@example.com', 1 );
+		$subjects = array();
+		foreach ( $export['data'] as $item ) {
+			$subjects[] = wp_list_pluck( $item['data'], 'value', 'name' )['Subject'];
+		}
+
+		$this->assertSame( array( 'In Cc', 'In Bcc', 'In Reply-To', 'In From' ), $subjects );
+	}
+
+	public function test_export_shows_only_the_address_of_the_person_in_every_address_field() {
+		$this->log_with(
+			array(
+				'recipient'    => 'Bob <bob@example.com>, Jane <jane@example.com>',
+				'cc'           => 'Bob <bob@example.com>, Jane <jane@example.com>',
+				'bcc'          => 'carol@example.com, jane@example.com',
+				'reply_to'     => 'Jane <jane@example.com>',
+				'from_address' => 'Site <wordpress@example.org>',
+			)
+		);
+
+		$export = $this->privacy->export( 'jane@example.com', 1 );
+		$values = wp_list_pluck( $export['data'][0]['data'], 'value', 'name' );
+
+		$this->assertSame( 'Jane <jane@example.com>', $values['To'] );
+		$this->assertSame( 'Jane <jane@example.com>', $values['Cc'] );
+		$this->assertSame( 'jane@example.com', $values['Bcc'] );
+		$this->assertSame( 'Jane <jane@example.com>', $values['Reply-To'] );
+		$this->assertArrayNotHasKey( 'From', $values );
+		$this->assertStringNotContainsString( 'bob@example.com', wp_json_encode( $export ) );
+		$this->assertStringNotContainsString( 'carol@example.com', wp_json_encode( $export ) );
+		$this->assertStringNotContainsString( 'wordpress@example.org', wp_json_encode( $export ) );
+	}
+
+	public function test_export_shows_the_from_address_of_the_person() {
+		$this->log_with( array( 'from_address' => 'Jane <jane@example.com>' ) );
+
+		$values = wp_list_pluck( $this->privacy->export( 'jane@example.com', 1 )['data'][0]['data'], 'value', 'name' );
+
+		$this->assertSame( 'Jane <jane@example.com>', $values['From'] );
+		$this->assertArrayNotHasKey( 'To', $values );
+	}
+
+	public function test_erase_removes_the_entries_that_list_the_address_in_cc_bcc_reply_to_or_from() {
+		$this->log_with( array( 'cc' => 'jane@example.com' ) );
+		$this->log_with( array( 'bcc' => 'a@example.org, jane@example.com' ) );
+		$this->log_with( array( 'reply_to' => 'Jane <jane@example.com>' ) );
+		$this->log_with( array( 'from_address' => 'jane@example.com' ) );
+		$this->log_with( array( 'cc' => 'john@example.com' ), 'Kept' );
+
+		$result = $this->privacy->erase( 'jane@example.com', 1 );
+
+		$this->assertTrue( $result['items_removed'] );
+		$this->assertSame( array( 'Kept' ), wp_list_pluck( $this->get_logged_entries(), 'subject' ) );
+	}
+
+	/**
+	 * @dataProvider data_site_addresses
+	 */
+	public function test_an_address_of_the_site_is_only_searched_in_the_recipients( $field, $column ) {
+		update_option( 'smtp_settings', array( $field => 'Owner@example.com' ) );
+		$this->log_with( array( $column => 'Site <owner@example.com>' ), 'Sent by the site' );
+		$this->log_with( array( 'cc' => 'owner@example.com' ), 'Sent to the owner' );
+
+		$privacy = $this->privacy_with_connections();
+		$export  = $privacy->export( 'owner@example.com', 1 );
+		$privacy->erase( 'owner@example.com', 1 );
+
+		$this->assertCount( 1, $export['data'] );
+		$this->assertSame( array( 'Sent by the site' ), wp_list_pluck( $this->get_logged_entries(), 'subject' ) );
+	}
+
+	public function data_site_addresses() {
+		return array(
+			'From'     => array( 'from_email', 'from_address' ),
+			'Reply-To' => array( 'reply_to', 'reply_to' ),
+		);
+	}
+
+	public function test_the_from_of_an_extra_connection_is_only_searched_in_the_recipients() {
+		update_option(
+			Connections::OPTION,
+			array(
+				'news' => array(
+					'label'    => 'News',
+					'settings' => array( 'from_email' => 'news@example.com' ),
+				),
+			)
+		);
+		$this->log_with( array( 'from_address' => 'news@example.com' ) );
+
+		$this->assertSame( array(), $this->privacy_with_connections()->export( 'news@example.com', 1 )['data'] );
+	}
+
+	/**
+	 * @dataProvider data_site_addresses
+	 */
+	public function test_the_administration_email_is_only_searched_in_the_recipients( $field, $column ) {
+		// Not update_option(), which sends an email that would be logged too.
+		add_filter(
+			'pre_option_admin_email',
+			static function () {
+				return 'Owner@example.com';
+			}
+		);
+		$this->log_with( array( $column => 'Shop <owner@example.com>' ), 'Sent by another plugin' );
+		$this->log_with( array( 'recipient' => 'owner@example.com' ), 'Sent to the owner' );
+
+		$export = $this->privacy->export( 'owner@example.com', 1 );
+		$this->privacy->erase( 'owner@example.com', 1 );
+
+		$this->assertCount( 1, $export['data'] );
+		$this->assertSame( array( 'Sent by another plugin' ), wp_list_pluck( $this->get_logged_entries(), 'subject' ) );
+	}
+
+	private function privacy_with_connections(): Privacy {
+		$registry    = new Provider_Registry();
+		$credentials = new Credentials();
+
+		return new Privacy(
+			$this->repository,
+			new Alert_Settings( new Alert_Channel_Registry(), $credentials ),
+			null,
+			new Connections( $registry, $credentials, new Settings( $registry, $credentials ) )
+		);
 	}
 
 	public function test_addresses_must_match_a_whole_recipient() {
@@ -173,6 +321,143 @@ class Privacy_Tests extends WP_UnitTestCase {
 		);
 
 		$this->assertStringContainsString( '7 days', $this->privacy->get_policy_text() );
+	}
+
+	public function test_policy_text_names_the_extra_details_of_an_email() {
+		$text = $this->privacy->get_policy_text();
+
+		foreach ( array( 'Cc', 'Bcc', 'Reply-To', 'From', 'content type', 'Message-ID' ) as $detail ) {
+			$this->assertStringContainsString( $detail, $text );
+		}
+		$this->assertStringContainsString( 'The message content and attachments are not stored.', $text );
+	}
+
+	public function test_policy_text_says_when_the_content_is_stored() {
+		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+
+		$text = $this->privacy->get_policy_text();
+
+		$this->assertStringContainsString( 'The message content of every email is stored too', $text );
+		$this->assertStringContainsString( 'login link', $text );
+		$this->assertStringNotContainsString( 'The message content and attachments are not stored.', $text );
+	}
+
+	public function test_export_includes_a_stored_message() {
+		$this->repository->insert(
+			array(
+				'recipient'      => 'jane@example.org',
+				'subject'        => 'Hello',
+				'status'         => 'sent',
+				'error'          => '',
+				'provider'       => 'smtp',
+				'message'        => 'Hi Jane, your order shipped.',
+				'content_status' => 'stored',
+			)
+		);
+
+		$values = wp_list_pluck( $this->privacy->export( 'jane@example.org' )['data'][0]['data'], 'value', 'name' );
+
+		$this->assertSame( 'Hi Jane, your order shipped.', $values['Message'] );
+	}
+
+	public function test_export_gives_the_message_only_to_recipients() {
+		$this->log_with(
+			array(
+				'recipient'      => 'jane@example.org',
+				'cc'             => 'john@example.org',
+				'bcc'            => 'ann@example.org',
+				'from_address'   => 'owner@example.org',
+				'reply_to'       => 'help@example.org',
+				'message'        => 'For the recipients',
+				'content_status' => 'stored',
+			)
+		);
+
+		foreach ( array( 'jane', 'john', 'ann', 'owner', 'help' ) as $name ) {
+			$data = $this->privacy->export( $name . '@example.org' )['data'];
+
+			$this->assertCount( 1, $data, $name );
+			$this->assertSame(
+				! in_array( $name, array( 'owner', 'help' ), true ),
+				in_array( 'Message', wp_list_pluck( $data[0]['data'], 'name' ), true ),
+				$name
+			);
+		}
+	}
+
+	public function test_export_ignores_an_address_inside_a_display_name() {
+		$this->log_with(
+			array(
+				'recipient'      => '"Notice <alice@example.org>" <bob@example.org>',
+				'message'        => 'For Bob',
+				'content_status' => 'stored',
+			)
+		);
+
+		$data = $this->privacy->export( 'alice@example.org' )['data'];
+
+		$this->assertNotContains( 'Message', wp_list_pluck( $data[0]['data'], 'name' ) );
+	}
+
+	public function test_policy_text_names_the_failed_only_mode() {
+		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );
+
+		$this->assertStringContainsString( 'emails that fail to send is stored too', $this->privacy->get_policy_text() );
+	}
+
+	public function test_the_purge_deletes_the_stored_message_with_the_entry() {
+		global $wpdb;
+
+		$this->log_with(
+			array(
+				'recipient'      => 'jane@example.org',
+				'message'        => 'Body to purge',
+				'content_status' => 'stored',
+			)
+		);
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update( $this->repository->get_table_name(), array( 'created_at' => '2000-01-01 00:00:00' ), array( 'recipient' => 'jane@example.org' ) );
+
+		$this->repository->purge( 30 );
+
+		$this->assertCount( 0, $this->get_logged_entries() );
+	}
+
+	public function test_export_has_no_message_row_when_nothing_is_stored() {
+		$this->log_to( 'jane@example.org' );
+		$this->repository->insert(
+			array(
+				'recipient'      => 'jane@example.org',
+				'subject'        => 'Reset',
+				'status'         => 'sent',
+				'error'          => '',
+				'provider'       => 'smtp',
+				'content_status' => 'protected',
+			)
+		);
+
+		foreach ( $this->privacy->export( 'jane@example.org' )['data'] as $item ) {
+			$this->assertNotContains( 'Message', wp_list_pluck( $item['data'], 'name' ) );
+		}
+	}
+
+	public function test_erase_deletes_the_stored_message_with_the_entry() {
+		$this->repository->insert(
+			array(
+				'recipient'      => 'jane@example.org',
+				'subject'        => 'Hello',
+				'status'         => 'sent',
+				'error'          => '',
+				'provider'       => 'smtp',
+				'message'        => 'Body to erase',
+				'content_status' => 'stored',
+			)
+		);
+
+		$this->privacy->erase( 'jane@example.org' );
+
+		$this->assertStringNotContainsString( 'Body to erase', wp_json_encode( $this->get_logged_entries() ) );
+		$this->assertCount( 0, $this->get_logged_entries() );
 	}
 
 	public function test_policy_text_follows_the_saved_retention() {

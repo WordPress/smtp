@@ -58,19 +58,31 @@ class Privacy {
 	private $settings;
 
 	/**
+	 * Connections, to know the addresses the site sends with.
+	 *
+	 * @since 1.4.0
+	 * @var Connections|null
+	 */
+	private $connections;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added the `$alert_settings` and `$settings` parameters.
 	 *
+	 * @since 1.4.0 Added the `$connections` parameter.
+	 *
 	 * @param Log_Repository    $repository     Log repository.
 	 * @param Alert_Settings    $alert_settings Alert settings.
 	 * @param Log_Settings|null $settings       Optional. Log settings. Default the stored settings.
+	 * @param Connections|null  $connections    Optional. Connections. Default none.
 	 */
-	public function __construct( Log_Repository $repository, Alert_Settings $alert_settings, ?Log_Settings $settings = null ) {
+	public function __construct( Log_Repository $repository, Alert_Settings $alert_settings, ?Log_Settings $settings = null, ?Connections $connections = null ) {
 		$this->repository     = $repository;
 		$this->alert_settings = $alert_settings;
 		$this->settings       = $settings ?? new Log_Settings();
+		$this->connections    = $connections;
 	}
 
 	/**
@@ -119,9 +131,10 @@ class Privacy {
 	}
 
 	/**
-	 * Exports the log entries sent to an email address.
+	 * Exports the log entries that name an email address.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Also finds the address in the Cc, Bcc, Reply-To and From of an email.
 	 *
 	 * @param string $email Email address.
 	 * @param int    $page  Page, starting at 1.
@@ -133,32 +146,65 @@ class Privacy {
 		$data    = array();
 
 		foreach ( $entries as $entry ) {
+			$rows = array(
+				array(
+					'name'  => __( 'Date', 'smtp' ),
+					'value' => get_date_from_gmt( $entry['created_at'], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
+				),
+			);
+
+			// An email can name the person in any of these fields. Only their own address is shown, never
+			// the other people on the email.
+			$address_fields = array(
+				'recipient'    => __( 'To', 'smtp' ),
+				'cc'           => __( 'Cc', 'smtp' ),
+				'bcc'          => __( 'Bcc', 'smtp' ),
+				'reply_to'     => __( 'Reply-To', 'smtp' ),
+				'from_address' => __( 'From', 'smtp' ),
+			);
+
+			$received = false;
+
+			foreach ( $address_fields as $column => $label ) {
+				$own = self::get_own_recipient( (string) ( $entry[ $column ] ?? '' ), (string) $email );
+
+				if ( '' !== $own ) {
+					$received = $received || in_array( $column, array( 'recipient', 'cc', 'bcc' ), true );
+
+					$rows[] = array(
+						'name'  => $label,
+						'value' => $own,
+					);
+				}
+			}
+
+			$rows[] = array(
+				'name'  => __( 'Subject', 'smtp' ),
+				'value' => $entry['subject'],
+			);
+			$rows[] = array(
+				'name'  => __( 'Status', 'smtp' ),
+				'value' => 'sent' === $entry['status'] ? __( 'Sent', 'smtp' ) : __( 'Failed', 'smtp' ),
+			);
+			$rows[] = array(
+				'name'  => __( 'Error', 'smtp' ),
+				'value' => $entry['error'],
+			);
+
+			// The message is only there when the Store email content setting kept it, and only for the people
+			// it was sent to. A From or Reply-To address, such as the one of the site, must not get it.
+			if ( $received && Log_Repository::CONTENT_STORED === ( $entry['content_status'] ?? '' ) && '' !== (string) ( $entry['message'] ?? '' ) ) {
+				$rows[] = array(
+					'name'  => __( 'Message', 'smtp' ),
+					'value' => $entry['message'],
+				);
+			}
+
 			$data[] = array(
 				'group_id'    => 'smtp-email-log',
 				'group_label' => __( 'Email log', 'smtp' ),
 				'item_id'     => 'smtp-email-log-' . $entry['id'],
-				'data'        => array(
-					array(
-						'name'  => __( 'Date', 'smtp' ),
-						'value' => get_date_from_gmt( $entry['created_at'], get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
-					),
-					array(
-						'name'  => __( 'To', 'smtp' ),
-						'value' => self::get_own_recipient( $entry['recipient'], (string) $email ),
-					),
-					array(
-						'name'  => __( 'Subject', 'smtp' ),
-						'value' => $entry['subject'],
-					),
-					array(
-						'name'  => __( 'Status', 'smtp' ),
-						'value' => 'sent' === $entry['status'] ? __( 'Sent', 'smtp' ) : __( 'Failed', 'smtp' ),
-					),
-					array(
-						'name'  => __( 'Error', 'smtp' ),
-						'value' => $entry['error'],
-					),
-				),
+				'data'        => $rows,
 			);
 		}
 
@@ -169,11 +215,12 @@ class Privacy {
 	}
 
 	/**
-	 * Deletes the log entries sent to an email address.
+	 * Deletes the log entries that name an email address.
 	 *
 	 * Every page starts from the first remaining entry, as the previous ones are gone.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Also finds the address in the Cc, Bcc, Reply-To and From of an email.
 	 *
 	 * @param string $email Email address.
 	 * @param int    $page  Page, starting at 1. Unused.
@@ -214,7 +261,20 @@ class Privacy {
 	public function get_policy_text(): string {
 		$days = $this->settings->get_retention_days();
 
-		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the subject, whether the email was sent, and the error message when it was not. The message content and attachments are not stored.', 'smtp' );
+		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the Cc, Bcc, Reply-To and From addresses, the subject, the content type, the Message-ID, how long sending took, whether the email was sent, and the error message when it was not.', 'smtp' );
+
+		switch ( $this->settings->get_content_mode() ) {
+			case Log_Settings::CONTENT_ALL:
+				$content = __( 'The message content of every email is stored too, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' );
+				break;
+			case Log_Settings::CONTENT_FAILED:
+				$content = __( 'The message content of emails that fail to send is stored too, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' );
+				break;
+			default:
+				$content = __( 'The message content and attachments are not stored. If message content was stored earlier, it stays until its log entry is deleted.', 'smtp' );
+		}
+
+		$text .= ' ' . $content;
 
 		if ( $days > 0 ) {
 			$text .= "\n\n" . sprintf(
@@ -226,7 +286,7 @@ class Privacy {
 			$text .= "\n\n" . __( 'Log entries are not deleted automatically.', 'smtp' );
 		}
 
-		$text .= "\n\n" . __( 'The log is only visible to administrators. Log entries sent to an email address are included when that person requests an export of their personal data, and deleted when they request its erasure.', 'smtp' );
+		$text .= "\n\n" . __( 'The log is only visible to administrators. Log entries that name an email address, as a recipient or in the Cc, Bcc, Reply-To or From, are included when that person requests an export of their personal data, and deleted when they request its erasure. For the administration email address of this site, and an address it is set up to send from or reply to, only the recipient, Cc and Bcc are searched.', 'smtp' );
 
 		$services = array();
 		foreach ( $this->alert_settings->get_active_channels() as $channel ) {
@@ -246,13 +306,13 @@ class Privacy {
 	}
 
 	/**
-	 * Returns the recipients of a log entry that are the given address, without the others.
+	 * Returns the addresses of a log entry column that are the given address, without the others.
 	 *
 	 * Matches like Log_Repository::get_items_by_recipient(): the whole address, or the address in angle brackets.
 	 *
 	 * @since 1.3.0
 	 *
-	 * @param string $recipient Recipient column of the entry.
+	 * @param string $recipient Value of an address column of the entry, comma separated.
 	 * @param string $email     Email address.
 	 * @return string Matching recipients, comma separated.
 	 */
@@ -263,7 +323,7 @@ class Privacy {
 		foreach ( explode( ',', $recipient ) as $part ) {
 			$part  = trim( $part );
 			$lower = strtolower( $part );
-			if ( $lower === $email || false !== strpos( $lower, '<' . $email . '>' ) ) {
+			if ( $lower === $email || substr( $lower, -strlen( $email ) - 2 ) === '<' . $email . '>' ) {
 				$own[] = $part;
 			}
 		}
@@ -272,7 +332,7 @@ class Privacy {
 	}
 
 	/**
-	 * Returns a page of the log entries sent to an email address.
+	 * Returns a page of the log entries that name an email address.
 	 *
 	 * @since 1.2.0
 	 *
@@ -287,6 +347,43 @@ class Privacy {
 			return array();
 		}
 
-		return $this->repository->get_items_by_recipient( $email, self::PER_PAGE, $offset );
+		return $this->repository->get_items_by_recipient( $email, self::PER_PAGE, $offset, $this->get_searched_columns( $email ) );
+	}
+
+	/**
+	 * Returns the address columns to search for an address.
+	 *
+	 * The From and Reply-To that the site is set up to send with are on most entries. Matching them
+	 * would export or erase the whole log, so for such an address only the recipients are searched.
+	 * The administration email counts too: without a forced From, other plugins send with it.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $email Email address.
+	 * @return string[] Column names.
+	 */
+	private function get_searched_columns( string $email ): array {
+		$email = strtolower( $email );
+		$ids   = $this->connections ? $this->connections->get_ids() : array();
+
+		if ( strtolower( (string) get_option( 'admin_email' ) ) === $email ) {
+			return array( 'recipient', 'cc', 'bcc' );
+		}
+
+		foreach ( $ids as $id ) {
+			$settings = $this->connections->get_settings( $id );
+
+			if ( null === $settings ) {
+				continue;
+			}
+
+			$own = array( (string) $settings->get( 'from_email' ), (string) $settings->get( 'reply_to' ) );
+
+			if ( in_array( $email, array_map( 'strtolower', $own ), true ) ) {
+				return array( 'recipient', 'cc', 'bcc' );
+			}
+		}
+
+		return Log_Repository::ADDRESS_COLUMNS;
 	}
 }

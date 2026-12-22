@@ -3,7 +3,7 @@
  * Plugin Name: SMTP
  * Plugin URI: https://github.com/WordPress/smtp
  * Description: Send WordPress emails through an SMTP server, with an extensible provider API and a simple email log.
- * Requires at least: 6.3
+ * Requires at least: 6.6
  * Requires PHP: 7.4
  * Version: 1.3.0
  * Author: WordPress Plugins Team

@@ -14,7 +14,7 @@ Send WordPress emails through an SMTP server, with an extensible provider API an
 
 This is the technical documentation for developers. The user-facing description lives in [`readme.txt`](readme.txt).
 
-- Requires WordPress 6.3+ and PHP 7.4+.
+- Requires WordPress 6.6+ and PHP 7.4+.
 - Namespace `WordPress\SMTP\`, slug and text domain `smtp`.
 - Repository: [github.com/wordpress/smtp](https://github.com/wordpress/smtp)
 
@@ -299,6 +299,7 @@ Use `--remove-secret=password` to delete a saved password. It accepts the keys o
 | Filter | Description |
 |---|---|
 | `smtp_log_enabled` | Return `false` to skip logging an email. Receives `$enabled`, `$mail_data` and `$status` (`sent` or `failed`). |
+| `smtp_log_store_content` | Return `false` to log an email without its message body. Runs only when Store email content would store it, and cannot allow an email with a login link. Receives `$store`, `$mail_data` and `$status`. |
 | `smtp_log_retention_days` | Number of days log entries are kept. Default `30`. A value of `0` or less disables the purge. |
 | `smtp_failure_notice_period` | Seconds the admin notice about failed emails looks back. Default one day. |
 | `smtp_rate_limits` | Change the sending limits of a provider. Receives `$limits`, the provider slug and the connection ID. See [Sending limits](#sending-limits). |
@@ -329,7 +330,7 @@ This plugin replaces the SMTP plugin by Sorin Iclanzan (1.x) that was published 
 
 ## Email log
 
-Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table with its recipient, subject, status, error and provider. The message body, headers and attachments are never stored. A daily cron event (`smtp_purge_logs`) deletes old entries.
+Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table with its recipient, Cc, Bcc, Reply-To, From, subject, status, error, provider, connection, content type, Message-ID and send time. Headers and attachments are never stored. The message body is stored only when Store email content is set to failed or all emails in the Email log tab, with the `SMTP_LOG_CONTENT` constant (`off`, `failed` or `all`) or `wp smtp settings set log_content=failed`. It is off by default, and emails with a login link never have their body stored. A daily cron event (`smtp_purge_logs`) deletes old entries. The privacy export and eraser find an address in the recipient, Cc, Bcc, Reply-To and From. For a From or Reply-To address that a connection is set up with, only the recipient, Cc and Bcc are searched, so a request from the site owner does not take the whole log.
 
 ## Alerts
 
