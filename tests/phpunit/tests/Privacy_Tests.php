@@ -203,6 +203,27 @@ class Privacy_Tests extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->privacy_with_connections()->export( 'news@example.com', 1 )['data'] );
 	}
 
+	/**
+	 * @dataProvider data_site_addresses
+	 */
+	public function test_the_administration_email_is_only_searched_in_the_recipients( $field, $column ) {
+		// Not update_option(), which sends an email that would be logged too.
+		add_filter(
+			'pre_option_admin_email',
+			static function () {
+				return 'Owner@example.com';
+			}
+		);
+		$this->log_with( array( $column => 'Shop <owner@example.com>' ), 'Sent by another plugin' );
+		$this->log_with( array( 'recipient' => 'owner@example.com' ), 'Sent to the owner' );
+
+		$export = $this->privacy->export( 'owner@example.com', 1 );
+		$this->privacy->erase( 'owner@example.com', 1 );
+
+		$this->assertCount( 1, $export['data'] );
+		$this->assertSame( array( 'Sent by another plugin' ), wp_list_pluck( $this->get_logged_entries(), 'subject' ) );
+	}
+
 	private function privacy_with_connections(): Privacy {
 		$registry    = new Provider_Registry();
 		$credentials = new Credentials();
