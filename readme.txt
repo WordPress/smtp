@@ -173,6 +173,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 = 1.4.0 =
 
 * Email log: the table is built with DataViews. The columns, status filter, pagination and empty state are unchanged.
+* Email log: the tab now warns when another plugin delivers your email, like the Settings and Test tabs.
 * WordPress 6.6 is now required.
 * Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array, and the `Log_List_Table` class is removed.
 
