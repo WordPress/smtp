@@ -260,7 +260,7 @@ class Privacy {
 			$text .= "\n\n" . __( 'Log entries are not deleted automatically.', 'smtp' );
 		}
 
-		$text .= "\n\n" . __( 'The log is only visible to administrators. Log entries that name an email address, as a recipient or in the Cc, Bcc, Reply-To or From, are included when that person requests an export of their personal data, and deleted when they request its erasure. For an address this site is set up to send from or reply to, only the recipient, Cc and Bcc are searched.', 'smtp' );
+		$text .= "\n\n" . __( 'The log is only visible to administrators. Log entries that name an email address, as a recipient or in the Cc, Bcc, Reply-To or From, are included when that person requests an export of their personal data, and deleted when they request its erasure. For the administration email address of this site, and an address it is set up to send from or reply to, only the recipient, Cc and Bcc are searched.', 'smtp' );
 
 		$services = array();
 		foreach ( $this->alert_settings->get_active_channels() as $channel ) {
@@ -329,6 +329,7 @@ class Privacy {
 	 *
 	 * The From and Reply-To that the site is set up to send with are on most entries. Matching them
 	 * would export or erase the whole log, so for such an address only the recipients are searched.
+	 * The administration email counts too: without a forced From, other plugins send with it.
 	 *
 	 * @since 1.4.0
 	 *
@@ -338,6 +339,10 @@ class Privacy {
 	private function get_searched_columns( string $email ): array {
 		$email = strtolower( $email );
 		$ids   = $this->connections ? $this->connections->get_ids() : array();
+
+		if ( strtolower( (string) get_option( 'admin_email' ) ) === $email ) {
+			return array( 'recipient', 'cc', 'bcc' );
+		}
 
 		foreach ( $ids as $id ) {
 			$settings = $this->connections->get_settings( $id );
