@@ -162,6 +162,22 @@ class Privacy_Tests extends WP_UnitTestCase {
 		$this->assertTrue( $result['done'] );
 	}
 
+	public function test_policy_text_says_who_can_read_the_log() {
+		$this->assertStringContainsString( 'only visible to administrators', $this->privacy->get_policy_text() );
+
+		add_filter(
+			'smtp_log_capability',
+			static function () {
+				return 'edit_others_posts';
+			}
+		);
+
+		$text = $this->privacy->get_policy_text();
+
+		$this->assertStringNotContainsString( 'only visible to administrators', $text );
+		$this->assertStringContainsString( 'other users this site allows', $text );
+	}
+
 	public function test_policy_text_mentions_the_retention_period() {
 		$this->assertStringContainsString( '30 days', $this->privacy->get_policy_text() );
 
@@ -210,7 +226,8 @@ class Privacy_Tests extends WP_UnitTestCase {
 
 		$text = $this->privacy->get_policy_text();
 
-		$this->assertStringContainsString( 'sent to this external service: Fake.', $text );
+		$this->assertStringContainsString( 'the error message, the recipient addresses and the subject is sent to this external service: Fake.', $text );
+		$this->assertStringContainsString( 'The alert can also include the site name, the site URL and a link to the email log.', $text );
 		$this->assertStringNotContainsString( 'secret-token', $text );
 	}
 

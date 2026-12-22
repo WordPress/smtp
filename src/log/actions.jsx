@@ -76,12 +76,11 @@ export function LogDeleteForm( { config, items, clear = false, onCancel } ) {
  * @return {Object[]} DataViews actions.
  */
 export function getLogActions( config ) {
-	if ( ! config.canDelete ) {
-		return [];
-	}
+	const actions = [];
 
-	return [
-		{
+	// Add actions that read only here, outside of the check: readers need them.
+	if ( config.canDelete ) {
+		actions.push( {
 			id: 'delete',
 			label: __( 'Delete', 'smtp' ),
 			supportsBulk: true,
@@ -92,8 +91,10 @@ export function getLogActions( config ) {
 					onCancel={ closeModal }
 				/>
 			),
-		},
-	];
+		} );
+	}
+
+	return actions;
 }
 
 /**

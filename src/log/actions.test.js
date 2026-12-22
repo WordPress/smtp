@@ -76,7 +76,9 @@ describe( 'log delete actions', () => {
 	it( 'offers no delete to users who can only read the log', () => {
 		const readOnly = { ...config, canDelete: false };
 
-		expect( getLogActions( readOnly ) ).toEqual( [] );
+		expect(
+			getLogActions( readOnly ).map( ( action ) => action.id )
+		).not.toContain( 'delete' );
 		expect(
 			renderToStaticMarkup(
 				createElement( ClearLog, { config: readOnly, total: 2 } )

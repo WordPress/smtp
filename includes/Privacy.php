@@ -226,7 +226,11 @@ class Privacy {
 			$text .= "\n\n" . __( 'Log entries are not deleted automatically.', 'smtp' );
 		}
 
-		$text .= "\n\n" . __( 'The log is only visible to administrators. Log entries sent to an email address are included when that person requests an export of their personal data, and deleted when they request its erasure.', 'smtp' );
+		$text .= "\n\n" . ( Log_Capability::DEFAULT_CAPABILITY === Log_Capability::get()
+			? __( 'The log is only visible to administrators.', 'smtp' )
+			: __( 'The log is visible to administrators, and to other users this site allows.', 'smtp' ) );
+
+		$text .= ' ' . __( 'Log entries sent to an email address are included when that person requests an export of their personal data, and deleted when they request its erasure.', 'smtp' );
 
 		$services = array();
 		foreach ( $this->alert_settings->get_active_channels() as $channel ) {
@@ -239,6 +243,7 @@ class Privacy {
 				_n( 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to this external service: %s.', 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to these external services: %s.', count( $services ), 'smtp' ),
 				implode( wp_get_list_item_separator(), $services )
 			);
+			$text .= "\n\n" . __( 'The alert can also include the site name, the site URL and a link to the email log.', 'smtp' );
 		}
 
 		return $text;

@@ -35,6 +35,10 @@ class Log_Capability {
 		 * Filters the capability needed to read the email log.
 		 *
 		 * Users with it, but without manage_options, only see the Email log tab and can not delete entries.
+		 * They see every logged field of every entry, including every recipient.
+		 *
+		 * Use a primitive capability. A meta capability such as edit_post needs an object ID,
+		 * which is not passed here, so it triggers a _doing_it_wrong() notice.
 		 *
 		 * @since 1.4.0
 		 *

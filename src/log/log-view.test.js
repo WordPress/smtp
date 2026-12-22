@@ -54,6 +54,7 @@ const config = {
 	restPath: '/smtp/v1/logs',
 	perPage: 20,
 	showConnection: true,
+	canDelete: true,
 };
 
 beforeEach( () => {
@@ -167,7 +168,6 @@ describe( 'LogView', () => {
 					total: 40,
 					total_pages: 2,
 					counts: { all: 40, sent: 40, failed: 0 },
-					providers: [],
 				} );
 			} );
 
@@ -185,6 +185,9 @@ describe( 'LogView', () => {
 			expect( dataViewsSpy.latestProps.paginationInfo.totalPages ).toBe(
 				1
 			);
+			// The tab counts and Clear log stay while the next page loads.
+			expect( container.textContent ).toContain( '(40)' );
+			expect( container.textContent ).toContain( 'Clear log' );
 			expect( requests ).toHaveLength( 1 );
 
 			await act( async () => {
@@ -193,7 +196,6 @@ describe( 'LogView', () => {
 					total: 40,
 					total_pages: 2,
 					counts: { all: 40, sent: 40, failed: 0 },
-					providers: [],
 				} );
 			} );
 		} finally {

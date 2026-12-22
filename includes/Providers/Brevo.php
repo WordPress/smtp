@@ -34,7 +34,8 @@ class Brevo {
 	 */
 	public function get_provider(): array {
 		return array(
-			'label'       => __( 'Brevo (API)', 'smtp' ),
+			'label'       => __( 'Brevo', 'smtp' ),
+			'description' => __( 'Send through your Brevo account. Uses the Brevo API, so you only need an API key.', 'smtp' ),
 			'required'    => array( 'brevo_api_key' ),
 			'fields'      => array(
 				'brevo_api_key' => array(
