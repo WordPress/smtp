@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createElement } from '@wordpress/element';
+import { Badge } from '@wordpress/ui';
 import { getFields } from './fields';
 
 describe( 'getFields', () => {
@@ -40,8 +42,11 @@ describe( 'getFields', () => {
 		expect( fields.date.render( { item } ) ).toBe(
 			'December 13, 2026 10:00'
 		);
+		const badge = ( intent, label ) =>
+			renderToStaticMarkup( createElement( Badge, { intent }, label ) );
+
 		expect( renderToStaticMarkup( fields.status.render( { item } ) ) ).toBe(
-			'<span class="components-badge is-error">Failed</span>'
+			badge( 'high', 'Failed' )
 		);
 		expect(
 			renderToStaticMarkup(
@@ -49,7 +54,10 @@ describe( 'getFields', () => {
 					item: { ...item, status: 'sent', status_label: 'Sent' },
 				} )
 			)
-		).toBe( '<span class="components-badge is-success">Sent</span>' );
+		).toBe( badge( 'stable', 'Sent' ) );
+		expect( badge( 'high', 'Failed' ) ).not.toBe(
+			badge( 'stable', 'Failed' )
+		);
 		expect( fields.provider.render( { item } ) ).toBe( 'Generic SMTP' );
 		expect( fields.connection.getValue( { item } ) ).toBe( 'Default' );
 	} );

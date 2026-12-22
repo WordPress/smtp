@@ -1,5 +1,6 @@
 import { createElement } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
+import { Badge } from '@wordpress/ui';
 
 /**
  * Returns the columns of the email log.
@@ -46,12 +47,8 @@ export function getFields( { showConnection = false } = {} ) {
 			filterBy: false,
 			render: ( { item } ) =>
 				createElement(
-					'span',
-					{
-						className: `components-badge is-${
-							item.status === 'sent' ? 'success' : 'error'
-						}`,
-					},
+					Badge,
+					{ intent: 'sent' === item.status ? 'stable' : 'high' },
 					item.status_label
 				),
 		},
