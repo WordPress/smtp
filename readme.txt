@@ -173,6 +173,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 = 1.4.0 =
 
 * Email log: search the log by recipient, subject or error.
+* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array.
 
 = 1.3.0 =
 
