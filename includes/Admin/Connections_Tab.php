@@ -276,6 +276,36 @@ class Connections_Tab {
 	}
 
 	/**
+	 * Warns when a connection sends through Microsoft 365 with the Generic SMTP provider.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param Settings $settings Settings of the connection.
+	 */
+	public static function render_microsoft_notice( Settings $settings ) {
+		// The host can have a prefix and a port, which PHPMailer accepts.
+		if ( 'smtp' !== $settings->get_provider_slug() || ! preg_match( '#^(?:(?:ssl|tls)://)?smtp(?:-legacy)?\.office365\.com(?::\d+)?$#i', trim( (string) $settings->get( 'host' ) ) ) ) {
+			return;
+		}
+		?>
+		<div class="notice notice-warning inline">
+			<p>
+				<?php
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: link to the Provider field, with the text "Microsoft 365 / Outlook provider" */
+						__( 'Microsoft is ending password logins over SMTP for this host, so emails can stop sending. Switch to the %s, which signs in with OAuth.', 'smtp' ),
+						'<a href="#smtp-provider">' . esc_html__( 'Microsoft 365 / Outlook provider', 'smtp' ) . '</a>'
+					),
+					array( 'a' => array( 'href' => array() ) )
+				);
+				?>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
 	 * Renders the form to add or edit a connection.
 	 *
 	 * @since 1.3.0
@@ -286,6 +316,8 @@ class Connections_Tab {
 		$is_new   = self::NEW_SETTINGS_ID === $id;
 		$settings = new Settings( $this->registry, $this->credentials, $id );
 		$current  = $settings->get_provider_slug();
+
+		self::render_microsoft_notice( $settings );
 		?>
 		<h2>
 			<?php

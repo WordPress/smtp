@@ -31,6 +31,18 @@ class Error_Hints {
 			return __( 'The server only accepts a login over an encrypted connection. Set Encryption to TLS for port 587, or to SSL for port 465.', 'smtp' );
 		}
 
+		// Microsoft blocks passwords here whatever the SMTP AUTH setting of the mailbox is.
+		if ( preg_match( '/command failed: 550[- ]5\.7\.30\b/', $log ) ) {
+			return __( 'Microsoft 365 no longer accepts a username and password over SMTP for this account. Switch the connection to the Microsoft 365 / Outlook provider, which signs in with OAuth.', 'smtp' );
+		}
+
+		// Any Exchange server can answer 535 5.7.3 and 530 5.7.57, so those also need a greeting from Microsoft 365.
+		if ( preg_match( '/command failed: 535[- ]5\.7\.139\b/', $log )
+			|| ( preg_match( '/command failed: (?:535[- ]5\.7\.3|530[- ]5\.7\.57)\b/', $log ) && preg_match( '/SERVER -> CLIENT: 220[- ]\S+\.(?:outlook|office365)\.com\s/i', $log ) )
+		) {
+			return __( 'Microsoft 365 did not accept the login. Switch the connection to the Microsoft 365 / Outlook provider, which signs in with OAuth, or turn on Authenticated SMTP for the mailbox in the Microsoft 365 admin center. If it is already on, check that Authentication is on and that the username and password are correct.', 'smtp' );
+		}
+
 		if ( preg_match( '/command failed: 530\b/', $log ) ) {
 			return __( 'The server requires a login. Turn on Authentication and enter your username and password.', 'smtp' );
 		}

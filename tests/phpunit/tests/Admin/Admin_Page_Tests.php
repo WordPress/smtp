@@ -607,6 +607,18 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'is not fully configured', $this->render( 'settings' ) );
 	}
 
+	public function test_the_settings_tab_warns_about_microsoft_365_over_smtp() {
+		$this->admin_page->register_settings();
+		$this->assertStringNotContainsString( 'ending password logins', $this->render( 'settings' ) );
+
+		update_option( Settings::OPTION, array( 'host' => 'smtp.office365.com' ) );
+		$html = $this->render( 'settings' );
+
+		$this->assertStringContainsString( 'ending password logins', $html );
+		$this->assertStringContainsString( 'href="#smtp-provider"', $html );
+		$this->assertStringContainsString( 'id="smtp-provider"', $html );
+	}
+
 	public function test_render_page_shows_the_test_tab() {
 		$html = $this->render( 'test' );
 
