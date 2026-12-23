@@ -10,8 +10,9 @@ namespace WordPress\SMTP;
 /**
  * Explains what to check when an email could not be sent.
  *
- * Reads the connection log instead of the error message: WordPress translates the PHPMailer error
- * messages, while the server replies and the SMTP class log lines stay the same on every site.
+ * The get() method reads the connection log: WordPress translates the PHPMailer error messages, while
+ * the server replies and the SMTP class log lines stay the same on every site. The get_for_error()
+ * method serves the email log, which keeps only the error message.
  *
  * @since 1.2.0
  */
@@ -71,5 +72,43 @@ class Error_Hints {
 		}
 
 		return '';
+	}
+
+	/**
+	 * Returns a hint for the error message of a logged email.
+	 *
+	 * The message is rewritten into the connection log lines that get() knows.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $error Error message.
+	 * @return string Translated hint, or an empty string when the problem is not recognized.
+	 */
+	public static function get_for_error( string $error ): string {
+		// A rejected sender reads "command failed,reply,code,".
+		$log = (string) preg_replace( '/command failed,(.*?),(\d{3}),/', 'command failed: $2 $1 ', $error );
+
+		// Failures that PHPMailer only describes with a message that core translates, see WP_PHPMailer.
+		// phpcs:disable WordPress.WP.I18n.MissingArgDomain
+		$messages = array(
+			'command failed: 535'                => array( 'SMTP Error: Could not authenticate.', __( 'SMTP Error: Could not authenticate.' ) ),
+			'RCPT TO command failed'             => array( 'SMTP Error: The following recipients failed: ', __( 'SMTP Error: The following recipients failed: ' ) ),
+			'DATA command failed'                => array( 'SMTP Error: Data not accepted.', __( 'SMTP Error: Data not accepted.' ) ),
+			'Failed to connect to server'        => array( 'SMTP Error: Could not connect to SMTP host.', __( 'SMTP Error: Could not connect to SMTP host.' ) ),
+			"Sending with mail()\nResult: false" => array( 'Could not instantiate mail function.', __( 'Could not instantiate mail function.' ) ),
+		);
+		// phpcs:enable WordPress.WP.I18n.MissingArgDomain
+
+		foreach ( $messages as $line => $variants ) {
+			foreach ( $variants as $message ) {
+				// Case differs between core and the PHPMailer of WordPress 6.7 and older.
+				if ( false !== stripos( $error, trim( $message ) ) ) {
+					$log .= "\n" . $line;
+					break;
+				}
+			}
+		}
+
+		return self::get( $log );
 	}
 }

@@ -15,6 +15,12 @@ parameters:
 		-
 			message: '#^Constant WPINC not found\.$#'
 			identifier: constant.notFound
+			count: 1
+			path: includes/Initiator.php
+
+		-
+			message: '#^Constant WPINC not found\.$#'
+			identifier: constant.notFound
 			count: 5
 			path: includes/Mailer.php
 

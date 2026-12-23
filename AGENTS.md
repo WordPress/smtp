@@ -26,6 +26,8 @@ smtp/
 ├── readme.txt                # WordPress.org readme (Stable tag, changelog)
 ├── assets/js/alerts.js       # Shows the fields of the selected alert channel, enqueued by Alerts_Tab
 ├── assets/js/fields.js       # Disables settings fields that can not take effect (`enabled_by`, `disabled_by`), enqueued by Admin_Page
+├── assets/build/             # Built email log app (npm run build), shipped with the plugin
+├── src/                      # Source of the email log DataViews app
 ├── includes/                 # PSR-4 autoloaded under WordPress\SMTP\
 │   ├── Plugin_Main.php       # Wires every component, activation/deactivation, purge schedule
 │   ├── Provider_Registry.php # smtp_providers filter, provider validation, Generic SMTP provider
@@ -36,10 +38,11 @@ smtp/
 │   ├── Migration.php         # One-time import of the legacy SMTP plugin (smtp_options) settings
 │   ├── Mailer.php            # phpmailer_init and wp_mail_from(_name) integration, Transport_PHPMailer swap
 │   ├── Transport_PHPMailer.php # PHPMailer that hands the email to a provider send callback
-│   ├── Delivery_Tracker.php  # Detects when another plugin delivers the email instead of this one
+│   ├── Delivery_Tracker.php  # Detects when another plugin delivers the email instead of this one, and keeps the email details the log stores
 │   ├── Log_Repository.php    # Log table schema (dbDelta) and queries
 │   ├── Log_Settings.php      # Days to keep log entries: constant > saved value (smtp_log_settings) > 30, then the smtp_log_retention_days filter
 │   ├── Logger.php            # wp_mail_succeeded / wp_mail_failed listeners and retention purge
+│   ├── Initiator.php         # What sent an email (plugin, must-use plugin, theme, core), from the wp_mail() call stack
 │   ├── Privacy.php           # Personal data exporter and eraser for the log, privacy policy text
 │   ├── Alerts/               # Failure alerts sent outside of email
 │   │   ├── Alert.php                  # Value object describing the event
@@ -56,19 +59,20 @@ smtp/
 │   │   ├── Telegram_Channel.php       # Message from a bot through the Telegram Bot API
 │   │   ├── Webhook_Channel.php        # Versioned JSON payload posted to any https URL
 │   │   └── Teams_Channel.php          # Microsoft Teams Workflows webhook channel, Adaptive Card
-│   ├── Error_Hints.php       # Explains failed sends, based on the connection log
+│   ├── Error_Hints.php       # Explains failed sends, from the connection log or a logged error message
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
 │   │   └── Settings_Command.php # wp smtp settings set
-│   └── Admin/                # Tools > SMTP screen
+│   ├── Admin/                # Tools > SMTP screen
 │       ├── Admin_Page.php    # Tabs (the Email log tab comes first once configured), Settings API registration, field rendering
 │       ├── Connections_Tab.php # Settings tab connections: switch, add, edit and delete connections
 │       ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
 │       ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
-│       ├── Log_List_Table.php
 │       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
 │       ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
 │       └── Test_Email.php    # admin-post handler for the test email
+│   └── REST/
+│       └── Log_Controller.php # GET smtp/v1/logs, read by the email log app
 ├── tests/
 │   └── phpunit/
 │       ├── bootstrap.php
@@ -149,13 +153,17 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 ### Email log
 
 - Table `{prefix}smtp_logs`, created with `dbDelta()` by `Log_Repository::maybe_upgrade()` (schema version in the `smtp_db_version` option).
-- Only metadata is stored: recipient, subject, status, error, provider and connection. **Never store the message body, headers or attachments.**
+- Only metadata is stored: recipient, Cc, Bcc, Reply-To, From, subject, status, error, provider, connection, content type, Message-ID and send time. **Never store the message body, headers or attachments.**
+- Schema version 3 adds `cc`, `bcc`, `reply_to`, `from_address`, `content_type`, `message_id` and `duration_ms`, which `Logger` fills (`Log_Repository::DETAIL_COLUMNS`), and `initiator` (filled by `Logger` through `Initiator`), and `headers`, `message` and `attachments`, which nothing fills yet (the repository does not accept them). Every new column is nullable and has no default, so older entries, and emails that never reached PHPMailer, stay empty. `maybe_upgrade()` saves version 3 only when every new column exists, because `dbDelta()` runs one `ALTER TABLE` per column and does not report a failed one; until then it retries every hour. The privacy lookup reads the address columns the table has, not the saved version, so an upgrade that is half done never skips a column that exists. `Log_Repository::insert()` falls back to the columns the table has, then to the basic columns, so a request that runs during the upgrade, or after a half done one, does not lose the entry.
+- `Initiator::detect()` reads the call stack with `DEBUG_BACKTRACE_IGNORE_ARGS` (never the arguments, which hold the email) from the `wp_mail_succeeded` and `wp_mail_failed` listeners. It starts at the nearest `wp_mail()` frame, so a nested email is credited to its own caller, and returns the first plugin, must-use plugin or theme file above it, as `plugin:<folder>`, `mu-plugin:<file>`, `theme:<folder>`, `core`, `core|<key>` (WordPress sent it for a plugin or theme) or `unknown`. Plugins are matched with `plugin_basename()`, which knows symlinked plugin folders; must-use plugins are checked first because `plugin_basename()` strips that folder too. Theme folders come from `$wp_theme_directories` (what `register_theme_directory()` adds) and `get_theme_root()`, not `get_theme_roots()`, which only lists folders that hold a theme. Only the key is stored; `Initiator::get_label()` turns it into the current name when the log is read. The `smtp_log_initiator` filter runs last.
+- `Delivery_Tracker::inspect()` (the last `phpmailer_init` callback) reads the Cc, Bcc, Reply-To and From addresses and the content type from PHPMailer, because `wp_mail_succeeded` and `wp_mail_failed` do not carry them, and starts a timer. `keep()` reads the Cc, Bcc and Reply-To again (PHPMailer queues addresses with an internationalized domain until it builds the email, and an email that failed earlier keeps what `inspect()` read), adds the Message-ID only when PHPMailer built a new one for this email (WordPress reuses one PHPMailer, so an email that fails before it is built would otherwise get the previous ID; it is PHPMailer's ID and not the one an API provider returns) and the milliseconds since `inspect()`. `get_mail_details()` returns them for `Logger`, and nested emails keep their own.
 - The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings and Test tabs warn when another plugin controls outgoing email.
 - Microsoft rotates refresh tokens: every exchange returns a new one and the old one expires after about 90 days. `Providers\Microsoft` stores the newest in `Credentials` under `microsoft_rotated_refresh_token_{md5 of client ID and configured token}` (not the tenant, so editing it keeps the token), so a new configured token (field or `SMTP_MICROSOFT_REFRESH_TOKEN`) starts over. The daily `smtp_microsoft_refresh_tokens` cron event renews the token of every Microsoft connection, fires `smtp_microsoft_token_refresh_failed` (which sends a failure alert) when Microsoft refuses one, and prunes stored tokens no connection uses; changes to `smtp_settings` and `smtp_connections` prune them too. `Credentials` writes re-read the option from the database, so a cached copy never puts back an old secret.
 - Entries older than the retention are deleted daily by the `smtp_purge_logs` cron event. `Log_Settings` is the only class that knows the retention: `SMTP_LOG_RETENTION_DAYS` constant (locks the field), then the value saved in the `smtp_log_settings` option from the Email log tab or `wp smtp settings set log_retention_days=N`, then 30. `0` keeps entries forever. The `smtp_log_retention_days` filter runs last. `Logger` and `Privacy` both read it from `Log_Settings`, so the privacy policy text stays in sync.
-- `Log_Actions` handles the delete requests of the Email log tab (row action link, bulk action and Clear log, all inside the table form) on `load-tools_page_smtp`. Each checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
+- The View action of the log shows the row it already has (`src/log/log-details.jsx`), so a new stored field needs a DataViews field in `src/log/fields.js`. The REST list adds `hint` to failed entries with `Error_Hints::get_for_error()`. Connect failures store the same message for an unknown host and a closed port, and a rejected login stores no SMTP code.
+- `Log_Actions` handles the delete requests of the Email log tab (row, bulk and Clear log) on `load-tools_page_smtp`. The DataViews delete action, bulk Delete and Clear log submit POST forms. Each request checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
 - `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user meta, and it comes back when a newer email fails.
-- `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by recipient address, and adds suggested text to the privacy policy guide. Keep that text in sync with what the log stores.
+- `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by address (recipient, Cc, Bcc, Reply-To or From, see `Log_Repository::ADDRESS_COLUMNS`), and adds suggested text to the privacy policy guide. The export only shows the address of the requester in each field, never the other people on the email. For the administration email, and the From or Reply-To of a connection, only the recipient, Cc and Bcc are searched, as those are on most entries. Keep that text in sync with what the log stores.
 
 ### Alerts
 
@@ -175,6 +183,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 - `smtp_providers` (filter): add or modify providers.
 - `smtp_log_enabled` (filter): return `false` to skip logging an email. Receives the mail data and the status.
+- `smtp_log_initiator` (filter): change the source logged for an email. Receives the key, the mail data and the status; an empty string stores none.
 - `smtp_log_retention_days` (filter): days to keep log entries. Receives the days from the constant, the saved setting or the default `30`, and runs last; `0` or less disables the purge.
 - `smtp_failure_notice_period` (filter): seconds the recent failures admin notice looks back. Default one day.
 - `smtp_rate_limits` (filter): change the sending limits of a provider. Receives the limits, the provider slug and the connection ID.
@@ -191,7 +200,8 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 Enforced by `phpcs.xml.dist` (WordPress, WordPress-Extra, WordPress-Docs and PHPCompatibilityWP):
 
-- **PHP minimum version**: 7.4. **WordPress minimum version**: 6.3.
+- **PHP minimum version**: 7.4. **WordPress minimum version**: 6.6.
+- **Node version**: 24 (see `.nvmrc`). The email log app uses DataViews.
 - **Namespace**: `WordPress\SMTP\` (PSR-4, mapped to `includes/`). Test helpers use `WordPress\SMTP\Test_Utils\` (mapped to `tests/phpunit/utils/`).
 - Use tabs for indentation, and Yoda conditions.
 - Text domain: `smtp`.
@@ -214,7 +224,12 @@ All commands run from the plugin root.
 | `composer lint` | Run PHPCS with `phpcs.xml.dist` |
 | `composer phpstan` | Run PHPStan (level 5) with `phpstan.neon.dist` |
 | `composer format` | Fix coding standards issues with PHPCBF |
-| `npm ci` | Install Node dependencies (`@wordpress/env`) |
+| `npm ci` | Install Node dependencies (`@wordpress/env`, `@wordpress/scripts`, `@wordpress/dataviews`) |
+| `npm run build` | Build the email log app into `assets/build/` |
+| `npm run start` | Build the email log app in watch mode |
+| `npm run lint:js` | Lint the JavaScript of the email log app |
+| `npm run lint:css` | Lint the CSS of the email log app |
+| `npm run test:js` | Run the JavaScript unit tests (Vitest) |
 | `npm run wp-env:start:tests` | Start the Docker based test stack (requires Docker) |
 | `npm run wp-env:stop:tests` | Stop the test stack |
 | `npm run test-php` | Run PHPUnit inside the test stack |
@@ -244,8 +259,10 @@ npm run test-php -- --filter Settings_Tests::test_sanitize_is_idempotent
 - Run `npm run test-php` and `composer lint` locally before pushing. Do not mark a task as done while either fails.
 - Security-sensitive behavior must always be covered: secrets are never printed or logged, output is escaped, capability and nonce checks reject unauthorized requests, and credentials are redacted from the test email connection log.
 - CI runs on every pull request to `trunk` and `feature/**`:
-  - `php-test.yml` runs the PHPUnit suite on PHP 7.4, 8.0, 8.1, 8.2 and 8.3 with the latest WordPress, on PHP 7.4 with WordPress 6.3, and on PHP 8.4 with WordPress trunk (experimental, allowed to fail).
+  - `php-test.yml` runs the PHPUnit suite across the PHP and WordPress matrix, including the oldest supported PHP and WordPress versions. The minimum WordPress version is 6.6.
   - `php-lint.yml` runs `composer lint` and `composer phpstan`.
+  - `js-test.yml` runs the JavaScript lint, style lint and unit tests, and builds the email log app.
+  - `build-plugin-zip.yml`, `plugin-check.yml` and `deploy.yml` run `npm run build`, because `assets/build/` ships with the plugin.
 - Both workflows must be green before merging. Configure them as required status checks in the branch protection rules of `trunk`.
 - Never skip, delete or weaken a test to make a change pass. Fix the code or discuss the test change in the pull request.
 
