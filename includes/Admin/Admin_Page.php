@@ -449,6 +449,8 @@ class Admin_Page {
 			</div>
 			<?php
 		}
+
+		Connections_Tab::render_microsoft_notice( $this->settings );
 		?>
 		<form action="options.php" method="post">
 			<?php

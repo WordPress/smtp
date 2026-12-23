@@ -39,6 +39,52 @@ class Error_Hints_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * @dataProvider data_microsoft_fixtures
+	 */
+	public function test_get_explains_a_microsoft_365_log( string $fixture, string $expected ) {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local fixture.
+		$hint = Error_Hints::get( file_get_contents( dirname( __DIR__, 2 ) . "/fixtures/error-hints/$fixture.log" ) );
+
+		$this->assertStringContainsString( $expected, $hint );
+		$this->assertStringContainsString( 'Microsoft 365 / Outlook provider', $hint );
+		$this->assertStringNotContainsString( 'The server rejected the login', $hint );
+	}
+
+	public function data_microsoft_fixtures(): array {
+		return array(
+			'SMTP AUTH disabled'       => array( 'microsoft-smtp-auth-disabled', 'turn on Authenticated SMTP' ),
+			'basic auth not supported' => array( 'microsoft-basic-auth-blocked', 'no longer accepts' ),
+			'authentication failed'    => array( 'microsoft-login-rejected', 'turn on Authenticated SMTP' ),
+			'client not authenticated' => array( 'microsoft-not-authenticated', 'turn on Authenticated SMTP' ),
+		);
+	}
+
+	public function test_get_does_not_suggest_smtp_auth_when_microsoft_blocks_passwords() {
+		$hint = Error_Hints::get( 'SMTP ERROR: Password command failed: 550 5.7.30 Basic authentication is not supported for Client Submission.' );
+
+		$this->assertStringNotContainsString( 'turn on Authenticated SMTP', $hint );
+	}
+
+	/**
+	 * @dataProvider data_self_hosted_exchange_logs
+	 */
+	public function test_get_does_not_blame_microsoft_365_for_a_self_hosted_exchange_server( string $log, string $expected ) {
+		$hint = Error_Hints::get( $log );
+
+		$this->assertStringContainsString( $expected, $hint );
+		$this->assertStringNotContainsString( 'Microsoft 365', $hint );
+	}
+
+	public function data_self_hosted_exchange_logs(): array {
+		return array(
+			'wrong login'           => array( "SERVER -> CLIENT: 220 mail.example.com Microsoft ESMTP MAIL Service ready\nSMTP ERROR: Password command failed: 535 5.7.3 Authentication unsuccessful", 'rejected the login' ),
+			'login required'        => array( 'SMTP ERROR: MAIL FROM command failed: 530 5.7.57 Client was not authenticated to send anonymous mail during MAIL FROM', 'requires a login' ),
+			'similar host name'     => array( "SERVER -> CLIENT: 220 mail.outlook.com.example.org Microsoft ESMTP MAIL Service ready\nSMTP ERROR: Password command failed: 535 5.7.3 Authentication unsuccessful", 'rejected the login' ),
+			'sender at outlook.com' => array( "CLIENT -> SERVER: MAIL FROM:<user@outlook.com>\nSMTP ERROR: MAIL FROM command failed: 530 5.7.57 Client not authenticated to send mail", 'requires a login' ),
+		);
+	}
+
 	public function test_get_prefers_the_failing_step_over_earlier_successful_ones() {
 		$log = "CLIENT -> SERVER: STARTTLS\nSERVER -> CLIENT: 220 2.0.0 Ready to start TLS\nCLIENT -> SERVER: EHLO mba.local\nSERVER -> CLIENT: 250 SIZE 20971520\nSMTP ERROR: MAIL FROM command failed: 550 5.7.1 Sender not verified";
 
