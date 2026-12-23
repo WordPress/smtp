@@ -118,6 +118,11 @@ class SendLayer {
 			'Subject' => (string) $phpmailer->Subject,
 		);
 
+		// The API needs a To recipient, so an email with only CC or BCC goes to the sender.
+		if ( ! $body['To'] ) {
+			$body['To'] = array( $body['From'] );
+		}
+
 		// PHPMailer switches an HTML email with a text version to multipart/alternative before sending.
 		if ( in_array( $phpmailer->ContentType, array( 'text/html', 'multipart/alternative' ), true ) ) {
 			$body['ContentType'] = 'HTML';

@@ -137,6 +137,29 @@ class Brevo_Tests extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'attachment', $body );
 	}
 
+	public function test_email_without_a_to_recipient_uses_the_sender_as_to() {
+		list( $sent ) = $this->send(
+			static function ( $mailer ) {
+				$mailer->clearAddresses();
+				$mailer->addBCC( 'hidden@example.org' );
+			}
+		);
+
+		$this->assertTrue( $sent );
+
+		$body = $this->get_body();
+		$this->assertSame(
+			array(
+				array(
+					'email' => 'wordpress@example.org',
+					'name'  => 'My Site',
+				),
+			),
+			$body['to']
+		);
+		$this->assertSame( array( array( 'email' => 'hidden@example.org' ) ), $body['bcc'] );
+	}
+
 	public function test_html_email_sends_the_html_and_the_text_version() {
 		$this->send(
 			static function ( $mailer ) {
