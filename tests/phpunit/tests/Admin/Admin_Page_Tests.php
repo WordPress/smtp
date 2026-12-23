@@ -742,11 +742,12 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_settings_and_test_tabs_warn_when_the_last_email_was_sent_by_another_plugin() {
+	public function test_settings_test_and_log_tabs_warn_when_the_last_email_was_sent_by_another_plugin() {
 		$this->log_entry_from( Delivery_Tracker::PROVIDER_OTHER );
 
 		$this->assertStringContainsString( 'The last email was delivered by another plugin', $this->render( 'settings' ) );
 		$this->assertStringContainsString( 'The last email was delivered by another plugin', $this->render( 'test' ) );
+		$this->assertStringContainsString( 'The last email was delivered by another plugin', $this->render( 'log' ) );
 	}
 
 	public function test_no_other_mailer_warning_when_the_plugin_sent_the_last_email() {
