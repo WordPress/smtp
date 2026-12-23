@@ -298,6 +298,7 @@ Use `--remove-secret=password` to delete a saved password. It accepts the keys o
 
 | Filter | Description |
 |---|---|
+| `smtp_error_hints` | Add, replace or remove the rules that explain a failed email. Each rule has an `id`, a `regex` checked against the connection log and a `hint`. The first match wins. |
 | `smtp_log_enabled` | Return `false` to skip logging an email. Receives `$enabled`, `$mail_data` and `$status` (`sent` or `failed`). |
 | `smtp_log_retention_days` | Number of days log entries are kept. Default `30`. A value of `0` or less disables the purge. |
 | `smtp_failure_notice_period` | Seconds the admin notice about failed emails looks back. Default one day. |

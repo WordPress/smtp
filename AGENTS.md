@@ -174,6 +174,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 ### Hooks provided
 
 - `smtp_providers` (filter): add or modify providers.
+- `smtp_error_hints` (filter): add, replace or remove the rules (`id`, `regex`, `hint`) that explain a failed email. They are checked in order on the connection log and the first match wins, so specific rules go before general ones.
 - `smtp_log_enabled` (filter): return `false` to skip logging an email. Receives the mail data and the status.
 - `smtp_log_retention_days` (filter): days to keep log entries. Receives the days from the constant, the saved setting or the default `30`, and runs last; `0` or less disables the purge.
 - `smtp_failure_notice_period` (filter): seconds the recent failures admin notice looks back. Default one day.
