@@ -122,9 +122,36 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 
 		$item = $this->request()->get_data()['items'][0];
 
-		foreach ( array( 'headers', 'initiator', 'message', 'attachments' ) as $key ) {
+		foreach ( array( 'headers', 'message', 'attachments' ) as $key ) {
 			$this->assertArrayNotHasKey( $key, $item );
 		}
+	}
+
+	public function test_get_items_returns_the_source_and_its_label() {
+		$this->repository->insert(
+			array(
+				'recipient' => 'to@example.org',
+				'subject'   => 'Reset',
+				'status'    => 'sent',
+				'error'     => '',
+				'provider'  => 'smtp',
+				'initiator' => 'core|plugin:removed-plugin',
+			)
+		);
+
+		$item = $this->request()->get_data()['items'][0];
+
+		$this->assertSame( 'core|plugin:removed-plugin', $item['initiator'] );
+		$this->assertSame( 'WordPress core, via removed-plugin', $item['initiator_label'] );
+	}
+
+	public function test_an_entry_without_a_source_has_an_empty_label() {
+		$this->insert( 'Old' );
+
+		$item = $this->request()->get_data()['items'][0];
+
+		$this->assertSame( '', $item['initiator'] );
+		$this->assertSame( '', $item['initiator_label'] );
 	}
 
 	public function test_add_hooks_registers_the_route_on_rest_init() {

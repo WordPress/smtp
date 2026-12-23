@@ -299,6 +299,7 @@ Use `--remove-secret=password` to delete a saved password. It accepts the keys o
 | Filter | Description |
 |---|---|
 | `smtp_log_enabled` | Return `false` to skip logging an email. Receives `$enabled`, `$mail_data` and `$status` (`sent` or `failed`). |
+| `smtp_log_initiator` | Change the source logged for an email. Receives `$initiator` (see [Email log](#email-log)), `$mail_data` and `$status`. Return an empty string to store none; any other value is shown as it is. |
 | `smtp_log_retention_days` | Number of days log entries are kept. Default `30`. A value of `0` or less disables the purge. |
 | `smtp_failure_notice_period` | Seconds the admin notice about failed emails looks back. Default one day. |
 | `smtp_rate_limits` | Change the sending limits of a provider. Receives `$limits`, the provider slug and the connection ID. See [Sending limits](#sending-limits). |
@@ -329,7 +330,20 @@ This plugin replaces the SMTP plugin by Sorin Iclanzan (1.x) that was published 
 
 ## Email log
 
-Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table with its recipient, Cc, Bcc, Reply-To, From, subject, status, error, provider, connection, content type, Message-ID and send time. The message body, headers and attachments are never stored. A daily cron event (`smtp_purge_logs`) deletes old entries. The privacy export and eraser find an address in the recipient, Cc, Bcc, Reply-To and From. For a From or Reply-To address that a connection is set up with, only the recipient, Cc and Bcc are searched, so a request from the site owner does not take the whole log.
+Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table with its recipient, Cc, Bcc, Reply-To, From, subject, status, error, provider, connection, content type, Message-ID, send time and source. The message body, headers and attachments are never stored. A daily cron event (`smtp_purge_logs`) deletes old entries. The privacy export and eraser find an address in the recipient, Cc, Bcc, Reply-To and From. For a From or Reply-To address that a connection is set up with, only the recipient, Cc and Bcc are searched, so a request from the site owner does not take the whole log.
+
+The source is what sent the email, found from the call stack of `wp_mail()` when it is logged: the first file above the call that belongs to a plugin, a must-use plugin or a theme. It is stored as a key and shown with the current name in the View action:
+
+| Key | Shown as |
+|---|---|
+| `plugin:<folder>` (`plugin:<file>.php` for a single file plugin) | The plugin name |
+| `mu-plugin:<file>` | The plugin name, then "(must-use plugin)" |
+| `theme:<folder>` | The theme name, then "(theme)" |
+| `core` | WordPress core |
+| `core\|<key>` | WordPress core, via the plugin or theme (for example a password reset another plugin started) |
+| `unknown` | Unknown |
+
+An email sent through a queue or a wrapper is credited to the queue. Use the `smtp_log_initiator` filter to credit it to the code that asked for it.
 
 ## Alerts
 

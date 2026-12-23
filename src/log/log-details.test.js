@@ -29,6 +29,8 @@ const item = {
 	content_type: 'text/html',
 	message_id: '<abc123@example.org>',
 	duration_ms: 245,
+	initiator: 'core|plugin:woocommerce',
+	initiator_label: 'WordPress core, via WooCommerce',
 };
 
 function render( entry, showConnection = true ) {
@@ -75,6 +77,7 @@ describe( 'LogDetails', () => {
 		const html = render( item );
 
 		[
+			[ 'Source', 'WordPress core, via WooCommerce' ],
 			[ 'From', 'WordPress &lt;wordpress@example.org&gt;' ],
 			[ 'Reply-To', 'Reply Person &lt;reply@example.org&gt;' ],
 			[ 'Cc', 'Cc Person &lt;cc@example.org&gt;' ],
@@ -103,9 +106,12 @@ describe( 'LogDetails', () => {
 			content_type: '',
 			message_id: '',
 			duration_ms: null,
+			initiator: '',
+			initiator_label: '',
 		} );
 
 		[
+			'Source',
 			'From',
 			'Reply-To',
 			'Cc',

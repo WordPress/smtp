@@ -51,6 +51,7 @@ describe( 'getFields', () => {
 describe( 'getDetailFields', () => {
 	it( 'lists the details that only the single entry view shows', () => {
 		expect( getDetailFields().map( ( field ) => field.id ) ).toEqual( [
+			'initiator_label',
 			'from_address',
 			'reply_to',
 			'cc',

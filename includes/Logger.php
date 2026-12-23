@@ -48,19 +48,30 @@ class Logger {
 	private $settings;
 
 	/**
+	 * Finds what sent each email.
+	 *
+	 * @since 1.4.0
+	 * @var Initiator
+	 */
+	private $initiator;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added the `$settings` parameter.
+	 * @since 1.4.0 Added the `$initiator` parameter.
 	 *
 	 * @param Log_Repository    $repository Log repository.
 	 * @param Delivery_Tracker  $tracker    Delivery tracker.
 	 * @param Log_Settings|null $settings   Optional. Log settings. Default the stored settings.
+	 * @param Initiator|null    $initiator  Optional. Finds what sent each email.
 	 */
-	public function __construct( Log_Repository $repository, Delivery_Tracker $tracker, ?Log_Settings $settings = null ) {
+	public function __construct( Log_Repository $repository, Delivery_Tracker $tracker, ?Log_Settings $settings = null, ?Initiator $initiator = null ) {
 		$this->repository = $repository;
 		$this->tracker    = $tracker;
 		$this->settings   = $settings ?? new Log_Settings();
+		$this->initiator  = $initiator ?? new Initiator();
 	}
 
 	/**
@@ -168,8 +179,42 @@ class Logger {
 				'error'         => $this->clean_text( $error ),
 				'provider'      => $provider,
 				'connection_id' => $connection_id,
+				'initiator'     => $this->get_initiator( $mail_data, $status ),
 			) + $details
 		);
+	}
+
+	/**
+	 * Returns the source of the email being logged.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array  $mail_data Email data.
+	 * @param string $status    Either `sent` or `failed`.
+	 * @return string Source key, at most 191 characters, or an empty string to store none.
+	 */
+	private function get_initiator( array $mail_data, string $status ): string {
+		/**
+		 * Filters the source logged for an email.
+		 *
+		 * The source is found from the call stack of `wp_mail()`. Return another value to credit an email
+		 * sent through a wrapper or a queue to the code that asked for it, or an empty string to store none.
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param string $initiator Source key: `plugin:<folder>`, `mu-plugin:<file>`, `theme:<folder>`, `core`,
+		 *                          `core|<key>` when WordPress sent it on behalf of a plugin or theme, or `unknown`.
+		 *                          Another value is shown in the log as it is.
+		 * @param array  $mail_data Email data.
+		 * @param string $status    Either `sent` or `failed`.
+		 */
+		$initiator = apply_filters( 'smtp_log_initiator', $this->initiator->detect(), $mail_data, $status );
+
+		if ( ! is_string( $initiator ) ) {
+			return '';
+		}
+
+		return mb_substr( $this->clean_text( $initiator ), 0, Initiator::MAX_LENGTH );
 	}
 
 	/**

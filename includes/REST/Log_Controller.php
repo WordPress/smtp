@@ -13,6 +13,7 @@ use WP_REST_Server;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Error_Hints;
+use WordPress\SMTP\Initiator;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Provider_Registry;
 
@@ -76,6 +77,22 @@ class Log_Controller {
 	private $connections;
 
 	/**
+	 * Turns the stored source of an email into a label.
+	 *
+	 * @since 1.4.0
+	 * @var Initiator
+	 */
+	private $initiator;
+
+	/**
+	 * Labels of the sources already looked up in this request, by key.
+	 *
+	 * @since 1.4.0
+	 * @var string[]
+	 */
+	private $initiator_labels = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.4.0
@@ -84,11 +101,13 @@ class Log_Controller {
 	 * @param Provider_Registry $registry    Provider registry.
 	 * @param Connections|null  $connections Optional. Connections. Default null. The Connection
 	 *                                       field is added when there is more than one.
+	 * @param Initiator|null    $initiator   Optional. Turns the stored source of an email into a label.
 	 */
-	public function __construct( Log_Repository $repository, Provider_Registry $registry, ?Connections $connections = null ) {
+	public function __construct( Log_Repository $repository, Provider_Registry $registry, ?Connections $connections = null, ?Initiator $initiator = null ) {
 		$this->repository  = $repository;
 		$this->registry    = $registry;
 		$this->connections = $connections;
+		$this->initiator   = $initiator ?? new Initiator();
 	}
 
 	/**
@@ -217,11 +236,31 @@ class Log_Controller {
 			'content_type'   => (string) ( $item['content_type'] ?? '' ),
 			'message_id'     => (string) ( $item['message_id'] ?? '' ),
 			'duration_ms'    => isset( $item['duration_ms'] ) ? (int) $item['duration_ms'] : null,
+			// What sent the email, shown as Source. Entries logged before it was recorded have none.
+			'initiator'      => (string) ( $item['initiator'] ?? '' ),
 		);
+
+		$prepared['initiator_label'] = $this->get_initiator_label( $prepared['initiator'] );
 
 		$prepared['connection_label'] = $this->get_connection_label( $item );
 
 		return $prepared;
+	}
+
+	/**
+	 * Returns the label of a stored source, looking each one up once per request.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $key Source key.
+	 * @return string Label, or an empty string when no source was stored.
+	 */
+	private function get_initiator_label( string $key ): string {
+		if ( ! isset( $this->initiator_labels[ $key ] ) ) {
+			$this->initiator_labels[ $key ] = $this->initiator->get_label( $key );
+		}
+
+		return $this->initiator_labels[ $key ];
 	}
 
 	/**

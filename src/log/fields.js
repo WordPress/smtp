@@ -98,6 +98,7 @@ export function getFields( { showConnection = false } = {} ) {
  */
 export function getDetailFields() {
 	return [
+		{ id: 'initiator_label', label: __( 'Source', 'smtp' ) },
 		{ id: 'from_address', label: __( 'From', 'smtp' ) },
 		{ id: 'reply_to', label: __( 'Reply-To', 'smtp' ) },
 		{ id: 'cc', label: __( 'Cc', 'smtp' ) },

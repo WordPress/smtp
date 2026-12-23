@@ -248,7 +248,7 @@ class Privacy {
 	public function get_policy_text(): string {
 		$days = $this->settings->get_retention_days();
 
-		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the Cc, Bcc, Reply-To and From addresses, the subject, the content type, the Message-ID, how long sending took, whether the email was sent, and the error message when it was not. The message content and attachments are not stored.', 'smtp' );
+		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the Cc, Bcc, Reply-To and From addresses, the subject, the content type, the Message-ID, how long sending took, which plugin, theme or part of WordPress sent it, whether the email was sent, and the error message when it was not. The message content and attachments are not stored.', 'smtp' );
 
 		if ( $days > 0 ) {
 			$text .= "\n\n" . sprintf(

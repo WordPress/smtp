@@ -175,6 +175,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Email log: the table is built with DataViews. The columns, status filter, pagination and empty state are unchanged.
 * Email log: the View action shows every stored field of an email, with a hint for common failures.
 * Email log: new entries also keep the Cc, Bcc, Reply-To and From addresses, the content type, the Message-ID and how long sending took. The View action shows them, and the privacy export and eraser find an address in them. The message content is still not stored.
+* Email log: each entry records what sent the email, shown as Source in the View action: a plugin, a must-use plugin, a theme or WordPress itself, for example "WordPress core, via WooCommerce" for a password reset another plugin started. Developers can change it with the `smtp_log_initiator` filter.
 * WordPress 6.6 is now required.
 * Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array, and the `Log_List_Table` class is removed.
 

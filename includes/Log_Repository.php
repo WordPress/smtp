@@ -51,15 +51,15 @@ class Log_Repository {
 	/**
 	 * Columns of schema version 3 that the logger fills in.
 	 *
-	 * The table also has `headers`, `initiator`, `message` and `attachments`, which stay empty until
-	 * the features that use them are added.
+	 * The table also has `headers`, `message` and `attachments`, which stay empty until the features
+	 * that use them are added.
 	 *
 	 * @since 1.4.0
 	 */
-	const DETAIL_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms' );
+	const DETAIL_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'initiator' );
 
 	/**
-	 * Columns that schema version 3 adds. The last four are not filled yet.
+	 * Columns that schema version 3 adds. `headers`, `message` and `attachments` are not filled yet.
 	 *
 	 * @since 1.4.0
 	 */

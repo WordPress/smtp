@@ -542,4 +542,99 @@ class Logger_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( '', $this->get_logged_entries()[0]['connection_id'] );
 	}
+
+	private function get_plugin_key(): string {
+		return 'plugin:' . basename( dirname( WP_SMTP_MAIN_FILE ) );
+	}
+
+	public function test_wp_mail_logs_the_plugin_that_sent_it() {
+		// This test file is inside the plugin folder, so the plugin is the source.
+		wp_mail( 'to@example.org', 'Hi', 'Body' );
+
+		$this->assertSame( $this->get_plugin_key(), $this->get_logged_entries()[0]['initiator'] );
+	}
+
+	public function test_an_email_wordpress_sends_for_a_plugin_logs_both() {
+		$user = self::factory()->user->create_and_get( array( 'user_email' => 'reset@example.org' ) );
+
+		retrieve_password( $user->user_login );
+
+		$entry = $this->get_logged_entries()[0];
+		$this->assertSame( 'reset@example.org', $entry['recipient'] );
+		$this->assertSame( 'core|' . $this->get_plugin_key(), $entry['initiator'] );
+	}
+
+	public function test_a_failed_email_logs_its_source_too() {
+		$this->use_failing_phpmailer();
+
+		wp_mail( 'to@example.org', 'Hi', 'Body' );
+
+		$entry = $this->get_logged_entries()[0];
+		$this->assertSame( 'failed', $entry['status'] );
+		$this->assertSame( $this->get_plugin_key(), $entry['initiator'] );
+	}
+
+	public function test_an_email_logged_outside_wp_mail_has_an_unknown_source() {
+		$this->logger->log_success( array( 'to' => 'a@example.org' ) );
+
+		$this->assertSame( 'unknown', $this->get_logged_entries()[0]['initiator'] );
+	}
+
+	public function test_the_source_can_be_changed_with_a_filter() {
+		$received = array();
+		$filter   = function ( $initiator, $mail_data, $status ) use ( &$received ) {
+			$received = array( $initiator, $mail_data['subject'], $status );
+
+			return 'plugin:newsletter';
+		};
+		add_filter( 'smtp_log_initiator', $filter, 10, 3 );
+
+		wp_mail( 'to@example.org', 'Weekly', 'Body' );
+
+		$this->assertSame( array( $this->get_plugin_key(), 'Weekly', 'sent' ), $received );
+		$this->assertSame( 'plugin:newsletter', $this->get_logged_entries()[0]['initiator'] );
+	}
+
+	public function test_an_empty_source_from_the_filter_stores_none() {
+		add_filter( 'smtp_log_initiator', '__return_empty_string' );
+
+		wp_mail( 'to@example.org', 'Hi', 'Body' );
+
+		$this->assertNull( $this->get_logged_entries()[0]['initiator'] );
+	}
+
+	public function test_a_source_that_is_not_a_string_stores_none() {
+		add_filter( 'smtp_log_initiator', '__return_false' );
+
+		wp_mail( 'to@example.org', 'Hi', 'Body' );
+
+		$this->assertNull( $this->get_logged_entries()[0]['initiator'] );
+	}
+
+	public function test_a_long_source_from_the_filter_is_cut_to_fit_the_column() {
+		$long = function () {
+			return str_repeat( 'é', 300 ) . "\nline";
+		};
+		add_filter( 'smtp_log_initiator', $long );
+
+		wp_mail( 'to@example.org', 'Hi', 'Body' );
+
+		$this->assertSame( str_repeat( 'é', 191 ), $this->get_logged_entries()[0]['initiator'] );
+	}
+
+	public function test_a_nested_email_is_credited_to_its_own_caller() {
+		$nested = function ( $mail_data ) {
+			if ( 'Outer' === $mail_data['subject'] ) {
+				// Sent from the core function below, which is called from a closure in this file.
+				wp_new_user_notification( self::factory()->user->create( array( 'user_email' => 'new@example.org' ) ), null, 'user' );
+			}
+		};
+		add_action( 'wp_mail_succeeded', $nested, 5 );
+
+		wp_mail( 'outer@example.org', 'Outer', 'Body' );
+
+		$by_recipient = wp_list_pluck( $this->get_logged_entries(), 'initiator', 'recipient' );
+		$this->assertSame( 'core|' . $this->get_plugin_key(), $by_recipient['new@example.org'] );
+		$this->assertSame( $this->get_plugin_key(), $by_recipient['outer@example.org'] );
+	}
 }
