@@ -8,8 +8,10 @@
 namespace WordPress\SMTP\CLI;
 
 use WordPress\SMTP\Admin\Test_Email;
+use WordPress\SMTP\Connection_Test;
 use WordPress\SMTP\Error_Hints;
 use WordPress\SMTP\Log_Settings;
+use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 
 /**
@@ -44,18 +46,29 @@ class Command {
 	private $log_settings;
 
 	/**
+	 * Test of a connection without an email.
+	 *
+	 * @since 1.4.0
+	 * @var Connection_Test
+	 */
+	private $connection_test;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the `$connection_test` parameter.
 	 *
-	 * @param Settings          $settings   Settings.
-	 * @param Test_Email        $test_email Test email sender.
-	 * @param Log_Settings|null $log_settings Optional. Log settings. Default the stored settings.
+	 * @param Settings             $settings        Settings.
+	 * @param Test_Email           $test_email      Test email sender.
+	 * @param Log_Settings|null    $log_settings    Optional. Log settings. Default the stored settings.
+	 * @param Connection_Test|null $connection_test Optional. Test of a connection without an email. Default one for the default connection.
 	 */
-	public function __construct( Settings $settings, Test_Email $test_email, ?Log_Settings $log_settings = null ) {
-		$this->settings     = $settings;
-		$this->test_email   = $test_email;
-		$this->log_settings = $log_settings ?? new Log_Settings();
+	public function __construct( Settings $settings, Test_Email $test_email, ?Log_Settings $log_settings = null, ?Connection_Test $connection_test = null ) {
+		$this->settings        = $settings;
+		$this->test_email      = $test_email;
+		$this->log_settings    = $log_settings ?? new Log_Settings();
+		$this->connection_test = $connection_test ?? new Connection_Test( $settings, new Provider_Registry() );
 	}
 
 	/**
@@ -120,15 +133,22 @@ class Command {
 	}
 
 	/**
-	 * Sends a test email.
+	 * Sends a test email, or tests the connection without sending one.
 	 *
-	 * Exits with a non-zero code when the email cannot be sent, and adds a hint on what to check
-	 * when the problem is recognized.
+	 * Exits with a non-zero code when the test fails, and adds a hint on what to check when the
+	 * problem is recognized.
 	 *
 	 * ## OPTIONS
 	 *
 	 * [<to>]
 	 * : Recipient address. Defaults to the admin email of the site.
+	 *
+	 * [--[no-]send]
+	 * : Whether to send an email. With --no-send, only connects and logs in to the server, or checks
+	 * the access token of a provider that uses OAuth.
+	 *
+	 * [--connection=<id>]
+	 * : ID of the connection to test. Defaults to the default connection.
 	 *
 	 * [--connection-log]
 	 * : Print the connection log, without the password.
@@ -137,18 +157,33 @@ class Command {
 	 *
 	 *     wp smtp test
 	 *     wp smtp test someone@example.com --connection-log
+	 *     wp smtp test --no-send --connection=newsletter
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added `--no-send` and `--connection`.
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
 	 */
 	public function test( $args, $assoc_args ) {
-		if ( ! $this->settings->is_configured() ) {
+		$connection = (string) ( $assoc_args['connection'] ?? '' );
+		$settings   = $this->connection_test->get_settings( $connection );
+
+		if ( ! $settings ) {
+			/* translators: %s: connection ID */
+			\WP_CLI::error( sprintf( __( 'There is no connection with the ID "%s".', 'smtp' ), $connection ) );
+		}
+
+		if ( false === ( $assoc_args['send'] ?? true ) ) {
+			$this->test_connection( $connection, ! empty( $assoc_args['connection-log'] ) );
+			return;
+		}
+
+		if ( ! $settings->is_configured() ) {
 			\WP_CLI::warning( __( 'SMTP is not configured, so this does not test an SMTP connection.', 'smtp' ) );
 		}
 
-		$result = $this->test_email->send( $args[0] ?? (string) get_option( 'admin_email' ) );
+		$result = $this->test_email->send( $args[0] ?? (string) get_option( 'admin_email' ), $connection );
 
 		if ( ! empty( $assoc_args['connection-log'] ) && '' !== $result['debug'] ) {
 			\WP_CLI::log( $result['debug'] );
@@ -163,6 +198,42 @@ class Command {
 
 		/* translators: %s: email address */
 		\WP_CLI::success( sprintf( __( 'Test email sent to %s.', 'smtp' ), $result['to'] ) );
+	}
+
+	/**
+	 * Tests a connection without sending an email.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $connection Connection ID. Empty for the default connection.
+	 * @param bool   $show_log   Whether to print the connection log.
+	 */
+	private function test_connection( string $connection, bool $show_log ) {
+		$result = $this->connection_test->run( $connection );
+		$labels = Connection_Test::get_step_labels();
+
+		foreach ( $result['steps'] as $step => $data ) {
+			\WP_CLI::log(
+				sprintf(
+					/* translators: 1: step of the connection test, 2: reply of the server */
+					$data['passed'] ? __( 'Passed: %1$s: %2$s', 'smtp' ) : __( 'Failed: %1$s: %2$s', 'smtp' ),
+					$labels[ $step ],
+					$data['reply']
+				)
+			);
+		}
+
+		if ( $show_log && '' !== $result['debug'] ) {
+			\WP_CLI::log( $result['debug'] );
+		}
+
+		if ( Connection_Test::PASSED !== $result['status'] ) {
+			$hint = Error_Hints::get( $result['debug'] );
+
+			\WP_CLI::error( '' !== $hint ? $result['error'] . "\n" . $hint : $result['error'] );
+		}
+
+		\WP_CLI::success( __( 'The connection works. No email was sent.', 'smtp' ) );
 	}
 
 	/**

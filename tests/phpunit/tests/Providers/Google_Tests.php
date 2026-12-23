@@ -305,4 +305,18 @@ class Google_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'mail', $phpmailer->Mailer, 'The Google provider must not switch PHPMailer to SMTP.' );
 		$this->assertCount( 1, $this->get_requests( Google::SEND_URL ) );
 	}
+
+	public function test_check_asks_for_a_new_token_even_when_one_is_cached() {
+		$this->assertTrue( $this->google->check( self::values(), 15 ) );
+		$this->assertTrue( $this->google->check( self::values(), 15 ) );
+
+		$this->assertCount( 2, $this->get_requests( Google::TOKEN_URL ) );
+		$this->assertCount( 0, $this->get_requests( Google::SEND_URL ) );
+	}
+
+	public function test_check_fails_when_the_token_is_refused() {
+		$this->responses[ Google::TOKEN_URL ] = array( self::response( 400, array( 'error' => 'invalid_grant' ) ) );
+
+		$this->assertWPError( $this->google->check( self::values(), 15 ) );
+	}
 }

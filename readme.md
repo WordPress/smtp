@@ -76,6 +76,7 @@ add_filter( 'smtp_providers', function ( $providers ) {
 | `label` (string) | Name shown in the provider select. Required. |
 | `configure` (callable) | Receives the `PHPMailer` instance and the resolved field values. Required unless `send` is set. |
 | `send` (callable) | For providers that send through an HTTP API instead of SMTP. See below. |
+| `check` (callable) | Optional, for providers with `send`. Checks the credentials for the connection test. See below. |
 | `fields` (array) | Settings fields, keyed by field key. |
 | `required` (string[]) | Field keys that must have a value before the provider is used. Until then, mail is sent as usual. |
 | `required_if` (array) | Field keys that must have a value when another field is enabled, as `field => condition field` pairs. For example `array( 'password' => 'auth' )`. |
@@ -133,6 +134,7 @@ A provider that does not use SMTP sets a `send` callback. `wp_mail()` still buil
 - Return `true` when the email was accepted, or a `WP_Error`. Its message becomes the `wp_mail_failed` error, so it shows up in the email log, the alerts and the test email result. Values of `password` fields are redacted from it, also when they are base64, URL or JSON encoded.
 - The email is available through the usual PHPMailer accessors: `getToAddresses()`, `getCcAddresses()`, `getBccAddresses()`, `getReplyToAddresses()`, `getAttachments()`, `getCustomHeaders()`, `Body`, `AltBody`, `ContentType` and `CharSet`. APIs that accept a raw email can use `getSentMIMEMessage()`.
 - Use `$phpmailer->Timeout` (see `smtp_timeout`) as the request timeout. There are no automatic retries.
+- Add a `check` callback so the connection can be tested without sending an email. It receives the resolved field values and a timeout in seconds, and returns `true` or a `WP_Error`. Do not answer from a cached token. Without `check`, the connection test says the provider needs a test email.
 - Never call `wp_mail()` from `send`. That email fails, so the one in progress is not changed.
 - The plugin only uses its own PHPMailer when `wp_mail()` would create the default one. If another plugin already replaced it, the email is sent by that plugin, without the provider.
 
@@ -221,7 +223,7 @@ Notes:
 - Constants such as `SMTP_HOST` only configure the default connection.
 - Each connection has its own sending limits, see [Sending limits](#sending-limits). The `smtp_rate_limits` filter also receives the connection ID.
 - The email log has a **Connection** column once there is more than one connection.
-- Deleting a connection also deletes its saved credentials. `wp smtp` commands only handle the default connection for now.
+- Deleting a connection also deletes its saved credentials. `wp smtp test --connection=<id>` tests one of them. The other `wp smtp` commands only handle the default connection for now.
 
 ## Sending limits
 
@@ -272,6 +274,7 @@ Set up and check a site without the admin screen:
 ```bash
 wp smtp settings set host=smtp.example.com port=587 encryption=tls username=me@example.com
 printf '%s' "$SMTP_PASSWORD" | wp smtp settings set password=-
+wp smtp test --no-send
 wp smtp test someone@example.com
 wp smtp status --format=json
 ```
@@ -285,7 +288,7 @@ wp smtp settings set auth=no --remove-secret=password
 | Command | Description |
 |---|---|
 | `wp smtp settings set [<setting>...] [--remove-secret=<keys>]` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
-| `wp smtp test [<to>] [--connection-log]` | Sends a test email, to the admin email by default. Exits with a non-zero code on failure, with a hint on what to check when the problem is recognized. |
+| `wp smtp test [<to>] [--no-send] [--connection=<id>] [--connection-log]` | Sends a test email, to the admin email by default. With `--no-send`, only connects and logs in, or asks for an access token when the provider uses OAuth. Exits with a non-zero code on failure, with a hint on what to check when the problem is recognized. |
 | `wp smtp status [--format=<format>]` | Shows the active provider, each setting and whether it comes from a constant, the database or the default. |
 
 Like saving the admin form, `settings set` saves every field, so afterwards `status` reports `database` for all of them. The exceptions are fields set by a constant, which show `constant`, and passwords that were never set, which show `default`.

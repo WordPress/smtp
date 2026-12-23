@@ -7,17 +7,21 @@
 
 use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\CLI\Command;
+use WordPress\SMTP\Connection_Test;
+use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
+use WordPress\SMTP\Test_Utils\Traits\With_SMTP_Server;
 
 require_once TESTS_PLUGIN_DIR . '/tests/phpunit/utils/wp-cli-stub.php';
 
 class Command_Tests extends WP_UnitTestCase {
 	use With_Log_Table;
+	use With_SMTP_Server;
 
 	/**
 	 * @var Credentials
@@ -273,5 +277,90 @@ class Command_Tests extends WP_UnitTestCase {
 		}
 
 		$this->assertSame( array( 'SMTP ERROR: AUTH command failed: 530 5.7.0 Must issue a STARTTLS command first.' ), WP_CLI::$logs );
+	}
+
+	private function configure_server( int $port ) {
+		update_option(
+			Settings::OPTION,
+			array(
+				'host'       => '127.0.0.1',
+				'port'       => $port,
+				'encryption' => 'none',
+				'auth'       => true,
+				'username'   => 'user',
+			)
+		);
+		$this->credentials->set( 'password', 's3cret-value' );
+	}
+
+	public function test_no_send_tests_the_connection_without_sending() {
+		$this->configure_server( $this->start_smtp_server() );
+
+		$this->command->test( array(), array( 'send' => false ) );
+
+		$this->assertSame( array( 'The connection works. No email was sent.' ), WP_CLI::$successes );
+		$this->assertCount( 4, WP_CLI::$logs );
+		$this->assertStringStartsWith( 'Passed: Connect to the server: 220', WP_CLI::$logs[0] );
+		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_recipient( 'to' ) );
+	}
+
+	public function test_no_send_fails_with_a_hint_and_without_the_password() {
+		$this->configure_server( $this->start_smtp_server( array( 'AUTH' => '535 5.7.8 Bad s3cret-value' ) ) );
+
+		try {
+			$this->command->test(
+				array(),
+				array(
+					'send'           => false,
+					'connection-log' => true,
+				)
+			);
+			$this->fail( 'The command should exit with an error.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( 'The server rejected the login.', $e->getMessage() );
+			$this->assertStringNotContainsString( 's3cret-value', $e->getMessage() . implode( "\n", WP_CLI::$logs ) );
+		}
+
+		$this->assertContains( 'Failed: Log in (AUTH): 535 5.7.8 Bad [redacted]', WP_CLI::$logs );
+		$this->assertSame( array(), WP_CLI::$successes );
+	}
+
+	public function test_an_unknown_connection_fails_without_sending() {
+		try {
+			$this->command->test( array( 'someone@example.com' ), array( 'connection' => 'missing' ) );
+			$this->fail( 'The command should exit with an error.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'There is no connection with the ID "missing".', $e->getMessage() );
+		}
+
+		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_recipient( 'to' ) );
+	}
+
+	public function test_no_send_tests_the_given_connection() {
+		$registry    = new Provider_Registry();
+		$settings    = new Settings( $registry, $this->credentials );
+		$connections = new Connections( $registry, $this->credentials, $settings );
+		$connections->save(
+			'sponsors',
+			'Sponsors',
+			array(
+				'provider'   => 'smtp',
+				'host'       => '127.0.0.1',
+				'port'       => (string) $this->start_smtp_server(),
+				'encryption' => 'none',
+			)
+		);
+		$tester  = new Connection_Test( $settings, $registry, $connections );
+		$command = new Command( $settings, new Test_Email( $settings, new Delivery_Tracker( $settings ), $connections, $tester ), null, $tester );
+
+		$command->test(
+			array(),
+			array(
+				'send'       => false,
+				'connection' => 'sponsors',
+			)
+		);
+
+		$this->assertCount( 1, WP_CLI::$successes );
 	}
 }
