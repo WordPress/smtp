@@ -15,6 +15,7 @@ use WordPress\SMTP\Plugin_Main;
 use WordPress\SMTP\Providers\Microsoft;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Site_Health;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
 class Plugin_Main_Tests extends WP_UnitTestCase {
@@ -37,6 +38,17 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		$this->assertNotFalse( has_action( 'wp_mail_succeeded' ) );
 		$this->assertNotFalse( has_action( 'wp_mail_failed' ) );
 		$this->assertNotFalse( has_action( Plugin_Main::PURGE_HOOK ) );
+	}
+
+	public function test_plugin_registers_the_site_health_tests_outside_of_the_admin() {
+		$this->assertFalse( is_admin() );
+
+		$classes = array();
+		foreach ( $GLOBALS['wp_filter']['site_status_tests'][10] ?? array() as $callback ) {
+			$classes[] = is_array( $callback['function'] ) && is_object( $callback['function'][0] ) ? get_class( $callback['function'][0] ) : '';
+		}
+
+		$this->assertContains( Site_Health::class, $classes );
 	}
 
 	public function test_plugin_registers_the_alert_dispatcher_after_the_logger() {

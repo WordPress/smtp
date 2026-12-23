@@ -56,6 +56,7 @@ smtp/
 │   │   ├── Telegram_Channel.php       # Message from a bot through the Telegram Bot API
 │   │   ├── Webhook_Channel.php        # Versioned JSON payload posted to any https URL
 │   │   └── Teams_Channel.php          # Microsoft Teams Workflows webhook channel, Adaptive Card
+│   ├── Site_Health.php       # Site Health status tests, SMTP section of the Info tab, REST route of the server test
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
@@ -156,6 +157,13 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - `Log_Actions` handles the delete requests of the Email log tab (row action link, bulk action and Clear log, all inside the table form) on `load-tools_page_smtp`. Each checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
 - `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user meta, and it comes back when a newer email fails.
 - `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by recipient address, and adds suggested text to the privacy policy guide. Keep that text in sync with what the log stores.
+
+### Site Health
+
+- `Site_Health` adds four direct tests (default connection not configured, failed emails in the last 24 hours, another plugin controls outgoing email, Generic SMTP with a Microsoft 365 server) and one asynchronous test per configured SMTP connection, which only opens the port of the server. It is registered outside `is_admin()`, since Site Health also runs the tests on a cron event.
+- The host, port, encryption and authentication are read from a PHPMailer instance configured by the provider, because some providers set the host in code. Providers with `send` have no server to test.
+- The REST route `smtp/v1/site-health/connection` needs `view_site_health_checks` and takes a connection ID. **Never let it take a host**: it would allow scanning other servers.
+- The Info section picks its values one by one. **Never add usernames, passwords, tokens or webhook URLs to it.**
 
 ### Alerts
 
