@@ -353,4 +353,26 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( array(), $this->registry->get( 'broken' )['rate_limits'] );
 	}
+
+	public function test_an_invalid_check_is_dropped_without_discarding_the_provider() {
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['api'] = array(
+					'label' => 'API',
+					'send'  => '__return_true',
+					'check' => 'not_a_function_of_this_site',
+				);
+
+				return $providers;
+			}
+		);
+
+		$registry = new Provider_Registry();
+
+		$this->assertNull( $registry->get( 'api' )['check'] );
+		$this->assertNull( $registry->get( 'brevo' )['check'] );
+		$this->assertIsCallable( $registry->get( 'google' )['check'] );
+		$this->assertIsCallable( $registry->get( 'microsoft' )['check'] );
+	}
 }
