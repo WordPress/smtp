@@ -170,6 +170,10 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 == Changelog ==
 
+= 1.4.0 =
+
+* Brevo and SendLayer: an email with only CC or BCC recipients is no longer refused. The From address is used as the To recipient.
+
 = 1.3.0 =
 
 * Choose how many days email log entries are kept in the Email log tab, with the `SMTP_LOG_RETENTION_DAYS` constant or with `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
