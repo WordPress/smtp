@@ -536,7 +536,9 @@ class Settings {
 	 */
 	private function resolve( string $key, array $field ) {
 		if ( $this->is_locked( $field ) ) {
-			return $this->cast( constant( $field['constant'] ), $field );
+			$value = $this->cast( constant( $field['constant'] ), $field );
+
+			return 'select' === $field['type'] ? self::match_option( $value, $field ) : $value;
 		}
 
 		if ( 'password' === $field['type'] ) {
@@ -552,6 +554,32 @@ class Settings {
 	}
 
 	/**
+	 * Returns the option of a select field that a constant stands for.
+	 *
+	 * Constants skip sanitize(), and PHPMailer compares the encryption with `ssl` and `tls` exactly: any
+	 * other text, like `TLS`, only encrypts when the server offers it, and sends the password either way.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $value Value of the constant.
+	 * @param array  $field Normalized field.
+	 * @return string Matching option, ignoring case. An empty value is kept, any other one gives the default.
+	 */
+	private static function match_option( string $value, array $field ): string {
+		if ( '' === $value || isset( $field['options'][ $value ] ) ) {
+			return $value;
+		}
+
+		foreach ( array_keys( $field['options'] ) as $option ) {
+			if ( 0 === strcasecmp( (string) $option, trim( $value ) ) ) {
+				return (string) $option;
+			}
+		}
+
+		return (string) $field['default'];
+	}
+
+	/**
 	 * Casts a value to the type of its field.
 	 *
 	 * @since 1.2.0
@@ -563,7 +591,8 @@ class Settings {
 	private function cast( $value, array $field ) {
 		switch ( $field['type'] ) {
 			case 'checkbox':
-				return (bool) $value;
+				// A constant can be the string "false", for example when it comes from an environment variable.
+				return wp_validate_boolean( $value );
 			case 'number':
 				return (int) $value;
 			default:

@@ -217,6 +217,68 @@ class Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'from-constant', $this->settings->get( 'token' ) );
 	}
 
+	/**
+	 * @dataProvider data_encryption_constants
+	 */
+	public function test_an_encryption_constant_gives_the_value_phpmailer_expects( string $name, string $value, string $expected ) {
+		if ( ! defined( $name ) ) {
+			define( $name, $value );
+		}
+
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) use ( $name ) {
+				$providers['smtp']['fields']['encryption']['constant'] = $name;
+
+				return $providers;
+			}
+		);
+
+		$this->assertSame( $expected, $this->settings->get( 'encryption' ) );
+		$this->assertSame( $expected, $this->settings->get_provider_values()['encryption'] );
+	}
+
+	public function data_encryption_constants(): array {
+		return array(
+			'exact'          => array( 'SMTP_TESTS_ENCRYPTION_EXACT', 'ssl', 'ssl' ),
+			'uppercase TLS'  => array( 'SMTP_TESTS_ENCRYPTION_TLS', 'TLS', 'tls' ),
+			'uppercase SSL'  => array( 'SMTP_TESTS_ENCRYPTION_SSL', 'SSL', 'ssl' ),
+			'uppercase none' => array( 'SMTP_TESTS_ENCRYPTION_NONE', 'None', 'none' ),
+			'spaces'         => array( 'SMTP_TESTS_ENCRYPTION_SPACES', ' ssl ', 'ssl' ),
+			'unknown'        => array( 'SMTP_TESTS_ENCRYPTION_UNKNOWN', 'starttls', 'tls' ),
+			'empty'          => array( 'SMTP_TESTS_ENCRYPTION_EMPTY', '', '' ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_checkbox_constants
+	 */
+	public function test_a_checkbox_constant_can_be_a_string( string $name, $value, bool $expected ) {
+		if ( ! defined( $name ) ) {
+			define( $name, $value );
+		}
+
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) use ( $name ) {
+				$providers['smtp']['fields']['auth']['constant'] = $name;
+
+				return $providers;
+			}
+		);
+
+		$this->assertSame( $expected, $this->settings->get( 'auth' ) );
+	}
+
+	public function data_checkbox_constants(): array {
+		return array(
+			'false as text' => array( 'SMTP_TESTS_CHECKBOX_FALSE', 'false', false ),
+			'zero as text'  => array( 'SMTP_TESTS_CHECKBOX_ZERO', '0', false ),
+			'true as text'  => array( 'SMTP_TESTS_CHECKBOX_TRUE', 'true', true ),
+			'true'          => array( 'SMTP_TESTS_CHECKBOX_BOOL', true, true ),
+		);
+	}
+
 	public function test_is_locked_detects_defined_constants() {
 		$this->add_locked_provider();
 
