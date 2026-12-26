@@ -123,6 +123,19 @@ class Connections_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'cafe-del-mar', $this->connections->generate_id( 'Café del Mar' ) );
 	}
 
+	public function test_generate_id_of_a_non_latin_name_is_the_saved_id() {
+		$id = $this->connections->generate_id( 'Уведомления магазина' );
+
+		$this->assertSame( $id, Connections::sanitize_id( $id ) );
+
+		$this->connections->save( $id, 'Уведомления магазина', array( 'host' => 'smtp.shop.example' ) );
+
+		// The same name again, and a longer one that is cut to the same ID.
+		foreach ( array( 'Уведомления магазина', 'Уведомления магазина 2' ) as $label ) {
+			$this->assertFalse( $this->connections->exists( $this->connections->generate_id( $label ) ) );
+		}
+	}
+
 	public function test_generate_id_returns_an_empty_string_when_nothing_is_left() {
 		$this->assertSame( '', $this->connections->generate_id( '!!!' ) );
 		$this->assertSame( '', $this->connections->generate_id( '' ) );
