@@ -52,7 +52,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		unset( $_GET['tab'], $_GET['status'], $GLOBALS['title'] );
+		unset( $_GET['tab'], $_GET['status'], $_GET['s'], $_REQUEST['s'], $GLOBALS['title'] );
 
 		parent::tear_down();
 	}
@@ -1015,9 +1015,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertContains( 'wp-i18n', $script->deps );
 	}
 
-	/**
-	 * Counts the inline configurations added for the log app.
-	 */
+	// Counts the inline configurations added for the log app.
 	private function count_log_configs(): int {
 		$data = (array) wp_scripts()->get_data( 'smtp-log', 'before' );
 

@@ -31,13 +31,29 @@ const config = {
 	showConnection: true,
 };
 
-async function render() {
+const page = {
+	items: [
+		{
+			id: 1,
+			date: '2026-12-15T10:00:00',
+			date_formatted: 'December 15, 2026',
+			status: 'sent',
+			status_label: 'Sent',
+			subject: 'Hello',
+		},
+	],
+	total: 40,
+	total_pages: 2,
+	counts: { all: 40, sent: 40, failed: 0 },
+};
+
+async function render( props = config ) {
 	const container = document.createElement( 'div' );
 	document.body.appendChild( container );
 	const root = createRoot( container );
 
 	await act( async () => {
-		root.render( createElement( LogView, { config } ) );
+		root.render( createElement( LogView, { config: props } ) );
 	} );
 
 	return {
@@ -106,6 +122,74 @@ describe( 'LogView with DataViews', () => {
 			).toBe( 'No connection.' );
 		} finally {
 			await unmount();
+		}
+	} );
+
+	it( 'stays on a page that failed to load and keeps its error', async () => {
+		apiFetch
+			.mockResolvedValueOnce( page )
+			.mockRejectedValueOnce( new Error( 'No connection.' ) )
+			.mockResolvedValue( page );
+
+		const { container, unmount } = await render();
+
+		try {
+			await act( async () => {
+				container.querySelector( '[aria-label="Next page"]' ).click();
+			} );
+
+			expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+			expect(
+				container.querySelector( '[role="alert"]' ).textContent
+			).toBe( 'No connection.' );
+			expect( container.textContent ).toContain(
+				'The email log could not be loaded.'
+			);
+			expect( container.textContent ).not.toContain(
+				'No emails logged yet.'
+			);
+			expect( container.textContent ).toContain( '(40)' );
+		} finally {
+			await unmount();
+		}
+	} );
+
+	it( 'keeps the view of the URL in the delete form', async () => {
+		window.history.replaceState(
+			null,
+			'',
+			'/tools.php?page=smtp&tab=log&status=sent&s=Hel&orderby=status&order=asc'
+		);
+		apiFetch.mockResolvedValue( page );
+
+		const { container, unmount } = await render( {
+			...config,
+			logUrl: 'http://localhost/tools.php?page=smtp&tab=log',
+		} );
+
+		try {
+			expect( apiFetch ).toHaveBeenCalledWith( {
+				path: '/smtp/v1/logs?page=1&per_page=20&status=sent&search=Hel&orderby=status&order=asc',
+			} );
+			expect(
+				container.querySelector( 'input[type="search"]' ).value
+			).toBe( 'Hel' );
+
+			const clear = [ ...container.querySelectorAll( 'button' ) ].find(
+				( button ) => 'Clear log' === button.textContent
+			);
+			await act( async () => {
+				clear.click();
+			} );
+
+			expect(
+				document.querySelector( 'form' ).getAttribute( 'action' )
+			).toBe(
+				'/tools.php?page=smtp&tab=log&status=sent&s=Hel&orderby=status&order=asc'
+			);
+		} finally {
+			await unmount();
+			window.history.replaceState( null, '', '/' );
 		}
 	} );
 } );

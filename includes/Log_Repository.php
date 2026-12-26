@@ -191,7 +191,7 @@ class Log_Repository {
 	}
 
 	/**
-	 * Returns a page of log entries, newest first.
+	 * Returns a page of log entries, sorted by date or status.
 	 *
 	 * @since 1.2.0
 	 * @since 1.4.0 Takes a single array of query arguments.
@@ -200,6 +200,9 @@ class Log_Repository {
 	 *     Query arguments.
 	 *
 	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
+	 *     @type string $search   Optional. Text to look for in the recipient, subject and error columns.
+	 *     @type string $orderby  Optional. Column to sort by: `created_at` or `status`. Default `created_at`.
+	 *     @type string $order    Optional. Sort direction: `asc` or `desc`. Default `desc`.
 	 *     @type int    $per_page Optional. Entries per page. Default 20.
 	 *     @type int    $offset   Optional. Offset. Default 0.
 	 * }
@@ -211,21 +214,40 @@ class Log_Repository {
 		$args = wp_parse_args(
 			$args,
 			array(
+				'orderby'  => 'created_at',
+				'order'    => 'desc',
 				'per_page' => 20,
 				'offset'   => 0,
 			)
 		);
 
-		list( $where, $params ) = $this->build_where( $args );
+		// An unknown column means newest first, whatever the direction says.
+		if ( ! in_array( $args['orderby'], array( 'created_at', 'status' ), true ) ) {
+			$args['orderby'] = 'created_at';
+			$args['order']   = 'desc';
+		}
+
+		$direction = 'asc' === strtolower( (string) $args['order'] ) ? 'ASC' : 'DESC';
+
+		// The ID keeps pages deterministic when two entries share a timestamp or status.
+		$order_by = 'status' === $args['orderby']
+			? "status {$direction}, created_at DESC, id DESC"
+			: "created_at {$direction}, id {$direction}";
+
 		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $args );
 
-		$params[] = (int) $args['per_page'];
-		$params[] = (int) $args['offset'];
+		$values[] = (int) $args['per_page'];
+		$values[] = (int) $args['offset'];
 
-		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter, plus limit and offset.
-		$query = $wpdb->prepare( "SELECT * FROM {$table}{$where} ORDER BY id DESC LIMIT %d OFFSET %d", $params );
-
-		$items = $wpdb->get_results( $query, ARRAY_A );
+		$items = $wpdb->get_results(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per filter value, plus limit and offset.
+			$wpdb->prepare(
+				"SELECT * FROM {$table}{$where} ORDER BY {$order_by} LIMIT %d OFFSET %d",
+				$values
+			),
+			ARRAY_A
+		);
 
 		return is_array( $items ) ? $items : array();
 	}
@@ -236,17 +258,20 @@ class Log_Repository {
 	 * @since 1.2.0
 	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param array $args Query arguments, see get_items().
+	 * @param array $args Optional. `status` and `search`, see get_items().
 	 * @return int Number of entries.
 	 */
 	public function count( array $args = array() ): int {
 		global $wpdb;
 
-		list( $where, $params ) = $this->build_where( $args );
 		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $args );
 
-		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter.
-		$query = $params ? $wpdb->prepare( "SELECT COUNT(*) FROM {$table}{$where}", $params ) : "SELECT COUNT(*) FROM {$table}";
+		$query = "SELECT COUNT(*) FROM {$table}{$where}";
+
+		if ( array() !== $values ) {
+			$query = $wpdb->prepare( $query, $values );
+		}
 
 		return (int) $wpdb->get_var( $query );
 	}
@@ -267,11 +292,11 @@ class Log_Repository {
 
 		unset( $args['status'] );
 
-		list( $where, $params ) = $this->build_where( $args );
+		list( $where, $values ) = $this->get_where( $args );
 		$table                  = $this->get_table_name();
 
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter.
-		$query = $params ? $wpdb->prepare( "SELECT status, COUNT(*) AS total FROM {$table}{$where} GROUP BY status", $params ) : "SELECT status, COUNT(*) AS total FROM {$table} GROUP BY status";
+		$query = $values ? $wpdb->prepare( "SELECT status, COUNT(*) AS total FROM {$table}{$where} GROUP BY status", $values ) : "SELECT status, COUNT(*) AS total FROM {$table} GROUP BY status";
 
 		$rows   = $wpdb->get_results( $query, ARRAY_A );
 		$counts = array(
@@ -297,25 +322,44 @@ class Log_Repository {
 	}
 
 	/**
-	 * Builds the WHERE clause shared by the entries, the total and the status counts.
+	 * Returns the WHERE clause of a query, with the values for its placeholders.
+	 *
+	 * The search matches the text anywhere in the recipient, the subject and the error, so a
+	 * partial address or subject is enough. `esc_like()` keeps `%` and `_` typed by the user
+	 * literal instead of turning them into wildcards.
 	 *
 	 * @since 1.4.0
 	 *
 	 * @param array $args Query arguments, see get_items().
-	 * @return array{0: string, 1: array} The WHERE clause, empty without filters, and its values.
+	 * @return array{0: string, 1: string[]} Clause with its leading `WHERE` (empty when nothing is filtered), and the values.
 	 */
-	private function build_where( array $args ): array {
-		$clauses = array();
-		$params  = array();
+	private function get_where( array $args ): array {
+		global $wpdb;
 
-		if ( ! empty( $args['status'] ) ) {
-			$clauses[] = 'status = %s';
-			$params[]  = $args['status'];
+		$status = (string) ( $args['status'] ?? '' );
+		$search = (string) ( $args['search'] ?? '' );
+
+		$conditions = array();
+		$values     = array();
+
+		if ( '' !== $status ) {
+			$conditions[] = 'status = %s';
+			$values[]     = $status;
 		}
 
-		$where = array() === $clauses ? '' : ' WHERE ' . implode( ' AND ', $clauses );
+		if ( '' !== $search ) {
+			$like         = '%' . $wpdb->esc_like( $search ) . '%';
+			$conditions[] = '(recipient LIKE %s OR subject LIKE %s OR error LIKE %s)';
+			$values[]     = $like;
+			$values[]     = $like;
+			$values[]     = $like;
+		}
 
-		return array( $where, $params );
+		if ( array() === $conditions ) {
+			return array( '', array() );
+		}
+
+		return array( ' WHERE ' . implode( ' AND ', $conditions ), $values );
 	}
 
 	/**
