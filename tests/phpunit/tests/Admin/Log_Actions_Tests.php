@@ -53,11 +53,24 @@ class Log_Actions_Tests extends WP_UnitTestCase {
 			)
 		);
 
-		return (int) $this->repository->get_items( '', 1, 0 )[0]['id'];
+		return (int) $this->repository->get_items(
+			array(
+				'per_page' => 1,
+				'offset'   => 0,
+			)
+		)[0]['id'];
 	}
 
 	private function subjects(): array {
-		return wp_list_pluck( $this->repository->get_items( '', 50, 0 ), 'subject' );
+		return wp_list_pluck(
+			$this->repository->get_items(
+				array(
+					'per_page' => 50,
+					'offset'   => 0,
+				)
+			),
+			'subject'
+		);
 	}
 
 	/**
@@ -108,6 +121,29 @@ class Log_Actions_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( '', $this->run_handler() );
 		$this->assertCount( 1, $this->subjects() );
+	}
+
+	public function test_the_delete_redirect_keeps_the_search_and_the_status() {
+		$id             = $this->log( 'sent', 'Weekly summary' );
+		$_GET['s']      = 'Bob <bob@example.net> 100%';
+		$_GET['status'] = 'sent';
+
+		$query = array();
+		wp_parse_str( (string) wp_parse_url( html_entity_decode( Log_Actions::get_delete_url( $id ) ), PHP_URL_QUERY ), $query );
+
+		$this->assertSame( 'Bob <bob@example.net> 100%', $query['s'] );
+		$this->assertSame( 'sent', $query['status'] );
+
+		$_GET['action']       = Log_Actions::DELETE_ACTION;
+		$_GET['entry']        = (string) $id;
+		$_REQUEST['_wpnonce'] = wp_create_nonce( Log_Actions::DELETE_ACTION . '_' . $id );
+
+		$query = array();
+		wp_parse_str( (string) wp_parse_url( $this->run_handler(), PHP_URL_QUERY ), $query );
+
+		$this->assertSame( 'Bob <bob@example.net> 100%', $query['s'] );
+		$this->assertSame( 'sent', $query['status'] );
+		$this->assertSame( '1', $query[ Log_Actions::RESULT_ARG ] );
 	}
 
 	public function test_row_action_deletes_one_entry() {

@@ -66,6 +66,31 @@ class Log_Actions {
 	}
 
 	/**
+	 * Returns the URL of the Email log tab with the current status filter and search.
+	 *
+	 * A delete goes through this URL, so it does not leave the list the administrator was on.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string URL.
+	 */
+	public static function get_log_url(): string {
+		$args = array();
+
+		foreach ( array( 'status', 's' ) as $key ) {
+			// Read-only filter parameters, encoded here and validated again by the table that reads them.
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$value = isset( $_GET[ $key ] ) && is_string( $_GET[ $key ] ) ? wp_unslash( $_GET[ $key ] ) : '';
+
+			if ( '' !== $value ) {
+				$args[ $key ] = rawurlencode( $value );
+			}
+		}
+
+		return add_query_arg( $args, Admin_Page::get_url( 'log' ) );
+	}
+
+	/**
 	 * Returns the URL of a row action that deletes one entry.
 	 *
 	 * @since 1.3.0
@@ -79,7 +104,7 @@ class Log_Actions {
 				'action' => self::DELETE_ACTION,
 				'entry'  => $id,
 			),
-			Admin_Page::get_url( 'log' )
+			self::get_log_url()
 		);
 
 		return wp_nonce_url( $url, self::DELETE_ACTION . '_' . $id );
@@ -123,7 +148,7 @@ class Log_Actions {
 			self::RESULT_ARG => false === $result ? 'error' : ( self::CLEAR_ACTION === $action ? 'cleared' : (int) $result ),
 		);
 
-		wp_safe_redirect( add_query_arg( $args, Admin_Page::get_url( 'log' ) ) );
+		wp_safe_redirect( add_query_arg( $args, self::get_log_url() ) );
 		exit;
 	}
 

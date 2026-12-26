@@ -35,12 +35,12 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->create_log_table();
 	}
 
-	private function entry( string $status = 'sent', string $subject = 'Subject' ): array {
+	private function entry( string $status = 'sent', string $subject = 'Subject', string $recipient = 'to@example.org', string $error = '' ): array {
 		return array(
-			'recipient' => 'to@example.org',
+			'recipient' => $recipient,
 			'subject'   => $subject,
 			'status'    => $status,
-			'error'     => 'failed' === $status ? 'Boom' : '',
+			'error'     => '' !== $error ? $error : ( 'failed' === $status ? 'Boom' : '' ),
 			'provider'  => 'smtp',
 		);
 	}
@@ -94,8 +94,8 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'failed' ) );
 
 		$this->assertSame( 3, $this->repository->count() );
-		$this->assertSame( 2, $this->repository->count( 'sent' ) );
-		$this->assertSame( 1, $this->repository->count( 'failed' ) );
+		$this->assertSame( 2, $this->repository->count( array( 'status' => 'sent' ) ) );
+		$this->assertSame( 1, $this->repository->count( array( 'status' => 'failed' ) ) );
 	}
 
 	public function test_count_is_zero_for_an_empty_log() {
@@ -106,7 +106,12 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'First' ) );
 		$this->repository->insert( $this->entry( 'sent', 'Second' ) );
 
-		$items = $this->repository->get_items( '', 10, 0 );
+		$items = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'offset'   => 0,
+			)
+		);
 
 		$this->assertSame( array( 'Second', 'First' ), wp_list_pluck( $items, 'subject' ) );
 	}
@@ -115,9 +120,239 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->repository->insert( $this->entry( 'sent', 'Ok' ) );
 		$this->repository->insert( $this->entry( 'failed', 'Bad' ) );
 
-		$items = $this->repository->get_items( 'failed', 10, 0 );
+		$items = $this->repository->get_items(
+			array(
+				'status'   => 'failed',
+				'per_page' => 10,
+				'offset'   => 0,
+			)
+		);
 
 		$this->assertSame( array( 'Bad' ), wp_list_pluck( $items, 'subject' ) );
+	}
+
+	public function test_search_matches_the_recipient_the_subject_and_the_error() {
+		$this->repository->insert( $this->entry( 'sent', 'Account details', 'bob@example.net' ) );
+		$this->repository->insert( $this->entry( 'sent', 'Weekly summary', 'carol@example.org' ) );
+		$this->repository->insert( $this->entry( 'failed', 'Order 42', 'dave@example.org', 'Mailbox is full' ) );
+
+		$this->assertSame(
+			array( 'Account details' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'bob@example.net',
+					)
+				),
+				'subject'
+			)
+		);
+		$this->assertSame(
+			array( 'Weekly summary' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'summary',
+					)
+				),
+				'subject'
+			)
+		);
+		$this->assertSame(
+			array( 'Order 42' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'Mailbox is full',
+					)
+				),
+				'subject'
+			)
+		);
+	}
+
+	public function test_search_returns_no_entry_when_nothing_matches() {
+		$this->repository->insert( $this->entry( 'sent', 'Weekly summary' ) );
+
+		$this->assertSame(
+			array(),
+			$this->repository->get_items(
+				array(
+					'per_page' => 10,
+					'offset'   => 0,
+					'search'   => 'invoice',
+				)
+			)
+		);
+	}
+
+	public function test_search_ignores_the_other_columns() {
+		$this->repository->insert( $this->entry( 'sent', 'Hello' ) );
+
+		$this->assertSame( 0, $this->repository->count( array( 'search' => 'smtp' ) ) );
+		$this->assertSame( 0, $this->repository->count( array( 'search' => 'sent' ) ) );
+	}
+
+	public function test_count_matches_the_search() {
+		$this->repository->insert( $this->entry( 'sent', 'Weekly summary' ) );
+		$this->repository->insert( $this->entry( 'sent', 'Monthly summary' ) );
+		$this->repository->insert( $this->entry( 'failed', 'Invoice', 'to@example.org', 'Mailbox is full' ) );
+
+		$this->assertSame( 2, $this->repository->count( array( 'search' => 'summary' ) ) );
+		$this->assertSame(
+			1,
+			$this->repository->count(
+				array(
+					'status' => 'failed',
+					'search' => 'mailbox',
+				)
+			)
+		);
+		$this->assertSame( 0, $this->repository->count( array( 'search' => 'nothing like this' ) ) );
+	}
+
+	public function test_search_combines_with_the_status_filter() {
+		$this->repository->insert( $this->entry( 'sent', 'Summary' ) );
+		$this->repository->insert( $this->entry( 'failed', 'Summary' ) );
+
+		$this->assertSame( 2, $this->repository->count( array( 'search' => 'Summary' ) ) );
+		$this->assertSame(
+			1,
+			$this->repository->count(
+				array(
+					'status' => 'failed',
+					'search' => 'Summary',
+				)
+			)
+		);
+		$this->assertSame(
+			array( 'failed' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'status'   => 'failed',
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'Summary',
+					)
+				),
+				'status'
+			)
+		);
+	}
+
+	public function test_search_treats_percent_and_underscore_as_text() {
+		$this->repository->insert( $this->entry( 'sent', 'Save 100% today' ) );
+		$this->repository->insert( $this->entry( 'sent', 'Save 100x today' ) );
+		$this->repository->insert( $this->entry( 'sent', 'first_name' ) );
+		$this->repository->insert( $this->entry( 'sent', 'firstXname' ) );
+
+		$this->assertSame(
+			array( 'Save 100% today' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => '100%',
+					)
+				),
+				'subject'
+			)
+		);
+		$this->assertSame(
+			array( 'first_name' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'first_name',
+					)
+				),
+				'subject'
+			)
+		);
+	}
+
+	public function test_search_handles_quotes_and_backslashes() {
+		$this->repository->insert( $this->entry( 'sent', 'Re: "Quarterly" report' ) );
+		$this->repository->insert( $this->entry( 'sent', 'Backup at C:\Temp' ) );
+
+		$this->assertSame(
+			array( 'Re: "Quarterly" report' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => '"Quarterly"',
+					)
+				),
+				'subject'
+			)
+		);
+		$this->assertSame(
+			array( 'Backup at C:\Temp' ),
+			wp_list_pluck(
+				$this->repository->get_items(
+					array(
+						'per_page' => 10,
+						'offset'   => 0,
+						'search'   => 'C:\Temp',
+					)
+				),
+				'subject'
+			)
+		);
+	}
+
+	public function test_search_paginates_the_matches() {
+		for ( $i = 1; $i <= 5; $i++ ) {
+			$this->repository->insert( $this->entry( 'sent', "Summary {$i}" ) );
+			$this->repository->insert( $this->entry( 'sent', "Invoice {$i}" ) );
+		}
+
+		$first_page  = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 0,
+				'search'   => 'Summary',
+			)
+		);
+		$second_page = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 2,
+				'search'   => 'Summary',
+			)
+		);
+
+		$this->assertSame( 5, $this->repository->count( array( 'search' => 'Summary' ) ) );
+		$this->assertSame( array( 'Summary 5', 'Summary 4' ), wp_list_pluck( $first_page, 'subject' ) );
+		$this->assertSame( array( 'Summary 3', 'Summary 2' ), wp_list_pluck( $second_page, 'subject' ) );
+	}
+
+	public function test_an_empty_search_keeps_the_whole_log() {
+		$this->repository->insert( $this->entry( 'sent', 'One' ) );
+		$this->repository->insert( $this->entry( 'failed', 'Two' ) );
+
+		$this->assertSame( 2, $this->repository->count() );
+		$this->assertCount(
+			2,
+			$this->repository->get_items(
+				array(
+					'per_page' => 10,
+					'offset'   => 0,
+				)
+			)
+		);
 	}
 
 	public function test_get_items_paginates() {
@@ -125,9 +360,24 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 			$this->repository->insert( $this->entry( 'sent', "Mail {$i}" ) );
 		}
 
-		$first_page  = $this->repository->get_items( '', 2, 0 );
-		$second_page = $this->repository->get_items( '', 2, 2 );
-		$last_page   = $this->repository->get_items( '', 2, 4 );
+		$first_page  = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 0,
+			)
+		);
+		$second_page = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 2,
+			)
+		);
+		$last_page   = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 4,
+			)
+		);
 
 		$this->assertSame( array( 'Mail 5', 'Mail 4' ), wp_list_pluck( $first_page, 'subject' ) );
 		$this->assertSame( array( 'Mail 3', 'Mail 2' ), wp_list_pluck( $second_page, 'subject' ) );
