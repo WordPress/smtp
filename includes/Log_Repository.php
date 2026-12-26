@@ -19,7 +19,7 @@ namespace WordPress\SMTP;
 class Log_Repository {
 
 	/**
-	 * Number of sites the network log reads.
+	 * Number of sites with a log the network log reads.
 	 *
 	 * @since 1.4.0
 	 */
@@ -198,36 +198,63 @@ class Log_Repository {
 	}
 
 	/**
-	 * Returns a page of log entries, newest first.
+	 * Returns a page of log entries, sorted by date or status.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status   Status to filter by, or an empty string for all.
-	 * @param int    $per_page Entries per page.
-	 * @param int    $offset   Offset.
+	 * @param array $args {
+	 *     Query arguments.
+	 *
+	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
+	 *     @type string $search   Optional. Text to look for in the recipient, subject and error columns.
+	 *     @type string $orderby  Optional. Column to sort by: `created_at` or `status`. Default `created_at`.
+	 *     @type string $order    Optional. Sort direction: `asc` or `desc`. Default `desc`.
+	 *     @type int    $per_page Optional. Entries per page. Default 20.
+	 *     @type int    $offset   Optional. Offset. Default 0.
+	 * }
 	 * @return array[] Entries.
 	 */
-	public function get_items( string $status, int $per_page, int $offset ): array {
+	public function get_items( array $args = array() ): array {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$args = wp_parse_args(
+			$args,
+			array(
+				'orderby'  => 'created_at',
+				'order'    => 'desc',
+				'per_page' => 20,
+				'offset'   => 0,
+			)
+		);
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} WHERE status = %s ORDER BY id DESC LIMIT %d OFFSET %d",
-				$status,
-				$per_page,
-				$offset
-			);
-		} else {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} ORDER BY id DESC LIMIT %d OFFSET %d",
-				$per_page,
-				$offset
-			);
+		// An unknown column means newest first, whatever the direction says.
+		if ( ! in_array( $args['orderby'], array( 'created_at', 'status' ), true ) ) {
+			$args['orderby'] = 'created_at';
+			$args['order']   = 'desc';
 		}
 
-		$items = $wpdb->get_results( $query, ARRAY_A );
+		$direction = 'asc' === strtolower( (string) $args['order'] ) ? 'ASC' : 'DESC';
+
+		// The ID keeps pages deterministic when two entries share a timestamp or status.
+		$order_by = 'status' === $args['orderby']
+			? "status {$direction}, created_at DESC, id DESC"
+			: "created_at {$direction}, id {$direction}";
+
+		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $args );
+
+		$values[] = (int) $args['per_page'];
+		$values[] = (int) $args['offset'];
+
+		$items = $wpdb->get_results(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per filter value, plus limit and offset.
+			$wpdb->prepare(
+				"SELECT * FROM {$table}{$where} ORDER BY {$order_by} LIMIT %d OFFSET %d",
+				$values
+			),
+			ARRAY_A
+		);
 
 		return is_array( $items ) ? $items : array();
 	}
@@ -236,35 +263,97 @@ class Log_Repository {
 	 * Counts log entries.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status Status to filter by, or an empty string for all.
+	 * @param array $args Optional. `status` and `search`, see get_items().
 	 * @return int Number of entries.
 	 */
-	public function count( string $status = '' ): int {
+	public function count( array $args = array() ): int {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $args );
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE status = %s", $status );
-		} else {
-			$query = "SELECT COUNT(*) FROM {$table}";
+		$query = "SELECT COUNT(*) FROM {$table}{$where}";
+
+		if ( array() !== $values ) {
+			$query = $wpdb->prepare( $query, $values );
 		}
 
 		return (int) $wpdb->get_var( $query );
 	}
 
 	/**
-	 * Returns the log tables of the sites of the network that have one.
+	 * Returns the WHERE clause of a query, with the values for its placeholders.
 	 *
-	 * Only active sites of the current network are read, up to NETWORK_SITE_LIMIT.
+	 * The search matches the text anywhere in the recipient, the subject and the error, so a
+	 * partial address or subject is enough. `esc_like()` keeps `%` and `_` typed by the user
+	 * literal instead of turning them into wildcards.
 	 *
 	 * @since 1.4.0
 	 *
-	 * @return string[] Table names keyed by site ID.
+	 * @param array $args Query arguments, see get_items().
+	 * @return array{0: string, 1: string[]} Clause with its leading `WHERE` (empty when nothing is filtered), and the values.
+	 */
+	private function get_where( array $args ): array {
+		global $wpdb;
+
+		$status = (string) ( $args['status'] ?? '' );
+		$search = (string) ( $args['search'] ?? '' );
+
+		$conditions = array();
+		$values     = array();
+
+		if ( '' !== $status ) {
+			$conditions[] = 'status = %s';
+			$values[]     = $status;
+		}
+
+		if ( '' !== $search ) {
+			$like         = '%' . $wpdb->esc_like( $search ) . '%';
+			$conditions[] = '(recipient LIKE %s OR subject LIKE %s OR error LIKE %s)';
+			$values[]     = $like;
+			$values[]     = $like;
+			$values[]     = $like;
+		}
+
+		if ( array() === $conditions ) {
+			return array( '', array() );
+		}
+
+		return array( ' WHERE ' . implode( ' AND ', $conditions ), $values );
+	}
+
+	/**
+	 * Returns the log tables of the sites of the network that have one.
+	 *
+	 * Only active sites of the current network are read. The list is not limited to
+	 * NETWORK_SITE_LIMIT, so sites without a log do not use up the limit of the caller.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string[] Table names keyed by site ID, in site ID order.
 	 */
 	public function get_network_tables(): array {
 		global $wpdb;
+
+		// One query for every site. The names are compared in lower case, as some servers store them that way.
+		$found = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->base_prefix ) . '%' . $wpdb->esc_like( 'smtp_logs' ) ) );
+		$found = array_flip( array_map( 'strtolower', $found ) );
+
+		// The table of site 1 has no number in its name.
+		$pattern  = '/^' . preg_quote( strtolower( $wpdb->base_prefix ), '/' ) . '(?:(\d+)_)?smtp_logs$/';
+		$site_ids = array();
+		foreach ( array_keys( $found ) as $name ) {
+			if ( preg_match( $pattern, (string) $name, $matches ) ) {
+				$site_ids[] = isset( $matches[1] ) ? (int) $matches[1] : 1;
+			}
+		}
+
+		// get_sites() reads an empty `site__in` as every site.
+		if ( array() === $site_ids ) {
+			return array();
+		}
 
 		/**
 		 * Site IDs, because of the `ids` fields argument.
@@ -273,14 +362,16 @@ class Log_Repository {
 		 */
 		$ids = get_sites(
 			array(
-				'fields' => 'ids',
-				'number' => self::NETWORK_SITE_LIMIT,
-			) + $this->get_network_site_args()
+				'fields'     => 'ids',
+				'site__in'   => $site_ids,
+				'number'     => 0,
+				'orderby'    => 'id',
+				'network_id' => get_current_network_id(),
+				'archived'   => 0,
+				'deleted'    => 0,
+				'spam'       => 0,
+			)
 		);
-
-		// One query for every site. The names are compared in lower case, as some servers store them that way.
-		$found = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->base_prefix ) . '%' . $wpdb->esc_like( 'smtp_logs' ) ) );
-		$found = array_flip( array_map( 'strtolower', $found ) );
 
 		$tables = array();
 		foreach ( $ids as $id ) {
@@ -292,33 +383,6 @@ class Log_Repository {
 		}
 
 		return $tables;
-	}
-
-	/**
-	 * Counts the active sites of the current network, including the ones beyond NETWORK_SITE_LIMIT.
-	 *
-	 * @since 1.4.0
-	 *
-	 * @return int Number of sites.
-	 */
-	public function count_network_sites(): int {
-		return (int) get_sites( array( 'count' => true ) + $this->get_network_site_args() );
-	}
-
-	/**
-	 * Returns the query arguments that select the sites of the network log.
-	 *
-	 * @since 1.4.0
-	 *
-	 * @return array Arguments for get_sites().
-	 */
-	private function get_network_site_args(): array {
-		return array(
-			'network_id' => get_current_network_id(),
-			'archived'   => 0,
-			'deleted'    => 0,
-			'spam'       => 0,
-		);
 	}
 
 	/**

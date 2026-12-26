@@ -172,7 +172,10 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 = 1.4.0 =
 
-* Multisite: super admins see the email log of every site in one place, under Settings > SMTP Log in the network admin. The plugin must be active in the network admin: network activated, or activated on the main site. The first 100 active sites by ID are listed, and a notice tells when there are more.
+* Multisite: super admins see the email log of every site in one place, under Settings > SMTP Log in the network admin. The plugin must be active in the network admin: network activated, or activated on the main site. The first 100 active sites with a log (by ID) are listed, and a notice tells when there are more.
+* Email log: search the log by recipient, subject or error.
+* Email log: sort entries by date or status.
+* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array.
 
 = 1.3.0 =
 

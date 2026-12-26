@@ -207,19 +207,45 @@ class Network_Log_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'name="status"', $this->render_page() );
 	}
 
-	public function test_notice_tells_when_the_network_has_more_sites_than_the_log_reads() {
+	public function test_sites_without_a_log_do_not_use_up_the_site_limit() {
+		// Only the row of each site is needed, without its tables.
+		remove_action( 'wp_initialize_site', 'wp_initialize_site', 10 );
+		for ( $i = 0; $i < Log_Repository::NETWORK_SITE_LIMIT; $i++ ) {
+			wp_insert_site(
+				array(
+					'domain'     => 'example.org',
+					'path'       => "/empty-{$i}/",
+					'network_id' => get_current_network_id(),
+				)
+			);
+		}
+		add_action( 'wp_initialize_site', 'wp_initialize_site', 10, 2 );
+
+		$site = self::factory()->blog->create();
+		switch_to_blog( $site );
+		$this->create_log_table();
+		restore_current_blog();
+
+		$table = new Network_Log_List_Table( new Log_Repository(), new Provider_Registry() );
+
+		$this->assertArrayHasKey( $site, $table->get_all_tables() );
+		$this->assertFalse( $table->is_over_site_limit() );
+	}
+
+	public function test_notice_tells_when_more_sites_have_a_log_than_the_screen_reads() {
 		$admin = self::factory()->user->create();
 		grant_super_admin( $admin );
 		wp_set_current_user( $admin );
 
 		$this->assertStringNotContainsString( 'notice-warning', $this->render_page() );
 
-		$repository = $this->getMockBuilder( Log_Repository::class )->onlyMethods( array( 'count_network_sites' ) )->getMock();
-		$repository->method( 'count_network_sites' )->willReturn( Log_Repository::NETWORK_SITE_LIMIT + 1 );
+		$repository = $this->getMockBuilder( Log_Repository::class )->onlyMethods( array( 'get_network_tables', 'get_network_items', 'count_network' ) )->getMock();
+		$repository->method( 'get_network_tables' )->willReturn( array_fill( 1, Log_Repository::NETWORK_SITE_LIMIT + 1, 'unused' ) );
+		$repository->method( 'get_network_items' )->willReturn( array() );
 
 		ob_start();
 		( new Network_Log_Page( $repository, new Provider_Registry() ) )->render_page();
 
-		$this->assertStringContainsString( 'Only the first 100 active sites by ID are listed.', (string) ob_get_clean() );
+		$this->assertStringContainsString( 'Only the first 100 of them by site ID are listed.', (string) ob_get_clean() );
 	}
 }

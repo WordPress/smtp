@@ -100,6 +100,20 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	/**
+	 * Returns the sortable columns.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return array[] Sortable column settings keyed by column slug.
+	 */
+	protected function get_sortable_columns() {
+		return array(
+			'created_at' => array( 'created_at', true, '', __( 'Date', 'smtp' ), 'desc' ),
+			'status'     => array( 'status', false, '', __( 'Status', 'smtp' ) ),
+		);
+	}
+
+	/**
 	 * Returns the bulk actions.
 	 *
 	 * @since 1.3.0
@@ -177,6 +191,17 @@ class Log_List_Table extends \WP_List_Table {
 		$current = $this->get_current_status();
 		$base    = Admin_Page::get_url( 'log' );
 
+		// A chosen sort order stays when the filter changes. The page number does not.
+		if ( $this->get_current_orderby() === $this->get_query_value( 'orderby' ) ) {
+			$base = add_query_arg(
+				array(
+					'orderby' => $this->get_current_orderby(),
+					'order'   => $this->get_current_order(),
+				),
+				$base
+			);
+		}
+
 		$statuses = array(
 			''       => __( 'All', 'smtp' ),
 			'sent'   => __( 'Sent', 'smtp' ),
@@ -190,7 +215,7 @@ class Log_List_Table extends \WP_List_Table {
 				esc_url( '' === $status ? $base : add_query_arg( 'status', $status, $base ) ),
 				$status === $current ? ' class="current" aria-current="page"' : '',
 				esc_html( $label ),
-				$this->repository->count( $status )
+				$this->repository->count( array( 'status' => $status ) )
 			);
 		}
 
@@ -201,14 +226,30 @@ class Log_List_Table extends \WP_List_Table {
 	 * Loads the entries for the current page.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Loads the entries that match the search from the request, in the requested sort order.
 	 */
 	public function prepare_items() {
 		$status = $this->get_current_status();
-		$total  = $this->repository->count( $status );
+		$search = $this->get_current_search();
+		$total  = $this->repository->count(
+			array(
+				'status' => $status,
+				'search' => $search,
+			)
+		);
 		$paged  = $this->get_pagenum();
 
-		$this->_column_headers = array( $this->get_columns(), array(), array(), 'created_at' );
-		$this->items           = $this->repository->get_items( $status, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE );
+		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns(), 'created_at' );
+		$this->items           = $this->repository->get_items(
+			array(
+				'status'   => $status,
+				'search'   => $search,
+				'orderby'  => $this->get_current_orderby(),
+				'order'    => $this->get_current_order(),
+				'per_page' => self::PER_PAGE,
+				'offset'   => ( $paged - 1 ) * self::PER_PAGE,
+			)
+		);
 
 		$this->set_pagination_args(
 			array(
@@ -251,8 +292,14 @@ class Log_List_Table extends \WP_List_Table {
 	 * Message shown when there are no entries.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the message for a search that matches no entry.
 	 */
 	public function no_items() {
+		if ( '' !== $this->get_current_search() ) {
+			esc_html_e( 'No emails match your search.', 'smtp' );
+			return;
+		}
+
 		esc_html_e( 'No emails logged yet.', 'smtp' );
 	}
 
@@ -308,17 +355,87 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	/**
+	 * Returns the sort column from the request.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string `created_at` or `status`.
+	 */
+	private function get_current_orderby(): string {
+		$orderby = $this->get_query_value( 'orderby' );
+
+		return in_array( $orderby, array( 'created_at', 'status' ), true ) ? $orderby : 'created_at';
+	}
+
+	/**
+	 * Returns the sort direction from the request.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string `asc` or `desc`.
+	 */
+	private function get_current_order(): string {
+		// Without a known column the default is newest first. For a known column, WordPress treats
+		// a missing or invalid direction as ascending, so the rows match its headers and caption.
+		if ( $this->get_current_orderby() !== $this->get_query_value( 'orderby' ) ) {
+			return 'desc';
+		}
+
+		return 'desc' === $this->get_query_value( 'order' ) ? 'desc' : 'asc';
+	}
+
+	/**
+	 * Returns a sort parameter as it is in the request.
+	 *
+	 * WP_List_Table compares the raw values to draw the headers and the caption, so they are not
+	 * cleaned up here. Callers only use a value that matches an allowed one exactly.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $key `orderby` or `order`.
+	 * @return string Value, or an empty string.
+	 */
+	private function get_query_value( string $key ): string {
+		// Read-only sorting parameter, no state is changed. It is compared with an allowlist.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$value = isset( $_GET[ $key ] ) ? wp_unslash( $_GET[ $key ] ) : '';
+
+		return is_string( $value ) ? $value : '';
+	}
+
+	/**
 	 * Returns the status filter from the request.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Made public, so the search form can keep the filter.
 	 *
 	 * @return string `sent`, `failed` or an empty string.
 	 */
 	public function get_current_status(): string {
 		// Read-only filter parameter, no state is changed.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
+		$status = isset( $_GET['status'] ) && is_string( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
 
 		return in_array( $status, array( 'sent', 'failed' ), true ) ? $status : '';
+	}
+
+	/**
+	 * Returns the search from the request.
+	 *
+	 * The text is kept as typed. `sanitize_text_field()` would drop a display name in angle
+	 * brackets and text that looks percent-encoded, and the recipient column stores addresses as
+	 * `Name <email>`. The value is escaped where it is printed and bound with `prepare()` in
+	 * the query.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string Search text, or an empty string when there is none.
+	 */
+	private function get_current_search(): string {
+		// Read-only filter parameter, no state is changed.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Escaped on output and prepared in the query.
+		$search = isset( $_GET['s'] ) && is_string( $_GET['s'] ) ? wp_check_invalid_utf8( wp_unslash( $_GET['s'] ) ) : '';
+
+		return trim( $search );
 	}
 }

@@ -18,6 +18,14 @@ use WordPress\SMTP\Provider_Registry;
 class Network_Log_List_Table extends Log_List_Table {
 
 	/**
+	 * Whether more sites have a log than the network log reads.
+	 *
+	 * @since 1.4.0
+	 * @var bool
+	 */
+	private $over_site_limit;
+
+	/**
 	 * Log tables of every site of the network, keyed by site ID.
 	 *
 	 * @since 1.4.0
@@ -62,9 +70,23 @@ class Network_Log_List_Table extends Log_List_Table {
 
 		// The tables are looked up once. A site ID from the request only narrows this list, so it can
 		// not reach a site that the list leaves out (another network, or an archived, deleted or spam site).
-		$site             = $this->get_current_site();
-		$this->all_tables = $repository->get_network_tables();
-		$this->tables     = $site > 0 ? array_intersect_key( $this->all_tables, array( $site => true ) ) : $this->all_tables;
+		$site   = $this->get_current_site();
+		$tables = $repository->get_network_tables();
+
+		$this->over_site_limit = count( $tables ) > Log_Repository::NETWORK_SITE_LIMIT;
+		$this->all_tables      = array_slice( $tables, 0, Log_Repository::NETWORK_SITE_LIMIT, true );
+		$this->tables          = $site > 0 ? array_intersect_key( $this->all_tables, array( $site => true ) ) : $this->all_tables;
+	}
+
+	/**
+	 * Returns whether more sites have a log than the network log reads.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool Whether sites are left out.
+	 */
+	public function is_over_site_limit(): bool {
+		return $this->over_site_limit;
 	}
 
 	/**

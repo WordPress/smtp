@@ -98,7 +98,7 @@ class Network_Log_Page {
 			<p>
 				<?php esc_html_e( 'Emails of every site of the network. Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
 			</p>
-			<?php $this->render_site_limit_notice(); ?>
+			<?php $this->render_site_limit_notice( $table ); ?>
 			<?php $this->render_site_filter( $table ); ?>
 			<?php $table->views(); ?>
 			<?php $table->display(); ?>
@@ -137,12 +137,14 @@ class Network_Log_Page {
 	}
 
 	/**
-	 * Tells when the network has more sites than the log reads.
+	 * Tells when more sites have a log than the screen reads.
 	 *
 	 * @since 1.4.0
+	 *
+	 * @param Network_Log_List_Table $table List table.
 	 */
-	private function render_site_limit_notice() {
-		if ( $this->repository->count_network_sites() <= Log_Repository::NETWORK_SITE_LIMIT ) {
+	private function render_site_limit_notice( Network_Log_List_Table $table ) {
+		if ( ! $table->is_over_site_limit() ) {
 			return;
 		}
 
@@ -151,7 +153,7 @@ class Network_Log_Page {
 			esc_html(
 				sprintf(
 					/* translators: %s: Number of sites. */
-					__( 'The network has more sites than this log reads. Only the first %s active sites by ID are listed.', 'smtp' ),
+					__( 'More sites have an email log than this screen reads. Only the first %s of them by site ID are listed.', 'smtp' ),
 					number_format_i18n( Log_Repository::NETWORK_SITE_LIMIT )
 				)
 			)
