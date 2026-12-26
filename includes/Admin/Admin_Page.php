@@ -94,13 +94,6 @@ class Admin_Page {
 	private $log_settings;
 
 	/**
-	 * Option group of the log settings form.
-	 *
-	 * @since 1.3.0
-	 */
-	const LOG_OPTION_GROUP = 'smtp_log';
-
-	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
@@ -182,9 +175,10 @@ class Admin_Page {
 	}
 
 	/**
-	 * Registers the setting and its fields.
+	 * Registers the settings and their fields.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the Email log section.
 	 */
 	public function register_settings() {
 		register_setting(
@@ -198,7 +192,7 @@ class Admin_Page {
 		);
 
 		register_setting(
-			self::LOG_OPTION_GROUP,
+			self::PAGE_SLUG,
 			Log_Settings::OPTION,
 			array(
 				'type'              => 'array',
@@ -273,6 +267,18 @@ class Admin_Page {
 				$args
 			);
 		}
+
+		// Not one of Field_Renderer::get_sections(), which every connection has: the log is shared by the whole site.
+		add_settings_section( 'smtp_log', __( 'Email log', 'smtp' ), '__return_empty_string', self::PAGE_SLUG );
+
+		add_settings_field(
+			'log_retention_days',
+			__( 'Log retention', 'smtp' ),
+			array( $this, 'render_retention_field' ),
+			self::PAGE_SLUG,
+			'smtp_log',
+			array( 'label_for' => 'smtp-log-retention-days' )
+		);
 	}
 
 	/**
@@ -410,6 +416,58 @@ class Admin_Page {
 	}
 
 	/**
+	 * Renders the field that sets how long log entries are kept.
+	 *
+	 * @since 1.4.0
+	 */
+	public function render_retention_field() {
+		$locked     = $this->log_settings->is_locked();
+		$configured = $this->log_settings->get_configured_days();
+		$effective  = $this->log_settings->get_retention_days();
+		?>
+		<input
+			type="number"
+			id="smtp-log-retention-days"
+			name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[retention_days]"
+			value="<?php echo esc_attr( (string) $configured ); ?>"
+			min="0"
+			max="99999"
+			class="small-text"
+			aria-describedby="smtp-log-retention-days-description"
+			<?php disabled( $locked ); ?>
+		/>
+		<?php esc_html_e( 'days', 'smtp' ); ?>
+		<p class="description" style="max-width: 600px;" id="smtp-log-retention-days-description">
+			<?php
+			if ( $locked ) {
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: PHP constant name */
+						__( 'Defined by the %s constant.', 'smtp' ),
+						'<code>' . esc_html( Log_Settings::RETENTION_CONSTANT ) . '</code>'
+					),
+					array( 'code' => array() )
+				);
+				echo ' ';
+			}
+
+			esc_html_e( 'Older entries are deleted automatically once a day. Use 0 to keep them forever.', 'smtp' );
+
+			if ( $effective !== $configured ) {
+				echo ' ';
+				echo esc_html(
+					$effective > 0
+						/* translators: %d: number of days */
+						? sprintf( _n( 'Another plugin keeps entries for %d day instead.', 'Another plugin keeps entries for %d days instead.', $effective, 'smtp' ), $effective )
+						: __( 'Another plugin keeps entries forever instead.', 'smtp' )
+				);
+			}
+			?>
+		</p>
+		<?php
+	}
+
+	/**
 	 * Renders the Settings tab.
 	 *
 	 * @since 1.2.0
@@ -468,7 +526,7 @@ class Admin_Page {
 	 * Renders the Email log tab.
 	 *
 	 * @since 1.2.0
-	 * @since 1.4.0 Added the search form.
+	 * @since 1.4.0 Added the search form, and moved the retention to the Settings tab.
 	 */
 	private function render_log_tab() {
 		require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
@@ -485,11 +543,9 @@ class Admin_Page {
 		?>
 		<p>
 			<?php esc_html_e( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
+			<?php $this->render_retention_summary(); ?>
 		</p>
-		<?php
-		$this->render_retention_form();
-		$table->views();
-		?>
+		<?php $table->views(); ?>
 		<form method="get" action="<?php echo esc_url( admin_url( 'tools.php' ) ); ?>">
 			<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_SLUG ); ?>" />
 			<input type="hidden" name="tab" value="log" />
@@ -505,64 +561,21 @@ class Admin_Page {
 	}
 
 	/**
-	 * Renders the form that sets how long log entries are kept.
+	 * Renders how long log entries are kept, with a link to the setting.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
-	private function render_retention_form() {
-		$locked     = $this->log_settings->is_locked();
-		$configured = $this->log_settings->get_configured_days();
-		$effective  = $this->log_settings->get_retention_days();
+	private function render_retention_summary() {
+		$days = $this->log_settings->get_retention_days();
+
+		echo esc_html(
+			$days > 0
+				/* translators: %d: number of days */
+				? sprintf( _n( 'Entries are kept for %d day.', 'Entries are kept for %d days.', $days, 'smtp' ), $days )
+				: __( 'Entries are kept forever.', 'smtp' )
+		);
 		?>
-		<form action="options.php" method="post">
-			<?php settings_fields( self::LOG_OPTION_GROUP ); ?>
-			<input type="hidden" name="_wp_http_referer" value="<?php echo esc_url( self::get_url( 'log' ) ); ?>" />
-			<p>
-				<label for="smtp-log-retention-days"><?php esc_html_e( 'Keep log entries for', 'smtp' ); ?></label>
-				<input
-					type="number"
-					id="smtp-log-retention-days"
-					name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[retention_days]"
-					value="<?php echo esc_attr( (string) $configured ); ?>"
-					min="0"
-					max="99999"
-					class="small-text"
-					aria-describedby="smtp-log-retention-days-description"
-					<?php disabled( $locked ); ?>
-				/>
-				<?php esc_html_e( 'days', 'smtp' ); ?>
-				<?php if ( ! $locked ) : ?>
-					<?php submit_button( __( 'Save', 'smtp' ), 'secondary', 'submit', false ); ?>
-				<?php endif; ?>
-			</p>
-			<p class="description" id="smtp-log-retention-days-description">
-				<?php
-				if ( $locked ) {
-					echo wp_kses(
-						sprintf(
-							/* translators: %s: PHP constant name */
-							__( 'Defined by the %s constant.', 'smtp' ),
-							'<code>' . esc_html( Log_Settings::RETENTION_CONSTANT ) . '</code>'
-						),
-						array( 'code' => array() )
-					);
-					echo ' ';
-				}
-
-				esc_html_e( 'Older entries are deleted automatically once a day. Use 0 to keep them forever.', 'smtp' );
-
-				if ( $effective !== $configured ) {
-					echo ' ';
-					echo esc_html(
-						$effective > 0
-							/* translators: %d: number of days */
-							? sprintf( _n( 'Another plugin keeps entries for %d day instead.', 'Another plugin keeps entries for %d days instead.', $effective, 'smtp' ), $effective )
-							: __( 'Another plugin keeps entries forever instead.', 'smtp' )
-					);
-				}
-				?>
-			</p>
-		</form>
+		<a href="<?php echo esc_url( self::get_url( 'settings' ) . '#smtp-log-retention-days' ); ?>"><?php esc_html_e( 'Change log retention', 'smtp' ); ?></a>
 		<?php
 	}
 
