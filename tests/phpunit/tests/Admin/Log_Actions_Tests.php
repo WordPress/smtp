@@ -99,6 +99,48 @@ class Log_Actions_Tests extends WP_UnitTestCase {
 		$_REQUEST['_wpnonce'] = $nonce ?? wp_create_nonce( Log_Actions::DELETE_ACTION . '_' . $id );
 	}
 
+	public function test_delete_keeps_the_filter_and_sort_order() {
+		$id = $this->log();
+
+		$_GET['status']  = 'sent';
+		$_GET['orderby'] = 'status';
+		$_GET['order']   = 'desc';
+
+		// wp_nonce_url() returns the URL with escaped ampersands.
+		$this->assertStringContainsString( 'status=sent&orderby=status&order=desc', wp_specialchars_decode( Log_Actions::get_delete_url( $id ) ) );
+
+		$this->request_row_delete( $id );
+		$location = $this->run_handler();
+
+		$this->assertStringContainsString( 'status=sent&orderby=status&order=desc', $location );
+		$this->assertStringContainsString( Log_Actions::RESULT_ARG . '=1', $location );
+	}
+
+	public function test_log_url_keeps_the_search_with_the_filter_and_sort_order() {
+		$_GET['status']  = 'failed';
+		$_GET['s']       = 'Bob <bob@example.net>';
+		$_GET['orderby'] = 'created_at';
+		$_GET['order']   = 'asc';
+
+		parse_str( (string) wp_parse_url( Log_Actions::get_log_url(), PHP_URL_QUERY ), $query );
+
+		$this->assertSame( 'failed', $query['status'] );
+		$this->assertSame( 'Bob <bob@example.net>', $query['s'] );
+		$this->assertSame( 'created_at', $query['orderby'] );
+		$this->assertSame( 'asc', $query['order'] );
+	}
+
+	public function test_log_url_drops_unknown_view_values() {
+		$_GET['status']  = 'queued';
+		$_GET['orderby'] = array( 'status' );
+		$_GET['order']   = 'sideways';
+
+		$url = Log_Actions::get_log_url();
+
+		$this->assertStringNotContainsString( 'status=', $url );
+		$this->assertStringNotContainsString( 'order', $url );
+	}
+
 	private function request_bulk_delete( array $ids, ?string $nonce = null ) {
 		$_POST['action']      = 'delete';
 		$_POST['email']       = $ids;

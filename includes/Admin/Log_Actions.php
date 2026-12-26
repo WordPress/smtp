@@ -66,7 +66,7 @@ class Log_Actions {
 	}
 
 	/**
-	 * Returns the URL of the Email log tab with the current status filter and search.
+	 * Returns the URL of the Email log tab with the current status filter, search and sort order.
 	 *
 	 * A delete goes through this URL, so it does not leave the list the administrator was on.
 	 *
@@ -75,14 +75,20 @@ class Log_Actions {
 	 * @return string URL.
 	 */
 	public static function get_log_url(): string {
+		$allowed = array(
+			'status'  => array( 'sent', 'failed' ),
+			'orderby' => array( 'created_at', 'status' ),
+			'order'   => array( 'asc', 'desc' ),
+		);
+
 		$args = array();
 
-		foreach ( array( 'status', 's' ) as $key ) {
-			// Read-only filter parameters, encoded here and validated again by the table that reads them.
+		foreach ( array( 'status', 's', 'orderby', 'order' ) as $key ) {
+			// Read-only view parameters. The search is encoded, the others must match an allowed value exactly.
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			$value = isset( $_GET[ $key ] ) && is_string( $_GET[ $key ] ) ? wp_unslash( $_GET[ $key ] ) : '';
 
-			if ( '' !== $value ) {
+			if ( '' !== $value && ( ! isset( $allowed[ $key ] ) || in_array( $value, $allowed[ $key ], true ) ) ) {
 				$args[ $key ] = rawurlencode( $value );
 			}
 		}

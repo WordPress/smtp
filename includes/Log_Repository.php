@@ -191,7 +191,7 @@ class Log_Repository {
 	}
 
 	/**
-	 * Returns a page of log entries, newest first.
+	 * Returns a page of log entries, sorted by date or status.
 	 *
 	 * @since 1.2.0
 	 * @since 1.4.0 Takes a single array of query arguments.
@@ -201,6 +201,8 @@ class Log_Repository {
 	 *
 	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
 	 *     @type string $search   Optional. Text to look for in the recipient, subject and error columns.
+	 *     @type string $orderby  Optional. Column to sort by: `created_at` or `status`. Default `created_at`.
+	 *     @type string $order    Optional. Sort direction: `asc` or `desc`. Default `desc`.
 	 *     @type int    $per_page Optional. Entries per page. Default 20.
 	 *     @type int    $offset   Optional. Offset. Default 0.
 	 * }
@@ -212,10 +214,25 @@ class Log_Repository {
 		$args = wp_parse_args(
 			$args,
 			array(
+				'orderby'  => 'created_at',
+				'order'    => 'desc',
 				'per_page' => 20,
 				'offset'   => 0,
 			)
 		);
+
+		// An unknown column means newest first, whatever the direction says.
+		if ( ! in_array( $args['orderby'], array( 'created_at', 'status' ), true ) ) {
+			$args['orderby'] = 'created_at';
+			$args['order']   = 'desc';
+		}
+
+		$direction = 'asc' === strtolower( (string) $args['order'] ) ? 'ASC' : 'DESC';
+
+		// The ID keeps pages deterministic when two entries share a timestamp or status.
+		$order_by = 'status' === $args['orderby']
+			? "status {$direction}, created_at DESC, id DESC"
+			: "created_at {$direction}, id {$direction}";
 
 		$table                  = $this->get_table_name();
 		list( $where, $values ) = $this->get_where( $args );
@@ -226,7 +243,7 @@ class Log_Repository {
 		$items = $wpdb->get_results(
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per filter value, plus limit and offset.
 			$wpdb->prepare(
-				"SELECT * FROM {$table}{$where} ORDER BY id DESC LIMIT %d OFFSET %d",
+				"SELECT * FROM {$table}{$where} ORDER BY {$order_by} LIMIT %d OFFSET %d",
 				$values
 			),
 			ARRAY_A

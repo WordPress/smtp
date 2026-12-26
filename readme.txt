@@ -173,6 +173,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 = 1.4.0 =
 
 * Email log: search the log by recipient, subject or error.
+* Email log: sort entries by date or status.
 * The number of days email log entries are kept is now set in the Settings tab. The Email log tab shows the current value.
 * Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array.
 
