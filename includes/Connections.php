@@ -193,7 +193,9 @@ class Connections {
 	 * @return string Unique ID, empty when nothing is left of the name.
 	 */
 	public function generate_id( string $label ): string {
-		$base = trim( substr( sanitize_title( $label ), 0, self::MAX_ID_LENGTH ), '-' );
+		// sanitize_title() percent-encodes non-Latin letters and sanitize_id() strips the "%" on save, so
+		// strip it here too: the ID checked below must be the one that gets saved.
+		$base = trim( substr( sanitize_key( sanitize_title( $label ) ), 0, self::MAX_ID_LENGTH ), '-' );
 
 		if ( '' === $base ) {
 			return '';
