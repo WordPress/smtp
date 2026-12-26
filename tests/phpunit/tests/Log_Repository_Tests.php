@@ -45,6 +45,17 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	private function add_entry_at( string $status, string $subject, string $created_at ) {
+		global $wpdb;
+
+		$this->repository->insert( $this->entry( $status, $subject ) );
+		$wpdb->update(
+			$this->repository->get_table_name(),
+			array( 'created_at' => $created_at ),
+			array( 'subject' => $subject )
+		);
+	}
+
 	public function test_table_name_uses_the_site_prefix() {
 		global $wpdb;
 
@@ -382,6 +393,184 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'Mail 5', 'Mail 4' ), wp_list_pluck( $first_page, 'subject' ) );
 		$this->assertSame( array( 'Mail 3', 'Mail 2' ), wp_list_pluck( $second_page, 'subject' ) );
 		$this->assertSame( array( 'Mail 1' ), wp_list_pluck( $last_page, 'subject' ) );
+	}
+
+	public function test_get_items_sorts_by_date_in_both_directions() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'sent', 'Second', '2026-01-02 10:00:00' );
+		$this->add_entry_at( 'sent', 'Third', '2026-01-03 10:00:00' );
+
+		$ascending  = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'orderby'  => 'created_at',
+				'order'    => 'asc',
+			)
+		);
+		$descending = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'orderby'  => 'created_at',
+				'order'    => 'desc',
+			)
+		);
+
+		$this->assertSame( array( 'First', 'Second', 'Third' ), wp_list_pluck( $ascending, 'subject' ) );
+		$this->assertSame( array( 'Third', 'Second', 'First' ), wp_list_pluck( $descending, 'subject' ) );
+	}
+
+	public function test_get_items_sorts_by_status_in_both_directions() {
+		$this->add_entry_at( 'sent', 'Sent first', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'failed', 'Failed first', '2026-01-02 10:00:00' );
+		$this->add_entry_at( 'sent', 'Sent second', '2026-01-03 10:00:00' );
+		$this->add_entry_at( 'failed', 'Failed second', '2026-01-04 10:00:00' );
+
+		$ascending  = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'orderby'  => 'status',
+				'order'    => 'asc',
+			)
+		);
+		$descending = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'orderby'  => 'status',
+				'order'    => 'desc',
+			)
+		);
+
+		$this->assertSame( array( 'Failed second', 'Failed first', 'Sent second', 'Sent first' ), wp_list_pluck( $ascending, 'subject' ) );
+		$this->assertSame( array( 'Sent second', 'Sent first', 'Failed second', 'Failed first' ), wp_list_pluck( $descending, 'subject' ) );
+	}
+
+	public function test_get_items_sorts_the_status_filtered_entries() {
+		$this->add_entry_at( 'sent', 'Sent first', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'failed', 'Failed', '2026-01-02 10:00:00' );
+		$this->add_entry_at( 'sent', 'Sent second', '2026-01-03 10:00:00' );
+
+		$items = $this->repository->get_items(
+			array(
+				'status'   => 'sent',
+				'per_page' => 10,
+				'orderby'  => 'created_at',
+				'order'    => 'asc',
+			)
+		);
+
+		$this->assertSame( array( 'Sent first', 'Sent second' ), wp_list_pluck( $items, 'subject' ) );
+	}
+
+	public function test_get_items_paginates_the_sorted_entries() {
+		for ( $i = 1; $i <= 5; $i++ ) {
+			$this->add_entry_at( 'sent', "Mail {$i}", sprintf( '2026-01-%02d 10:00:00', $i ) );
+		}
+
+		$first_page  = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'orderby'  => 'created_at',
+				'order'    => 'asc',
+			)
+		);
+		$second_page = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 2,
+				'orderby'  => 'created_at',
+				'order'    => 'asc',
+			)
+		);
+		$last_page   = $this->repository->get_items(
+			array(
+				'per_page' => 2,
+				'offset'   => 4,
+				'orderby'  => 'created_at',
+				'order'    => 'asc',
+			)
+		);
+
+		$this->assertSame( array( 'Mail 1', 'Mail 2' ), wp_list_pluck( $first_page, 'subject' ) );
+		$this->assertSame( array( 'Mail 3', 'Mail 4' ), wp_list_pluck( $second_page, 'subject' ) );
+		$this->assertSame( array( 'Mail 5' ), wp_list_pluck( $last_page, 'subject' ) );
+	}
+
+	public function test_get_items_sorts_same_date_entries_by_id_in_the_same_direction() {
+		$this->repository->insert( $this->entry( 'sent', 'First' ) );
+		$this->repository->insert( $this->entry( 'sent', 'Second' ) );
+
+		$ascending  = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'orderby'  => 'created_at',
+				'order'    => 'asc',
+			)
+		);
+		$descending = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'orderby'  => 'created_at',
+				'order'    => 'desc',
+			)
+		);
+
+		$this->assertSame( array( 'First', 'Second' ), wp_list_pluck( $ascending, 'subject' ) );
+		$this->assertSame( array( 'Second', 'First' ), wp_list_pluck( $descending, 'subject' ) );
+	}
+
+	public function test_get_items_ignores_unknown_sort_values() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'failed', 'Second', '2026-01-02 10:00:00' );
+
+		$items = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'orderby'  => 'created_at DESC; DROP TABLE smtp_logs',
+				'order'    => 'sideways',
+			)
+		);
+
+		$this->assertSame( array( 'Second', 'First' ), wp_list_pluck( $items, 'subject' ) );
+		$this->assertSame( 2, $this->repository->count() );
+	}
+
+	public function test_get_items_forces_newest_first_for_an_unknown_column() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'sent', 'Second', '2026-01-02 10:00:00' );
+
+		$items = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'orderby'  => 'unknown',
+				'order'    => 'asc',
+			)
+		);
+
+		$this->assertSame( array( 'Second', 'First' ), wp_list_pluck( $items, 'subject' ) );
+	}
+
+	public function test_get_items_ignores_an_unknown_sort_direction() {
+		$this->add_entry_at( 'sent', 'Sent', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'failed', 'Failed', '2026-01-02 10:00:00' );
+
+		$items = $this->repository->get_items(
+			array(
+				'per_page' => 10,
+				'orderby'  => 'status',
+				'order'    => 'sideways',
+			)
+		);
+
+		$this->assertSame( array( 'sent', 'failed' ), wp_list_pluck( $items, 'status' ) );
+	}
+
+	public function test_get_items_defaults_to_newest_first_when_sort_values_are_missing() {
+		$this->add_entry_at( 'sent', 'First', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'sent', 'Second', '2026-01-02 10:00:00' );
+
+		$items = $this->repository->get_items( array( 'per_page' => 10 ) );
+
+		$this->assertSame( array( 'Second', 'First' ), wp_list_pluck( $items, 'subject' ) );
 	}
 
 	public function test_purge_deletes_only_old_entries() {

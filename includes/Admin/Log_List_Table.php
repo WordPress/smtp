@@ -100,6 +100,20 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	/**
+	 * Returns the sortable columns.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return array[] Sortable column settings keyed by column slug.
+	 */
+	protected function get_sortable_columns() {
+		return array(
+			'created_at' => array( 'created_at', true, '', __( 'Date', 'smtp' ), 'desc' ),
+			'status'     => array( 'status', false, '', __( 'Status', 'smtp' ) ),
+		);
+	}
+
+	/**
 	 * Returns the bulk actions.
 	 *
 	 * @since 1.3.0
@@ -177,6 +191,17 @@ class Log_List_Table extends \WP_List_Table {
 		$current = $this->get_current_status();
 		$base    = Admin_Page::get_url( 'log' );
 
+		// A chosen sort order stays when the filter changes. The page number does not.
+		if ( $this->get_current_orderby() === $this->get_query_value( 'orderby' ) ) {
+			$base = add_query_arg(
+				array(
+					'orderby' => $this->get_current_orderby(),
+					'order'   => $this->get_current_order(),
+				),
+				$base
+			);
+		}
+
 		$statuses = array(
 			''       => __( 'All', 'smtp' ),
 			'sent'   => __( 'Sent', 'smtp' ),
@@ -201,7 +226,7 @@ class Log_List_Table extends \WP_List_Table {
 	 * Loads the entries for the current page.
 	 *
 	 * @since 1.2.0
-	 * @since 1.4.0 Loads the entries that match the search from the request.
+	 * @since 1.4.0 Loads the entries that match the search from the request, in the requested sort order.
 	 */
 	public function prepare_items() {
 		$status = $this->get_current_status();
@@ -214,11 +239,13 @@ class Log_List_Table extends \WP_List_Table {
 		);
 		$paged  = $this->get_pagenum();
 
-		$this->_column_headers = array( $this->get_columns(), array(), array(), 'created_at' );
+		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns(), 'created_at' );
 		$this->items           = $this->repository->get_items(
 			array(
 				'status'   => $status,
 				'search'   => $search,
+				'orderby'  => $this->get_current_orderby(),
+				'order'    => $this->get_current_order(),
 				'per_page' => self::PER_PAGE,
 				'offset'   => ( $paged - 1 ) * self::PER_PAGE,
 			)
@@ -325,6 +352,55 @@ class Log_List_Table extends \WP_List_Table {
 		}
 
 		return $this->connections->get_label( Connections::DEFAULT_ID );
+	}
+
+	/**
+	 * Returns the sort column from the request.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string `created_at` or `status`.
+	 */
+	private function get_current_orderby(): string {
+		$orderby = $this->get_query_value( 'orderby' );
+
+		return in_array( $orderby, array( 'created_at', 'status' ), true ) ? $orderby : 'created_at';
+	}
+
+	/**
+	 * Returns the sort direction from the request.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string `asc` or `desc`.
+	 */
+	private function get_current_order(): string {
+		// Without a known column the default is newest first. For a known column, WordPress treats
+		// a missing or invalid direction as ascending, so the rows match its headers and caption.
+		if ( $this->get_current_orderby() !== $this->get_query_value( 'orderby' ) ) {
+			return 'desc';
+		}
+
+		return 'desc' === $this->get_query_value( 'order' ) ? 'desc' : 'asc';
+	}
+
+	/**
+	 * Returns a sort parameter as it is in the request.
+	 *
+	 * WP_List_Table compares the raw values to draw the headers and the caption, so they are not
+	 * cleaned up here. Callers only use a value that matches an allowed one exactly.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $key `orderby` or `order`.
+	 * @return string Value, or an empty string.
+	 */
+	private function get_query_value( string $key ): string {
+		// Read-only sorting parameter, no state is changed. It is compared with an allowlist.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$value = isset( $_GET[ $key ] ) ? wp_unslash( $_GET[ $key ] ) : '';
+
+		return is_string( $value ) ? $value : '';
 	}
 
 	/**
