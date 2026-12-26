@@ -292,6 +292,8 @@ Like saving the admin form, `settings set` saves every field, so afterwards `sta
 
 Passwords cannot be passed as arguments, since those end up in the shell history. Use `password=-` to read the value from STDIN, or to get a hidden prompt in a terminal. Passwords are never printed, and they are removed from the output of `--connection-log`.
 
+An empty value clears a sending limit, for example `rate_limit_per_hour=`, so the default of the provider is used again.
+
 Use `--remove-secret=password` to delete a saved password. It accepts the keys of password settings, separated by commas, and can be combined with other settings. It fails for a password set by a constant, and for a password that the same command sets.
 
 ## Other filters
