@@ -10,6 +10,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 - Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`, `SMTP_LOG_RETENTION_DAYS`). A constant overrides the saved value and locks the field.
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
+- On multisite, a read-only network log (Settings > SMTP Log in the network admin, `manage_network_options`) lists the log of every site. It reads each site's table with one `UNION ALL` query (`Log_Repository::get_network_*`): each site returns only its newest entries to sort, and its own count (the counts still walk the index of every log). The text columns are converted to `utf8mb4`, so sites whose tables use different collations can be combined. It reads the sites that have a table with one `SHOW TABLES`, keeps the active sites of the current network, and `Network_Log_List_Table` shows the first 100 of them by ID (`Log_Repository::NETWORK_SITE_LIMIT`), with a notice when there are more. A `?site=` ID only narrows that list, so it can not reach another network or an archived, deleted or spam site. `Network_Log_List_Table` overrides every delete control of `Log_List_Table`: the delete handler only knows the current site.
 - A test email tab that shows the connection log with credentials redacted.
 - An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS, Discord, Telegram, a generic webhook and Microsoft Teams) when an email fails, extensible through the `smtp_alert_channels` filter.
 
@@ -66,6 +67,8 @@ smtp/
 │       ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
 │       ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
 │       ├── Log_List_Table.php
+│       ├── Network_Log_List_Table.php # Log of every site, network admin
+│       ├── Network_Log_Page.php # Settings > SMTP Log in the network admin
 │       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
 │       ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
 │       └── Test_Email.php    # admin-post handler for the test email

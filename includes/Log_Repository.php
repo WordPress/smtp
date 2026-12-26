@@ -19,6 +19,13 @@ namespace WordPress\SMTP;
 class Log_Repository {
 
 	/**
+	 * Number of sites with a log the network log reads.
+	 *
+	 * @since 1.4.0
+	 */
+	const NETWORK_SITE_LIMIT = 100;
+
+	/**
 	 * Current version of the log table schema.
 	 *
 	 * @since 1.2.0
@@ -315,6 +322,142 @@ class Log_Repository {
 		}
 
 		return array( ' WHERE ' . implode( ' AND ', $conditions ), $values );
+	}
+
+	/**
+	 * Returns the log tables of the sites of the network that have one.
+	 *
+	 * Only active sites of the current network are read. The list is not limited to
+	 * NETWORK_SITE_LIMIT, so sites without a log do not use up the limit of the caller.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string[] Table names keyed by site ID, in site ID order.
+	 */
+	public function get_network_tables(): array {
+		global $wpdb;
+
+		// One query for every site. The names are compared in lower case, as some servers store them that way.
+		$found = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->base_prefix ) . '%' . $wpdb->esc_like( 'smtp_logs' ) ) );
+		$found = array_flip( array_map( 'strtolower', $found ) );
+
+		// The table of site 1 has no number in its name.
+		$pattern  = '/^' . preg_quote( strtolower( $wpdb->base_prefix ), '/' ) . '(?:(\d+)_)?smtp_logs$/';
+		$site_ids = array();
+		foreach ( array_keys( $found ) as $name ) {
+			if ( preg_match( $pattern, (string) $name, $matches ) ) {
+				$site_ids[] = isset( $matches[1] ) ? (int) $matches[1] : 1;
+			}
+		}
+
+		// get_sites() reads an empty `site__in` as every site.
+		if ( array() === $site_ids ) {
+			return array();
+		}
+
+		/**
+		 * Site IDs, because of the `ids` fields argument.
+		 *
+		 * @var int[] $ids
+		 */
+		$ids = get_sites(
+			array(
+				'fields'     => 'ids',
+				'site__in'   => $site_ids,
+				'number'     => 0,
+				'orderby'    => 'id',
+				'network_id' => get_current_network_id(),
+				'archived'   => 0,
+				'deleted'    => 0,
+				'spam'       => 0,
+			)
+		);
+
+		$tables = array();
+		foreach ( $ids as $id ) {
+			$table = $wpdb->get_blog_prefix( $id ) . 'smtp_logs';
+
+			if ( isset( $found[ strtolower( $table ) ] ) ) {
+				$tables[ (int) $id ] = $table;
+			}
+		}
+
+		return $tables;
+	}
+
+	/**
+	 * Returns a page of log entries of several sites, newest first.
+	 *
+	 * Each site returns only its newest `$offset + $per_page` entries, so its `created_at` index
+	 * is used and the result that is sorted again stays small. It grows with the page number: page 50
+	 * of 100 sites sorts 100,000 rows.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string[] $tables   Table names keyed by site ID, from get_network_tables().
+	 * @param string   $status   Status to filter by, or an empty string for all.
+	 * @param int      $per_page Entries per page.
+	 * @param int      $offset   Offset.
+	 * @return array[] Entries, each with a `blog_id`.
+	 */
+	public function get_network_items( array $tables, string $status, int $per_page, int $offset ): array {
+		global $wpdb;
+
+		if ( array() === $tables ) {
+			return array();
+		}
+
+		$limit   = absint( $per_page ) + absint( $offset );
+		$selects = array();
+		foreach ( $tables as $site_id => $table ) {
+			// The text columns are converted, because tables of different sites can use different
+			// collations and MySQL refuses to combine those in one result.
+			$select = $wpdb->prepare( "SELECT %d AS blog_id, id, created_at, CONVERT( recipient USING utf8mb4 ) AS recipient, CONVERT( subject USING utf8mb4 ) AS subject, CONVERT( status USING utf8mb4 ) AS status, CONVERT( error USING utf8mb4 ) AS error, CONVERT( provider USING utf8mb4 ) AS provider FROM {$table}", $site_id );
+
+			if ( '' !== $status ) {
+				$select .= $wpdb->prepare( ' WHERE status = %s', $status );
+			}
+
+			// The version 1 table has no `connection_id` column, so it is not selected.
+			$selects[] = '(' . $select . ' ORDER BY created_at DESC, id DESC LIMIT ' . $limit . ')';
+		}
+
+		$query = 'SELECT * FROM (' . implode( ' UNION ALL ', $selects ) . ') AS network_logs ORDER BY created_at DESC, blog_id DESC, id DESC LIMIT ' . absint( $per_page ) . ' OFFSET ' . absint( $offset );
+		$items = $wpdb->get_results( $query, ARRAY_A );
+
+		return is_array( $items ) ? $items : array();
+	}
+
+	/**
+	 * Counts the log entries of several sites.
+	 *
+	 * Each site returns one row with its own count, and those are added.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string[] $tables Table names keyed by site ID, from get_network_tables().
+	 * @param string   $status Status to filter by, or an empty string for all.
+	 * @return int Number of entries.
+	 */
+	public function count_network( array $tables, string $status = '' ): int {
+		global $wpdb;
+
+		if ( array() === $tables ) {
+			return 0;
+		}
+
+		$selects = array();
+		foreach ( $tables as $table ) {
+			$select = "SELECT COUNT(*) AS total FROM {$table}";
+
+			if ( '' !== $status ) {
+				$select .= $wpdb->prepare( ' WHERE status = %s', $status );
+			}
+
+			$selects[] = $select;
+		}
+
+		return (int) $wpdb->get_var( 'SELECT SUM(total) FROM (' . implode( ' UNION ALL ', $selects ) . ') AS network_counts' );
 	}
 
 	/**

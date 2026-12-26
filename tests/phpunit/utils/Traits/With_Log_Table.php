@@ -12,6 +12,32 @@ use WordPress\SMTP\Log_Repository;
 trait With_Log_Table {
 
 	/**
+	 * Names of the log tables created by the test.
+	 *
+	 * @var string[]
+	 */
+	private $log_tables = array();
+
+	/**
+	 * Answers SHOW TABLES with the created log tables, which are temporary and so not listed by MySQL.
+	 *
+	 * @param string $query Query.
+	 * @return string Query.
+	 */
+	public function list_temporary_log_tables( $query ) {
+		if ( 0 !== strpos( $query, 'SHOW TABLES LIKE ' ) || false === strpos( $query, 'smtp' ) ) {
+			return $query;
+		}
+
+		$names = array();
+		foreach ( $this->log_tables as $table ) {
+			$names[] = "SELECT '{$table}' AS name";
+		}
+
+		return 'SELECT name FROM (' . implode( ' UNION ', $names ) . ') AS log_tables WHERE name LIKE ' . substr( $query, strlen( 'SHOW TABLES LIKE ' ) );
+	}
+
+	/**
 	 * Creates the log table. The WordPress test suite turns it into a temporary table.
 	 *
 	 * Another test may have dropped the table, which is not rolled back like the options are. The saved
@@ -33,6 +59,9 @@ trait With_Log_Table {
 		}
 
 		$repository->maybe_upgrade();
+
+		$this->log_tables[] = $repository->get_table_name();
+		add_filter( 'query', array( $this, 'list_temporary_log_tables' ) );
 	}
 
 	/**
