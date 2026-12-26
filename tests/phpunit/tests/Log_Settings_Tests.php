@@ -279,4 +279,130 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'off', get_option( Log_Settings::OPTION )['content'] );
 		$this->assertSame( 14, get_option( Log_Settings::OPTION )['retention_days'] );
 	}
+
+	public function test_attachments_default_to_off() {
+		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+
+		$settings = new Log_Settings();
+
+		$this->assertSame( 'off', $settings->get_attachments_mode() );
+		$this->assertSame( 'default', $settings->get_attachments_source() );
+		$this->assertFalse( $settings->is_attachments_locked() );
+	}
+
+	/**
+	 * @dataProvider data_attachments_limits
+	 */
+	public function test_attachments_never_cover_more_emails_than_the_content( $content, $attachments, string $expected ) {
+		$saved = array(
+			'content'     => $content,
+			'attachments' => $attachments,
+		);
+		update_option( Log_Settings::OPTION, $saved );
+
+		$this->assertSame( $expected, ( new Log_Settings() )->get_attachments_mode() );
+
+		delete_option( Log_Settings::OPTION );
+		$this->assertSame( $expected, ( new Log_Settings() )->sanitize( $saved + array( 'retention_days' => '30' ) )['attachments'] );
+	}
+
+	public function data_attachments_limits(): array {
+		return array(
+			'content off, all'       => array( 'off', 'all', 'off' ),
+			'content off, failed'    => array( 'off', 'failed', 'off' ),
+			'content failed, all'    => array( 'failed', 'all', 'failed' ),
+			'content failed, failed' => array( 'failed', 'failed', 'failed' ),
+			'content failed, off'    => array( 'failed', 'off', 'off' ),
+			'content all, all'       => array( 'all', 'all', 'all' ),
+			'content all, failed'    => array( 'all', 'failed', 'failed' ),
+			'content all, typo'      => array( 'all', 'everything', 'off' ),
+			'content all, array'     => array( 'all', array( 'all' ), 'off' ),
+			'content typo, all'      => array( 'everything', 'all', 'off' ),
+		);
+	}
+
+	public function test_the_attachments_constant_locks_the_field_and_is_limited_by_the_content() {
+		define( 'SMTP_TESTS_ATTACHMENTS_LOCKED', 'all' );
+		update_option(
+			Log_Settings::OPTION,
+			array(
+				'content'     => 'failed',
+				'attachments' => 'off',
+			)
+		);
+
+		$settings = new Log_Settings( Log_Settings::RETENTION_CONSTANT, Log_Settings::CONTENT_CONSTANT, 'SMTP_TESTS_ATTACHMENTS_LOCKED' );
+
+		$this->assertTrue( $settings->is_attachments_locked() );
+		$this->assertSame( 'constant', $settings->get_attachments_source() );
+		$this->assertSame( 'failed', $settings->get_attachments_mode() );
+
+		$result = $settings->sanitize(
+			array(
+				'retention_days' => '30',
+				'content'        => 'all',
+				'attachments'    => 'failed',
+			)
+		);
+		$this->assertSame( 'off', $result['attachments'] );
+	}
+
+	public function test_lowering_the_content_also_lowers_the_saved_attachments() {
+		$saved = array(
+			'content'     => 'all',
+			'attachments' => 'all',
+		);
+
+		// The field is not submitted while it is disabled.
+		update_option( Log_Settings::OPTION, $saved );
+		$result = ( new Log_Settings() )->sanitize(
+			array(
+				'retention_days' => '30',
+				'content'        => 'off',
+			)
+		);
+		$this->assertSame( 'off', $result['attachments'] );
+
+		$settings = new Log_Settings();
+		$settings->update_content_mode( 'failed' );
+		$settings->update_content_mode( 'all' );
+		$this->assertSame( 'failed', $settings->get_attachments_mode() );
+	}
+
+	public function test_a_content_constant_keeps_the_saved_attachments() {
+		define( 'SMTP_TESTS_CONTENT_OFF_ONLY', 'off' );
+		update_option(
+			Log_Settings::OPTION,
+			array(
+				'content'     => 'all',
+				'attachments' => 'all',
+			)
+		);
+
+		$settings = new Log_Settings( Log_Settings::RETENTION_CONSTANT, 'SMTP_TESTS_CONTENT_OFF_ONLY' );
+
+		$this->assertSame( 'off', $settings->get_attachments_mode() );
+		$this->assertSame( 'all', $settings->sanitize( array( 'retention_days' => '30' ) )['attachments'] );
+	}
+
+	public function test_update_attachments_mode_is_limited_and_keeps_the_other_values() {
+		update_option(
+			Log_Settings::OPTION,
+			array(
+				'retention_days' => 14,
+				'content'        => 'failed',
+			)
+		);
+
+		( new Log_Settings() )->update_attachments_mode( 'all' );
+
+		$this->assertSame(
+			array(
+				'retention_days' => 14,
+				'content'        => 'failed',
+				'attachments'    => 'failed',
+			),
+			get_option( Log_Settings::OPTION )
+		);
+	}
 }

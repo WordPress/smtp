@@ -122,6 +122,13 @@ class Command {
 			'source' => $this->log_settings->get_content_source(),
 		);
 
+		// The effective value: it never covers more emails than `log_content`.
+		$rows[] = array(
+			'field'  => 'log_attachments',
+			'value'  => $this->log_settings->get_attachments_mode(),
+			'source' => $this->log_settings->get_attachments_source(),
+		);
+
 		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'field', 'value', 'source' ) );
 	}
 

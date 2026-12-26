@@ -13,6 +13,9 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 // so it is removed once, before the per-site loop.
 delete_metadata( 'user', 0, 'smtp_failures_dismissed', '', true );
 
+// WordPress does not load the plugin, or its autoloader, to uninstall it.
+require_once __DIR__ . '/includes/Attachment_Store.php';
+
 // A closure, not a function, so the file can be loaded more than once (tests).
 $smtp_uninstall_site = static function () {
 	global $wpdb;
@@ -23,6 +26,7 @@ $smtp_uninstall_site = static function () {
 	delete_option( 'smtp_credentials' );
 	delete_option( 'smtp_db_version' );
 	delete_option( 'smtp_log_settings' );
+	( new \WordPress\SMTP\Attachment_Store() )->delete_all();
 	delete_option( 'smtp_alert_settings' );
 	delete_option( 'smtp_alert_state' );
 	delete_transient( 'smtp_db_upgrade_lock' );

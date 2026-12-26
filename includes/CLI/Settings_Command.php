@@ -40,6 +40,13 @@ class Settings_Command {
 	const LOG_CONTENT_KEY = 'log_content';
 
 	/**
+	 * Setting key of the Store email attachments mode: `off`, `failed` or `all`.
+	 *
+	 * @since 1.4.0
+	 */
+	const LOG_ATTACHMENTS_KEY = 'log_attachments';
+
+	/**
 	 * Settings.
 	 *
 	 * @since 1.2.0
@@ -100,7 +107,7 @@ class Settings_Command {
 	 * ## OPTIONS
 	 *
 	 * [<setting>...]
-	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever. `log_content` is `off`, `failed` or `all`, whether the message of an email is stored in the log.
+	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever. `log_content` is `off`, `failed` or `all`, whether the message of an email is stored in the log. `log_attachments` takes the same values for the attached files, and cannot cover more emails than `log_content`.
 	 *
 	 * [--remove-secret=<keys>]
 	 * : Comma-separated keys of the saved passwords to delete.
@@ -113,10 +120,11 @@ class Settings_Command {
 	 *     wp smtp settings set from_email=me@example.com from_name="My site" force_from_email=yes force_from_name=yes
 	 *     wp smtp settings set log_retention_days=90
 	 *     wp smtp settings set log_content=failed
+	 *     wp smtp settings set log_content=all log_attachments=failed
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added `--remove-secret` and `log_retention_days`.
-	 * @since 1.4.0 Added `log_content`.
+	 * @since 1.4.0 Added `log_content` and `log_attachments`.
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
@@ -127,6 +135,7 @@ class Settings_Command {
 		$slug   = $this->settings->get_provider_slug();
 		$days   = null;
 		$mode   = null;
+		$files  = null;
 
 		if ( ! $input && ! $remove ) {
 			\WP_CLI::error( __( 'Nothing to change. Pass at least one key=value setting or --remove-secret=<key>.', 'smtp' ) );
@@ -140,6 +149,11 @@ class Settings_Command {
 		if ( isset( $input[ self::LOG_CONTENT_KEY ] ) ) {
 			$mode = $this->validate_content_mode( $input[ self::LOG_CONTENT_KEY ] );
 			unset( $input[ self::LOG_CONTENT_KEY ] );
+		}
+
+		if ( isset( $input[ self::LOG_ATTACHMENTS_KEY ] ) ) {
+			$files = $this->validate_attachments_mode( $input[ self::LOG_ATTACHMENTS_KEY ], $mode ?? $this->log_settings->get_content_mode() );
+			unset( $input[ self::LOG_ATTACHMENTS_KEY ] );
 		}
 
 		if ( isset( $input['provider'] ) ) {
@@ -162,7 +176,7 @@ class Settings_Command {
 
 			if ( ! isset( $fields[ $key ] ) ) {
 				/* translators: 1: setting key, 2: comma-separated list of setting keys */
-				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY, self::LOG_CONTENT_KEY ) ) ) ) );
+				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY, self::LOG_CONTENT_KEY, self::LOG_ATTACHMENTS_KEY ) ) ) ) );
 			}
 
 			$this->assert_not_locked( $key, $fields[ $key ] );
@@ -208,6 +222,11 @@ class Settings_Command {
 
 		if ( null !== $mode ) {
 			$this->log_settings->update_content_mode( $mode );
+		}
+
+		// After the content mode, which limits it.
+		if ( null !== $files ) {
+			$this->log_settings->update_attachments_mode( $files );
 		}
 
 		if ( array() !== $values ) {
@@ -260,6 +279,34 @@ class Settings_Command {
 		if ( ! in_array( $value, Log_Settings::get_content_modes(), true ) ) {
 			/* translators: 1: setting key, 2: comma-separated list of values */
 			\WP_CLI::error( sprintf( __( 'Invalid value for "%1$s". Use one of: %2$s.', 'smtp' ), self::LOG_CONTENT_KEY, implode( ', ', Log_Settings::get_content_modes() ) ) );
+		}
+
+		return $value;
+	}
+
+	/**
+	 * Validates the Store email attachments mode.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $value        Value from the command line.
+	 * @param string $content_mode Content mode after this command.
+	 * @return string Mode slug.
+	 */
+	private function validate_attachments_mode( string $value, string $content_mode ): string {
+		if ( $this->log_settings->is_attachments_locked() ) {
+			/* translators: 1: setting key, 2: constant name */
+			\WP_CLI::error( sprintf( __( 'The setting "%1$s" is defined by the constant %2$s.', 'smtp' ), self::LOG_ATTACHMENTS_KEY, Log_Settings::ATTACHMENTS_CONSTANT ) );
+		}
+
+		if ( ! in_array( $value, Log_Settings::get_content_modes(), true ) ) {
+			/* translators: 1: setting key, 2: comma-separated list of values */
+			\WP_CLI::error( sprintf( __( 'Invalid value for "%1$s". Use one of: %2$s.', 'smtp' ), self::LOG_ATTACHMENTS_KEY, implode( ', ', Log_Settings::get_content_modes() ) ) );
+		}
+
+		if ( Log_Settings::limit_mode( $value, $content_mode ) !== $value ) {
+			/* translators: 1: setting key, 2: setting key that limits it, 3: value of the second setting */
+			\WP_CLI::error( sprintf( __( 'The setting "%1$s" cannot cover more emails than "%2$s", which is "%3$s".', 'smtp' ), self::LOG_ATTACHMENTS_KEY, self::LOG_CONTENT_KEY, $content_mode ) );
 		}
 
 		return $value;

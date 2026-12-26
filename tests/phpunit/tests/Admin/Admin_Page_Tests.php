@@ -633,6 +633,41 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'value="Save"', $this->render( 'log' ) );
 	}
 
+	public function test_the_attachments_field_is_disabled_while_no_content_is_stored() {
+		$html = $this->render( 'log' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-log-attachments"[^>]*disabled/s', $html );
+		$this->assertStringContainsString( 'switch on Store email content and save first', $html );
+	}
+
+	public function test_the_attachments_field_offers_no_more_emails_than_the_content() {
+		update_option(
+			Log_Settings::OPTION,
+			array(
+				'content'     => 'failed',
+				'attachments' => 'failed',
+			)
+		);
+		$html  = $this->render( 'log' );
+		$field = substr( $html, (int) strpos( $html, 'id="smtp-log-attachments"' ) );
+
+		$this->assertDoesNotMatchRegularExpression( '/id="smtp-log-attachments"[^>]*disabled/s', $html );
+		$this->assertMatchesRegularExpression( '/<option value="failed"\s+selected=/', $field );
+		$this->assertStringNotContainsString( '<option value="all"', $field );
+		$this->assertStringContainsString( 'The attachments of failed emails are stored too.', $html );
+	}
+
+	public function test_the_attachments_field_is_locked_by_its_constant() {
+		define( 'SMTP_TESTS_ADMIN_ATTACHMENTS_LOCKED', 'all' );
+		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+		$this->admin_page = $this->create_admin_page_with_log_settings( new Log_Settings( Log_Settings::RETENTION_CONSTANT, Log_Settings::CONTENT_CONSTANT, 'SMTP_TESTS_ADMIN_ATTACHMENTS_LOCKED' ) );
+
+		$html = $this->render( 'log' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-log-attachments"[^>]*disabled/s', $html );
+		$this->assertStringContainsString( '<code>SMTP_LOG_ATTACHMENTS</code>', $html );
+	}
+
 	public function test_registers_the_log_settings_option() {
 		$this->admin_page->register_settings();
 

@@ -5,10 +5,13 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Attachment_Store;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Test_Utils\Traits\With_Attachments;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
 class Log_Repository_Tests extends WP_UnitTestCase {
+	use With_Attachments;
 	use With_Log_Table;
 
 	/**
@@ -26,6 +29,12 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$table = ( new Log_Repository() )->get_table_name();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+	}
+
+	public function tear_down() {
+		$this->delete_attachments();
+
+		parent::tear_down();
 	}
 
 	public static function tear_down_after_class() {
@@ -762,5 +771,79 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$wpdb->suppress_errors( $suppress );
 
 		$this->assertSame( 'After the drop', $this->get_logged_entries()[0]['subject'] );
+	}
+
+	private function insert_with_file( string $subject ) {
+		$this->repository->insert(
+			$this->entry( 'sent', $subject ) + array(
+				'message'        => 'Body',
+				'content_status' => 'stored',
+				'attachments'    => ( new Attachment_Store() )->store( array( $this->create_file( $subject ) ) ),
+			)
+		);
+	}
+
+	public function test_delete_removes_the_files_of_the_deleted_entries_only() {
+		$this->insert_with_file( 'One' );
+		$this->insert_with_file( 'Two' );
+
+		$this->assertSame( 1, $this->repository->delete( array( (int) $this->get_logged_entries()[0]['id'] ) ) );
+
+		$files = $this->get_stored_files();
+		$this->assertCount( 1, $files );
+		$this->assertStringEqualsFile( $files[0], 'Two' );
+	}
+
+	public function test_clear_removes_every_file_and_counts_every_entry() {
+		$this->insert_with_file( 'One' );
+		$this->repository->insert( $this->entry( 'sent', 'No file' ) );
+		$this->insert_with_file( 'Two' );
+
+		$this->assertSame( 3, $this->repository->clear() );
+		$this->assertSame( array(), $this->get_logged_entries() );
+		$this->assertSame( array(), $this->get_stored_files() );
+	}
+
+	public function test_an_entry_that_can_not_be_deleted_keeps_its_file() {
+		global $wpdb;
+
+		$this->insert_with_file( 'One' );
+
+		$break = static function ( $query ) {
+			return 0 === stripos( $query, 'DELETE' ) ? 'DELETE FROM smtp_no_such_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors();
+		$deleted  = $this->repository->delete( array( (int) $this->get_logged_entries()[0]['id'] ) );
+		$cleared  = $this->repository->clear();
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+
+		$this->assertSame( 0, $deleted );
+		$this->assertFalse( $cleared );
+		$this->assertCount( 1, $this->get_stored_files() );
+	}
+
+	public function test_the_files_are_removed_when_the_entry_is_saved_without_them() {
+		global $wpdb;
+
+		$break = static function ( $query ) {
+			return 0 === stripos( $query, 'INSERT' ) && false !== strpos( $query, '`attachments`' ) ? 'INSERT INTO smtp_no_such_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors();
+		$this->insert_with_file( 'One' );
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+
+		$this->assertSame( 'One', $this->get_logged_entries()[0]['subject'] );
+		$this->assertNull( $this->get_logged_entries()[0]['attachments'] );
+		$this->assertSame( array(), $this->get_stored_files() );
+	}
+
+	public function test_get_items_does_not_return_the_attachments() {
+		$this->insert_with_file( 'One' );
+
+		$this->assertArrayNotHasKey( 'attachments', $this->repository->get_items()[0] );
 	}
 }

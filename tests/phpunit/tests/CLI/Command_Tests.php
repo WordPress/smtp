@@ -126,6 +126,24 @@ class Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'database', $rows['log_content']['source'] );
 	}
 
+	public function test_status_reports_the_effective_log_attachments_mode() {
+		$this->assertSame( 'default', $this->get_status_rows()['log_attachments']['source'] );
+
+		update_option(
+			Log_Settings::OPTION,
+			array(
+				'content'     => 'failed',
+				'attachments' => 'all',
+			)
+		);
+		WP_CLI::reset();
+
+		$row = $this->get_status_rows()['log_attachments'];
+
+		$this->assertSame( 'failed', $row['value'] );
+		$this->assertSame( 'database', $row['source'] );
+	}
+
 	public function test_status_reports_the_effective_log_retention() {
 		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
 		add_filter(

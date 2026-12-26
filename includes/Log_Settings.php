@@ -10,8 +10,8 @@ namespace WordPress\SMTP;
 /**
  * Reads and sanitizes the settings of the email log.
  *
- * The number of days to keep entries for, and whether the message body is stored. They apply to the
- * whole site, not to one connection, so they are not part of `Settings`.
+ * The number of days to keep entries for, and whether the message body and the attachments are stored. They
+ * apply to the whole site, not to one connection, so they are not part of `Settings`.
  *
  * @since 1.3.0
  */
@@ -37,6 +37,13 @@ class Log_Settings {
 	 * @since 1.4.0
 	 */
 	const CONTENT_CONSTANT = 'SMTP_LOG_CONTENT';
+
+	/**
+	 * Name of the constant that defines whether attachments are stored, in `wp-config.php`.
+	 *
+	 * @since 1.4.0
+	 */
+	const ATTACHMENTS_CONSTANT = 'SMTP_LOG_ATTACHMENTS';
 
 	/**
 	 * Store no message body. The default.
@@ -76,21 +83,31 @@ class Log_Settings {
 	private $content_constant;
 
 	/**
+	 * Name of the constant that defines the attachments mode.
+	 *
+	 * @since 1.4.0
+	 * @var string
+	 */
+	private $attachments_constant;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.3.0
-	 * @since 1.4.0 Added the `$content_constant` parameter.
+	 * @since 1.4.0 Added the `$content_constant` and `$attachments_constant` parameters.
 	 *
-	 * @param string $constant         Optional. Constant that defines the retention. Default `SMTP_LOG_RETENTION_DAYS`, other names are for tests.
-	 * @param string $content_constant Optional. Constant that defines the content mode. Default `SMTP_LOG_CONTENT`, other names are for tests.
+	 * @param string $constant             Optional. Constant that defines the retention. Default `SMTP_LOG_RETENTION_DAYS`, other names are for tests.
+	 * @param string $content_constant     Optional. Constant that defines the content mode. Default `SMTP_LOG_CONTENT`, other names are for tests.
+	 * @param string $attachments_constant Optional. Constant that defines the attachments mode. Default `SMTP_LOG_ATTACHMENTS`, other names are for tests.
 	 */
-	public function __construct( string $constant = self::RETENTION_CONSTANT, string $content_constant = self::CONTENT_CONSTANT ) {
-		$this->constant         = $constant;
-		$this->content_constant = $content_constant;
+	public function __construct( string $constant = self::RETENTION_CONSTANT, string $content_constant = self::CONTENT_CONSTANT, string $attachments_constant = self::ATTACHMENTS_CONSTANT ) {
+		$this->constant             = $constant;
+		$this->content_constant     = $content_constant;
+		$this->attachments_constant = $attachments_constant;
 	}
 
 	/**
-	 * Returns the content modes.
+	 * Returns the modes of the content and the attachments settings, from the fewest emails to the most.
 	 *
 	 * @since 1.4.0
 	 *
@@ -147,6 +164,71 @@ class Log_Settings {
 		$saved = get_option( self::OPTION, array() );
 
 		return is_array( $saved ) && isset( $saved['content'] ) ? 'database' : 'default';
+	}
+
+	/**
+	 * Whether the attachments mode is defined by a constant.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool True when locked by a constant.
+	 */
+	public function is_attachments_locked(): bool {
+		return defined( $this->attachments_constant );
+	}
+
+	/**
+	 * Returns whether attachments are stored: `off`, `failed` or `all`.
+	 *
+	 * Order: constant, saved value, `off`. Like the content mode, a value that is not a mode means `off`. It
+	 * never covers more emails than the content mode, also when both are constants.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string Mode slug.
+	 */
+	public function get_attachments_mode(): string {
+		if ( $this->is_attachments_locked() ) {
+			$mode = constant( $this->attachments_constant );
+		} else {
+			$saved = get_option( self::OPTION, array() );
+			$mode  = is_array( $saved ) && isset( $saved['attachments'] ) ? $saved['attachments'] : self::CONTENT_OFF;
+		}
+
+		return self::limit_mode( $mode, $this->get_content_mode() );
+	}
+
+	/**
+	 * Returns where the attachments mode comes from.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string One of `constant`, `database` or `default`.
+	 */
+	public function get_attachments_source(): string {
+		if ( $this->is_attachments_locked() ) {
+			return 'constant';
+		}
+
+		$saved = get_option( self::OPTION, array() );
+
+		return is_array( $saved ) && isset( $saved['attachments'] ) ? 'database' : 'default';
+	}
+
+	/**
+	 * Returns a mode that covers no more emails than another one.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param mixed $mode  Mode slug. Anything else counts as `off`.
+	 * @param mixed $limit Mode slug that must not be exceeded. Anything else counts as `off`.
+	 * @return string Mode slug.
+	 */
+	public static function limit_mode( $mode, $limit ): string {
+		$modes = self::get_content_modes();
+
+		// `off` is the first mode, which is also what `false` (not a mode) becomes as a number.
+		return $modes[ min( (int) array_search( $mode, $modes, true ), (int) array_search( $limit, $modes, true ) ) ];
 	}
 
 	/**
@@ -250,8 +332,30 @@ class Log_Settings {
 			$content   = in_array( $submitted, self::get_content_modes(), true ) ? $submitted : self::CONTENT_OFF;
 		}
 
+		$attachments = $saved['attachments'] ?? null;
+		$submitted   = ! $this->is_attachments_locked() && isset( $input['attachments'] );
+		if ( $submitted ) {
+			$attachments = $input['attachments'];
+		}
+
+		// Lowered together with the content, so storing content again later does not bring attachments back.
+		// A content constant can be removed again, so it does not change what was saved.
+		if ( null !== $attachments && ( $submitted || ! $this->is_content_locked() ) ) {
+			$attachments = self::limit_mode( $attachments, $this->is_content_locked() ? $this->get_content_mode() : $content );
+		}
+
+		$modes = array_filter(
+			array(
+				'content'     => $content,
+				'attachments' => $attachments,
+			),
+			static function ( $mode ) {
+				return null !== $mode;
+			}
+		);
+
 		if ( $this->is_locked() ) {
-			return null === $content ? $saved : array_merge( $saved, array( 'content' => $content ) );
+			return array_merge( $saved, $modes );
 		}
 
 		$days = isset( $input['retention_days'] ) ? $input['retention_days'] : '';
@@ -270,13 +374,7 @@ class Log_Settings {
 			$days = Logger::DEFAULT_RETENTION_DAYS;
 		}
 
-		$value = array( 'retention_days' => (int) $days );
-
-		if ( null !== $content ) {
-			$value['content'] = $content;
-		}
-
-		return $value;
+		return array( 'retention_days' => (int) $days ) + $modes;
 	}
 
 	/**
@@ -295,7 +393,7 @@ class Log_Settings {
 	}
 
 	/**
-	 * Saves the content mode, for WP-CLI.
+	 * Saves the content mode, for WP-CLI. Lowers a saved attachments mode that covers more emails.
 	 *
 	 * @since 1.4.0
 	 *
@@ -305,6 +403,25 @@ class Log_Settings {
 		$saved            = get_option( self::OPTION, array() );
 		$saved            = is_array( $saved ) ? $saved : array();
 		$saved['content'] = in_array( $mode, self::get_content_modes(), true ) ? $mode : self::CONTENT_OFF;
+
+		if ( isset( $saved['attachments'] ) ) {
+			$saved['attachments'] = self::limit_mode( $saved['attachments'], $saved['content'] );
+		}
+
+		update_option( self::OPTION, $saved );
+	}
+
+	/**
+	 * Saves the attachments mode, for WP-CLI.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $mode One of the content modes. Lowered to the content mode when it covers more emails.
+	 */
+	public function update_attachments_mode( string $mode ) {
+		$saved                = get_option( self::OPTION, array() );
+		$saved                = is_array( $saved ) ? $saved : array();
+		$saved['attachments'] = self::limit_mode( $mode, $this->get_content_mode() );
 
 		update_option( self::OPTION, $saved );
 	}

@@ -51,15 +51,15 @@ class Log_Repository {
 	/**
 	 * Columns of schema version 3 that the logger fills in.
 	 *
-	 * The table also has `headers`, `initiator` and `attachments`, which stay empty until
-	 * the features that use them are added.
+	 * The table also has `headers` and `initiator`, which stay empty until the features that use
+	 * them are added.
 	 *
 	 * @since 1.4.0
 	 */
-	const DETAIL_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'message', 'content_status' );
+	const DETAIL_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'message', 'attachments', 'content_status' );
 
 	/**
-	 * Columns that schema version 3 adds. `headers`, `initiator` and `attachments` are not filled yet.
+	 * Columns that schema version 3 adds. `headers` and `initiator` are not filled yet.
 	 *
 	 * @since 1.4.0
 	 */
@@ -99,6 +99,25 @@ class Log_Repository {
 	 * @since 1.4.0
 	 */
 	const ADDRESS_COLUMNS = array( 'recipient', 'cc', 'bcc', 'reply_to', 'from_address' );
+
+	/**
+	 * Copies of attachments, which are deleted with their entry.
+	 *
+	 * @since 1.4.0
+	 * @var Attachment_Store
+	 */
+	private $attachment_store;
+
+	/**
+	 * Constructor.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param Attachment_Store|null $attachment_store Optional. Store of attachment copies. Default a new one.
+	 */
+	public function __construct( ?Attachment_Store $attachment_store = null ) {
+		$this->attachment_store = $attachment_store ?? new Attachment_Store();
+	}
 
 	/**
 	 * Returns the full table name.
@@ -223,6 +242,23 @@ class Log_Repository {
 	 *                     `connection_id` and the columns of DETAIL_COLUMNS. Empty details are not stored.
 	 */
 	public function insert( array $entry ) {
+		$saved = $this->save( $entry );
+
+		// Without its column nothing would ever delete the copies.
+		if ( ! empty( $entry['attachments'] ) && ! isset( $saved['attachments'] ) ) {
+			$this->attachment_store->delete( $entry['attachments'] );
+		}
+	}
+
+	/**
+	 * Saves a log entry, with fewer columns when the table does not accept all of them.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $entry Entry, see insert().
+	 * @return array Column values that were saved, empty when the entry was not saved.
+	 */
+	private function save( array $entry ): array {
 		// Email sent before init, for example on plugins_loaded, arrives before the table is created.
 		// Once the table exists this only reads an autoloaded option.
 		$this->maybe_upgrade();
@@ -245,7 +281,7 @@ class Log_Repository {
 		}
 
 		if ( false !== $this->insert_row( $row ) ) {
-			return;
+			return $row;
 		}
 
 		if ( $this->table_exists() ) {
@@ -256,18 +292,18 @@ class Log_Repository {
 			$columns = $this->get_column_names();
 			$known   = array_intersect_key( $row, array_flip( $columns ) );
 
-			// The message is only kept with its status, which the export needs to show it.
+			// The message and attachments are only kept with their status, which the export needs to show them.
 			if ( ! in_array( 'message', $columns, true ) || ! in_array( 'content_status', $columns, true ) ) {
-				unset( $known['message'], $known['content_status'] );
+				unset( $known['message'], $known['attachments'], $known['content_status'] );
 			}
 
 			foreach ( array( $known, array_diff_key( $known, array_flip( self::DETAIL_COLUMNS ) ) ) as $attempt ) {
 				if ( false !== $this->insert_row( $attempt ) ) {
-					return;
+					return $attempt;
 				}
 			}
 
-			return;
+			return array();
 		}
 
 		// The table was removed after it was created, so it is created again, once.
@@ -275,14 +311,18 @@ class Log_Repository {
 		$this->maybe_upgrade();
 
 		if ( $this->table_exists() ) {
-			$this->insert_row( $row );
+			return false === $this->insert_row( $row ) ? array() : $row;
 		}
+
+		return array();
 	}
 
 	/**
 	 * Inserts a row of the log table.
 	 *
 	 * @since 1.3.0
+	 *
+	 * @phpstan-impure
 	 *
 	 * @param array $row Column values, all strings.
 	 * @return int|false Number of rows inserted, or false on error.
@@ -529,14 +569,27 @@ class Log_Repository {
 	}
 
 	/**
-	 * Deletes entries by ID.
+	 * Deletes entries by ID, with the copies of their attachments.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Also deletes the copies of attachments.
 	 *
 	 * @param int[] $ids Entry IDs.
 	 * @return int Number of deleted entries.
 	 */
 	public function delete( array $ids ): int {
+		return (int) $this->delete_entries( $ids );
+	}
+
+	/**
+	 * Deletes entries by ID, then the copies of their attachments.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $ids Entry IDs.
+	 * @return int|false Number of deleted entries, or false when the query failed.
+	 */
+	private function delete_entries( array $ids ) {
 		global $wpdb;
 
 		$ids = array_values( array_filter( array_map( 'absint', $ids ) ) );
@@ -546,9 +599,35 @@ class Log_Repository {
 
 		$table        = $this->get_table_name();
 		$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+		$attachments  = array();
+
+		if ( $this->has_attachments_column() ) {
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per ID.
+			$attachments = $wpdb->get_col( $wpdb->prepare( "SELECT attachments FROM {$table} WHERE id IN ({$placeholders}) AND attachments IS NOT NULL", $ids ) );
+		}
 
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per ID.
-		return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) );
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) );
+
+		// The files go last, so an entry that could not be deleted keeps them.
+		if ( ! is_int( $deleted ) ) {
+			return false;
+		}
+
+		array_map( array( $this->attachment_store, 'delete' ), $attachments );
+
+		return $deleted;
+	}
+
+	/**
+	 * Returns whether the table has the `attachments` column, which an unfinished upgrade can lack.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool Whether the column exists.
+	 */
+	private function has_attachments_column(): bool {
+		return in_array( 'attachments', $this->get_column_names(), true );
 	}
 
 	/**
@@ -603,6 +682,7 @@ class Log_Repository {
 	 * Deletes the entries that match a condition, one batch at a time.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Also deletes the copies of attachments.
 	 *
 	 * @param string $where Prepared SQL condition.
 	 * @param string $order Columns to order by. A fixed order keeps the batches safe under statement based replication.
@@ -613,6 +693,30 @@ class Log_Repository {
 
 		$table   = $this->get_table_name();
 		$deleted = 0;
+
+		if ( $this->has_attachments_column() ) {
+			// Entries with files are deleted by ID, so exactly the files of the deleted entries are removed. An
+			// email logged meanwhile is left alone by the queries below.
+			do {
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- See below.
+				$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE {$where} AND attachments IS NOT NULL ORDER BY {$order} LIMIT %d", self::PURGE_BATCH_SIZE ) );
+
+				if ( '' !== $wpdb->last_error ) {
+					return false;
+				}
+
+				$count = $this->delete_entries( $ids );
+
+				if ( false === $count ) {
+					return false;
+				}
+
+				$deleted += $count;
+				$more     = self::PURGE_BATCH_SIZE === count( $ids );
+			} while ( $more );
+
+			$where .= ' AND attachments IS NULL';
+		}
 
 		do {
 			// The condition is prepared by the caller and the order is a fixed string.

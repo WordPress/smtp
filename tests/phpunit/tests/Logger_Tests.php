@@ -5,6 +5,7 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Attachment_Store;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
@@ -12,9 +13,11 @@ use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Logger;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Test_Utils\Traits\With_Attachments;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
 class Logger_Tests extends WP_UnitTestCase {
+	use With_Attachments;
 	use With_Log_Table;
 
 	/**
@@ -47,6 +50,7 @@ class Logger_Tests extends WP_UnitTestCase {
 
 	public function tear_down() {
 		$GLOBALS['phpmailer'] = $this->original_phpmailer;
+		$this->delete_attachments();
 
 		parent::tear_down();
 	}
@@ -391,10 +395,126 @@ class Logger_Tests extends WP_UnitTestCase {
 		$this->assertNotSame( '', wp_check_invalid_utf8( $entry['message'] ) );
 	}
 
-	public function test_attachments_are_never_stored_with_the_content() {
+	public function test_attachments_are_not_stored_by_default_with_the_content() {
 		$this->log_with_content( 'all', 'sent', 'Body' );
 
 		$this->assertStringNotContainsString( 'secret.pdf', wp_json_encode( $this->get_logged_entries() ) );
+	}
+
+	private function log_with_attachment( string $content, string $attachments, string $status, string $message = 'Body' ): array {
+		update_option(
+			Log_Settings::OPTION,
+			array(
+				'content'     => $content,
+				'attachments' => $attachments,
+			)
+		);
+
+		$mail_data = array(
+			'to'          => array( 'a@example.org' ),
+			'subject'     => 'Hello',
+			'message'     => $message,
+			'attachments' => array( 'Invoice.txt' => $this->create_file( 'Invoice text' ) ),
+			'embeds'      => array( 'logo' => $this->create_file( 'Logo' ) ),
+		);
+
+		if ( 'failed' === $status ) {
+			$this->logger->log_failure( new WP_Error( 'wp_mail_failed', 'Could not connect.', $mail_data ) );
+		} else {
+			$this->logger->log_success( $mail_data );
+		}
+
+		$entries = $this->get_logged_entries();
+
+		return end( $entries );
+	}
+
+	/**
+	 * @dataProvider data_attachment_modes
+	 */
+	public function test_attachments_are_stored_by_both_settings( string $content, string $attachments, string $status, bool $stored ) {
+		$entry = $this->log_with_attachment( $content, $attachments, $status );
+
+		if ( ! $stored ) {
+			$this->assertNull( $entry['attachments'] );
+			$this->assertSame( array(), $this->get_stored_files() );
+			return;
+		}
+
+		$files = Attachment_Store::get_files( $entry['attachments'] );
+
+		$this->assertSame( array( 'Invoice.txt', 'logo' ), array( $files[0]['name'], $files[1]['cid'] ) );
+		$this->assertCount( 2, $this->get_stored_files() );
+	}
+
+	public function data_attachment_modes(): array {
+		return array(
+			'all, sent'                 => array( 'all', 'all', 'sent', true ),
+			'all, failed'               => array( 'all', 'all', 'failed', true ),
+			'failed only, sent'         => array( 'all', 'failed', 'sent', false ),
+			'failed only, failed'       => array( 'all', 'failed', 'failed', true ),
+			'off'                       => array( 'all', 'off', 'failed', false ),
+			'content off'               => array( 'off', 'all', 'failed', false ),
+			'content failed only, sent' => array( 'failed', 'all', 'sent', false ),
+		);
+	}
+
+	public function test_attachments_of_a_protected_email_are_never_stored() {
+		$entry = $this->log_with_attachment( 'all', 'all', 'sent', 'https://example.org/wp-login.php?action=rp&key=abc&login=jane' );
+
+		$this->assertSame( 'protected', $entry['content_status'] );
+		$this->assertNull( $entry['attachments'] );
+		$this->assertSame( array(), $this->get_stored_files() );
+	}
+
+	public function test_store_content_filter_keeps_the_attachments_out_too() {
+		add_filter( 'smtp_log_store_content', '__return_false' );
+
+		$this->assertNull( $this->log_with_attachment( 'all', 'all', 'sent' )['attachments'] );
+		$this->assertSame( array(), $this->get_stored_files() );
+	}
+
+	public function test_attachments_of_a_real_email_are_stored() {
+		update_option(
+			Log_Settings::OPTION,
+			array(
+				'content'     => 'all',
+				'attachments' => 'all',
+			)
+		);
+		$this->logger->add_hooks();
+		reset_phpmailer_instance();
+
+		$file = $this->create_file( 'Report text' );
+		wp_mail( 'a@example.org', 'Hello', 'Body', '', $file, array( 'logo' => $this->create_file( 'Logo' ) ) );
+
+		$entries = $this->get_logged_entries();
+		$entry   = end( $entries );
+		$files   = Attachment_Store::get_files( (string) $entry['attachments'] );
+
+		$this->assertSame( wp_basename( $file ), $files[0]['name'] );
+		$this->assertStringEqualsFile( ( new Attachment_Store() )->get_folder() . $files[0]['file'], 'Report text' );
+
+		// WordPress 6.9 added embedded images.
+		if ( ( new ReflectionFunction( 'wp_mail' ) )->getNumberOfParameters() > 5 ) {
+			$this->assertSame( 'logo', $files[1]['cid'] );
+		}
+	}
+
+	public function test_purge_deletes_the_files_of_old_entries() {
+		global $wpdb;
+
+		$this->log_with_attachment( 'all', 'all', 'sent' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update( ( new Log_Repository() )->get_table_name(), array( 'created_at' => gmdate( 'Y-m-d H:i:s', time() - 40 * DAY_IN_SECONDS ) ), array( 'status' => 'sent' ) );
+		$this->log_with_attachment( 'all', 'all', 'failed' );
+
+		$this->assertCount( 4, $this->get_stored_files() );
+
+		$this->logger->purge();
+
+		$this->assertCount( 1, $this->get_logged_entries() );
+		$this->assertCount( 2, $this->get_stored_files() );
 	}
 
 	public function test_logging_can_be_disabled_with_a_filter() {

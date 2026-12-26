@@ -10,8 +10,8 @@ namespace WordPress\SMTP;
 /**
  * Records the outcome of every email sent through `wp_mail()`.
  *
- * Only metadata is stored, plus the message body when the Store email content setting asks for it. Emails with
- * a login link never have their body stored. Attachments are never logged.
+ * Only metadata is stored, plus the message body and the attachments when the Store email content and Store
+ * email attachments settings ask for them. Emails with a login link never have either stored.
  *
  * @since 1.2.0
  */
@@ -57,22 +57,32 @@ class Logger {
 	private $protected_emails;
 
 	/**
+	 * Keeps copies of attachments.
+	 *
+	 * @since 1.4.0
+	 * @var Attachment_Store
+	 */
+	private $attachment_store;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added the `$settings` parameter.
-	 * @since 1.4.0 Added the `$protected_emails` parameter.
+	 * @since 1.4.0 Added the `$protected_emails` and `$attachment_store` parameters.
 	 *
 	 * @param Log_Repository        $repository       Log repository.
 	 * @param Delivery_Tracker      $tracker          Delivery tracker.
 	 * @param Log_Settings|null     $settings         Optional. Log settings. Default the stored settings.
 	 * @param Protected_Emails|null $protected_emails Optional. Detector of protected emails. Default a new one.
+	 * @param Attachment_Store|null $attachment_store Optional. Store of attachment copies. Default a new one.
 	 */
-	public function __construct( Log_Repository $repository, Delivery_Tracker $tracker, ?Log_Settings $settings = null, ?Protected_Emails $protected_emails = null ) {
+	public function __construct( Log_Repository $repository, Delivery_Tracker $tracker, ?Log_Settings $settings = null, ?Protected_Emails $protected_emails = null, ?Attachment_Store $attachment_store = null ) {
 		$this->repository       = $repository;
 		$this->tracker          = $tracker;
 		$this->settings         = $settings ?? new Log_Settings();
 		$this->protected_emails = $protected_emails ?? new Protected_Emails();
+		$this->attachment_store = $attachment_store ?? new Attachment_Store();
 	}
 
 	/**
@@ -186,17 +196,17 @@ class Logger {
 	}
 
 	/**
-	 * Returns the message body to store and its status, by the Store email content setting.
+	 * Returns the message body and attachments to store and the content status, by the content settings.
 	 *
 	 * Nothing is stored when the setting is off, and the status stays empty. An email with a login link,
-	 * or one the `smtp_log_store_content` filter refuses, is logged without its body and marked protected,
+	 * or one the `smtp_log_store_content` filter refuses, is logged without its body and attachments and marked protected,
 	 * whatever the setting says.
 	 *
 	 * @since 1.4.0
 	 *
 	 * @param string $status    Either `sent` or `failed`.
 	 * @param array  $mail_data Email data.
-	 * @return array Entry columns `message` and `content_status`, or an empty array.
+	 * @return array Entry columns `message`, `attachments` and `content_status`, or an empty array.
 	 */
 	private function get_content( string $status, array $mail_data ): array {
 		$mode = $this->settings->get_content_mode();
@@ -208,16 +218,16 @@ class Logger {
 		$message = isset( $mail_data['message'] ) && is_string( $mail_data['message'] ) ? $mail_data['message'] : '';
 
 		/**
-		 * Filters whether the message body of an email is stored in the log.
+		 * Filters whether the message body and the attachments of an email are stored in the log.
 		 *
 		 * Only runs when the Store email content setting would store this email. Return false for emails
 		 * that hold a secret, such as the one-time sign-in link of a plugin. The email is still logged,
-		 * without its body, and marked "content not stored". WordPress emails with a login link (password
+		 * without them, and marked "content not stored". WordPress emails with a login link (password
 		 * reset, new user, email change) are never stored, and this filter cannot change that.
 		 *
 		 * @since 1.4.0
 		 *
-		 * @param bool   $store     Whether to store the body. Default true.
+		 * @param bool   $store     Whether to store the content. Default true.
 		 * @param array  $mail_data Email data with `to`, `subject`, `message`, `headers` and `attachments`.
 		 * @param string $status    Either `sent` or `failed`.
 		 */
@@ -227,8 +237,29 @@ class Logger {
 
 		return array(
 			'message'        => $this->scrub_utf8( $message ),
+			'attachments'    => $this->store_attachments( $status, $mail_data ),
 			'content_status' => Log_Repository::CONTENT_STORED,
 		);
+	}
+
+	/**
+	 * Copies the attachments of an email whose body is stored, by the Store email attachments setting.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $status    Either `sent` or `failed`.
+	 * @param array  $mail_data Email data.
+	 * @return string Value of the `attachments` column, empty when nothing is stored.
+	 */
+	private function store_attachments( string $status, array $mail_data ): string {
+		$mode = $this->settings->get_attachments_mode();
+
+		if ( Log_Settings::CONTENT_OFF === $mode || ( Log_Settings::CONTENT_FAILED === $mode && 'failed' !== $status ) ) {
+			return '';
+		}
+
+		// WordPress 6.9 added the embedded images.
+		return $this->attachment_store->store( $mail_data['attachments'] ?? array(), $mail_data['embeds'] ?? array() );
 	}
 
 	/**

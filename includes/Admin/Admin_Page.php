@@ -601,10 +601,10 @@ class Admin_Page {
 	}
 
 	/**
-	 * Renders the form that sets how long log entries are kept and whether the message body is stored.
+	 * Renders the form that sets how long log entries are kept and whether the message body and attachments are stored.
 	 *
 	 * @since 1.3.0
-	 * @since 1.4.0 Added the Store email content field.
+	 * @since 1.4.0 Added the Store email content and Store email attachments fields.
 	 */
 	private function render_retention_form() {
 		$locked     = $this->log_settings->is_locked();
@@ -659,76 +659,143 @@ class Admin_Page {
 				}
 				?>
 			</p>
-			<?php $this->render_content_field( $locked ); ?>
+			<?php $this->render_content_fields( $locked ); ?>
 		</form>
 		<?php
 	}
 
 	/**
-	 * Returns what the log stores, by the Store email content setting.
+	 * Returns what the log stores, by the Store email content and Store email attachments settings.
 	 *
 	 * @since 1.4.0
 	 *
-	 * @return string Sentence shown on the Email log tab.
+	 * @return string Sentences shown on the Email log tab.
 	 */
 	private function get_log_storage_text(): string {
 		switch ( $this->log_settings->get_content_mode() ) {
 			case Log_Settings::CONTENT_ALL:
-				return __( 'The metadata and the message body of every email are logged. Attachments are never stored.', 'smtp' );
+				$content = __( 'The metadata and the message body of every email are logged.', 'smtp' );
+				break;
 			case Log_Settings::CONTENT_FAILED:
-				return __( 'The metadata of every email and the message body of failed emails are logged. Attachments are never stored.', 'smtp' );
+				$content = __( 'The metadata of every email and the message body of failed emails are logged.', 'smtp' );
+				break;
 			default:
 				return __( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' );
 		}
+
+		switch ( $this->log_settings->get_attachments_mode() ) {
+			case Log_Settings::CONTENT_ALL:
+				$attachments = __( 'The attachments of every email are stored too.', 'smtp' );
+				break;
+			case Log_Settings::CONTENT_FAILED:
+				$attachments = __( 'The attachments of failed emails are stored too.', 'smtp' );
+				break;
+			default:
+				$attachments = __( 'Attachments are never stored.', 'smtp' );
+		}
+
+		return $content . ' ' . $attachments;
 	}
 
 	/**
-	 * Renders the Store email content field of the log settings form.
+	 * Renders the Store email content and Store email attachments fields of the log settings form.
 	 *
 	 * @since 1.4.0
 	 *
 	 * @param bool $retention_locked Whether the retention is locked, which hides the Save button of its field.
 	 */
-	private function render_content_field( bool $retention_locked ) {
-		$locked  = $this->log_settings->is_content_locked();
-		$mode    = $this->log_settings->get_content_mode();
-		$choices = array(
+	private function render_content_fields( bool $retention_locked ) {
+		$content_locked     = $this->log_settings->is_content_locked();
+		$content_mode       = $this->log_settings->get_content_mode();
+		$attachments_locked = $this->log_settings->is_attachments_locked();
+		$content_off        = Log_Settings::CONTENT_OFF === $content_mode;
+		$choices            = array(
 			Log_Settings::CONTENT_OFF    => __( 'Off', 'smtp' ),
 			Log_Settings::CONTENT_FAILED => __( 'Failed emails only', 'smtp' ),
 			Log_Settings::CONTENT_ALL    => __( 'All emails', 'smtp' ),
 		);
+
+		$this->render_mode_field(
+			'content',
+			__( 'Store email content', 'smtp' ),
+			$choices,
+			$content_mode,
+			$content_locked ? Log_Settings::CONTENT_CONSTANT : '',
+			$content_locked,
+			$retention_locked,
+			__( 'The message of an email can hold personal data. Entries keep it until they are deleted, and large emails make the log table grow. Emails with a login link or a link to the login page, like a password reset, are never stored, and neither are multisite welcome emails with a new password.', 'smtp' )
+		);
+
+		// Attachments never cover more emails than the content, so the broader choices are left out.
+		if ( Log_Settings::CONTENT_FAILED === $content_mode ) {
+			unset( $choices[ Log_Settings::CONTENT_ALL ] );
+		}
+
+		$description = __( 'Keeps a copy of the attached files in a protected folder in uploads, only for emails whose content is stored. The files can hold personal data, and they use disk space until their log entry is deleted.', 'smtp' );
+		if ( $content_off ) {
+			$description .= ' ' . __( 'To use it, switch on Store email content and save first.', 'smtp' );
+		}
+
+		$this->render_mode_field(
+			'attachments',
+			__( 'Store email attachments', 'smtp' ),
+			$choices,
+			$this->log_settings->get_attachments_mode(),
+			$attachments_locked ? Log_Settings::ATTACHMENTS_CONSTANT : '',
+			$attachments_locked || $content_off,
+			$retention_locked && $content_locked,
+			$description
+		);
+	}
+
+	/**
+	 * Renders a select of the log settings form that picks the emails something is stored for.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string   $key         Key in the log settings.
+	 * @param string   $label       Field label.
+	 * @param string[] $choices     Labels keyed by mode.
+	 * @param string   $mode        Current mode.
+	 * @param string   $constant    Name of the constant that defines the mode, or an empty string.
+	 * @param bool     $disabled    Whether the field can not be changed.
+	 * @param bool     $needs_save  Whether the fields above have no Save button.
+	 * @param string   $description Field description.
+	 */
+	private function render_mode_field( string $key, string $label, array $choices, string $mode, string $constant, bool $disabled, bool $needs_save, string $description ) {
+		$id = 'smtp-log-' . $key;
 		?>
 		<p>
-			<label for="smtp-log-content"><?php esc_html_e( 'Store email content', 'smtp' ); ?></label>
+			<label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $label ); ?></label>
 			<select
-				id="smtp-log-content"
-				name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[content]"
-				aria-describedby="smtp-log-content-description"
-				<?php disabled( $locked ); ?>
+				id="<?php echo esc_attr( $id ); ?>"
+				name="<?php echo esc_attr( Log_Settings::OPTION . '[' . $key . ']' ); ?>"
+				aria-describedby="<?php echo esc_attr( $id ); ?>-description"
+				<?php disabled( $disabled ); ?>
 			>
-				<?php foreach ( $choices as $value => $label ) : ?>
-					<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $mode, $value ); ?>><?php echo esc_html( $label ); ?></option>
+				<?php foreach ( $choices as $value => $choice ) : ?>
+					<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $mode, $value ); ?>><?php echo esc_html( $choice ); ?></option>
 				<?php endforeach; ?>
 			</select>
-			<?php if ( ! $locked && $retention_locked ) : ?>
+			<?php if ( ! $disabled && $needs_save ) : ?>
 				<?php submit_button( __( 'Save', 'smtp' ), 'secondary', 'submit', false ); ?>
 			<?php endif; ?>
 		</p>
-		<p class="description" id="smtp-log-content-description">
+		<p class="description" id="<?php echo esc_attr( $id ); ?>-description">
 			<?php
-			if ( $locked ) {
+			if ( '' !== $constant ) {
 				echo wp_kses(
 					sprintf(
 						/* translators: %s: PHP constant name */
 						__( 'Defined by the %s constant.', 'smtp' ),
-						'<code>' . esc_html( Log_Settings::CONTENT_CONSTANT ) . '</code>'
+						'<code>' . esc_html( $constant ) . '</code>'
 					),
 					array( 'code' => array() )
 				);
 				echo ' ';
 			}
 
-			esc_html_e( 'The message of an email can hold personal data. Entries keep it until they are deleted, and large emails make the log table grow. Emails with a login link or a link to the login page, like a password reset, are never stored, and neither are multisite welcome emails with a new password.', 'smtp' );
+			echo esc_html( $description );
 			?>
 		</p>
 		<?php

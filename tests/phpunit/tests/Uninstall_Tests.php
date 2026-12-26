@@ -5,6 +5,7 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Attachment_Store;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Alerts\Alert_Dispatcher;
 use WordPress\SMTP\Alerts\Alert_Settings;
@@ -15,9 +16,11 @@ use WordPress\SMTP\Migration;
 use WordPress\SMTP\Plugin_Main;
 use WordPress\SMTP\Providers\Microsoft;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Test_Utils\Traits\With_Attachments;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
 class Uninstall_Tests extends WP_UnitTestCase {
+	use With_Attachments;
 	use With_Log_Table;
 
 	private function run_uninstall() {
@@ -26,6 +29,18 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		}
 
 		require TESTS_PLUGIN_DIR . '/uninstall.php';
+	}
+
+	public function test_uninstall_removes_the_stored_attachments() {
+		$store = new Attachment_Store();
+		$store->store( array( $this->create_file( 'Hello' ) ) );
+		$this->assertDirectoryExists( $store->get_folder() );
+
+		$this->run_uninstall();
+		$folder_is_gone = ! file_exists( $store->get_folder() );
+		$this->delete_attachments();
+
+		$this->assertTrue( $folder_is_gone );
 	}
 
 	public function test_uninstall_removes_options_cron_and_table() {

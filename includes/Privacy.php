@@ -200,6 +200,15 @@ class Privacy {
 				);
 			}
 
+			// Only the names: the copies are not public, and their location must stay secret.
+			$names = $received ? array_filter( array_column( Attachment_Store::get_files( (string) ( $entry['attachments'] ?? '' ) ), 'name' ), 'is_string' ) : array();
+			if ( array() !== $names ) {
+				$rows[] = array(
+					'name'  => __( 'Attachments', 'smtp' ),
+					'value' => implode( ', ', $names ),
+				);
+			}
+
 			$data[] = array(
 				'group_id'    => 'smtp-email-log',
 				'group_label' => __( 'Email log', 'smtp' ),
@@ -265,16 +274,31 @@ class Privacy {
 
 		switch ( $this->settings->get_content_mode() ) {
 			case Log_Settings::CONTENT_ALL:
-				$content = __( 'The message content of every email is stored too, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' );
+				$content = __( 'The message content of every email is stored too, except emails with a login link, such as a password reset.', 'smtp' );
 				break;
 			case Log_Settings::CONTENT_FAILED:
-				$content = __( 'The message content of emails that fail to send is stored too, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' );
+				$content = __( 'The message content of emails that fail to send is stored too, except emails with a login link, such as a password reset.', 'smtp' );
 				break;
 			default:
-				$content = __( 'The message content and attachments are not stored. If message content was stored earlier, it stays until its log entry is deleted.', 'smtp' );
+				$content = __( 'The message content and attachments are not stored.', 'smtp' );
 		}
 
 		$text .= ' ' . $content;
+
+		if ( Log_Settings::CONTENT_OFF !== $this->settings->get_content_mode() ) {
+			switch ( $this->settings->get_attachments_mode() ) {
+				case Log_Settings::CONTENT_ALL:
+					$text .= ' ' . __( 'A copy of the files attached to these emails is stored on this site.', 'smtp' );
+					break;
+				case Log_Settings::CONTENT_FAILED:
+					$text .= ' ' . __( 'A copy of the files attached to the emails that fail to send is stored on this site.', 'smtp' );
+					break;
+				default:
+					$text .= ' ' . __( 'Attachments are not stored.', 'smtp' );
+			}
+		}
+
+		$text .= ' ' . __( 'Message content and attachments stored earlier stay until their log entry is deleted.', 'smtp' );
 
 		if ( $days > 0 ) {
 			$text .= "\n\n" . sprintf(

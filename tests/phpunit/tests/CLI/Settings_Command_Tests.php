@@ -315,6 +315,43 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( $before, get_option( Log_Settings::OPTION ) );
 	}
 
+	public function test_set_saves_the_attachments_mode_with_the_content_mode() {
+		$this->run_set( array( 'log_attachments=failed', 'log_content=all' ) );
+
+		$this->assertSame(
+			array(
+				'content'     => 'all',
+				'attachments' => 'failed',
+			),
+			get_option( Log_Settings::OPTION )
+		);
+	}
+
+	/**
+	 * @dataProvider data_invalid_attachments_modes
+	 */
+	public function test_set_rejects_an_attachments_mode( array $args, string $error ) {
+		$this->assert_set_fails( $args, $error );
+		$this->assertFalse( get_option( Log_Settings::OPTION ) );
+	}
+
+	public function data_invalid_attachments_modes(): array {
+		return array(
+			'unknown'              => array( array( 'log_content=all', 'log_attachments=yes' ), 'Invalid value for "log_attachments"' ),
+			'content is off'       => array( array( 'log_attachments=failed' ), 'cannot cover more emails than "log_content"' ),
+			'broader than content' => array( array( 'log_content=failed', 'log_attachments=all' ), 'cannot cover more emails than "log_content"' ),
+		);
+	}
+
+	public function test_set_rejects_an_attachments_mode_defined_by_a_constant() {
+		define( 'SMTP_TESTS_CLI_ATTACHMENTS_LOCKED', 'off' );
+
+		$this->expectException( RuntimeException::class );
+		$this->expectExceptionMessage( Log_Settings::ATTACHMENTS_CONSTANT );
+
+		( new Settings_Command( $this->settings, new Provider_Registry(), null, new Log_Settings( Log_Settings::RETENTION_CONSTANT, Log_Settings::CONTENT_CONSTANT, 'SMTP_TESTS_CLI_ATTACHMENTS_LOCKED' ) ) )->set( array( 'log_content=all', 'log_attachments=all' ) );
+	}
+
 	public function test_set_rejects_an_unknown_provider() {
 		$this->assert_set_fails( array( 'provider=nope' ), 'Unknown provider "nope"' );
 	}

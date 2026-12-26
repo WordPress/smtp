@@ -7,6 +7,7 @@
 
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Settings;
+use WordPress\SMTP\Attachment_Store;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Log_Repository;
@@ -15,9 +16,11 @@ use WordPress\SMTP\Privacy;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Alerts\Fake_Channel;
+use WordPress\SMTP\Test_Utils\Traits\With_Attachments;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
 class Privacy_Tests extends WP_UnitTestCase {
+	use With_Attachments;
 	use With_Log_Table;
 
 	/**
@@ -529,5 +532,61 @@ class Privacy_Tests extends WP_UnitTestCase {
 
 		$names = wp_list_pluck( WP_Privacy_Policy_Content::get_suggested_policy_text(), 'plugin_name' );
 		$this->assertContains( 'SMTP', $names );
+	}
+
+	private function insert_with_attachment() {
+		$this->repository->insert(
+			array(
+				'recipient'      => 'jane@example.org',
+				'from_address'   => 'owner@example.org',
+				'subject'        => 'Hello',
+				'status'         => 'sent',
+				'error'          => '',
+				'provider'       => 'smtp',
+				'message'        => 'Body',
+				'content_status' => 'stored',
+				'attachments'    => ( new Attachment_Store() )->store( array( 'Bill.pdf' => $this->create_file( 'Bill' ) ) ),
+			)
+		);
+	}
+
+	public function test_export_names_the_attachments_without_their_location() {
+		$this->insert_with_attachment();
+
+		$export = $this->privacy->export( 'jane@example.org' );
+		$values = wp_list_pluck( $export['data'][0]['data'], 'value', 'name' );
+		$copy   = wp_basename( $this->get_stored_files()[0] );
+		$sender = wp_list_pluck( $this->privacy->export( 'owner@example.org' )['data'][0]['data'], 'value', 'name' );
+		$this->delete_attachments();
+
+		$this->assertSame( 'Bill.pdf', $values['Attachments'] );
+		$this->assertStringNotContainsString( $copy, wp_json_encode( $export ) );
+		$this->assertArrayNotHasKey( 'Attachments', $sender );
+	}
+
+	public function test_erase_deletes_the_stored_attachments() {
+		$this->insert_with_attachment();
+		$this->privacy->erase( 'jane@example.org' );
+
+		$left = $this->get_stored_files();
+		$this->delete_attachments();
+
+		$this->assertSame( array(), $left );
+	}
+
+	public function test_policy_text_says_when_attachments_are_stored() {
+		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+		$this->assertStringContainsString( 'Attachments are not stored.', $this->privacy->get_policy_text() );
+
+		update_option(
+			Log_Settings::OPTION,
+			array(
+				'content'     => 'all',
+				'attachments' => 'failed',
+			)
+		);
+		$text = $this->privacy->get_policy_text();
+		$this->assertStringContainsString( 'files attached to the emails that fail to send', $text );
+		$this->assertStringNotContainsString( 'Attachments are not stored.', $text );
 	}
 }
