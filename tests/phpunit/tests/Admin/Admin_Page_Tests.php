@@ -836,6 +836,28 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Same as From', $html );
 	}
 
+	public function test_the_sender_of_the_test_tab_is_a_data_table() {
+		set_transient(
+			'smtp_send_test_' . get_current_user_id(),
+			array(
+				'success'     => true,
+				'to'          => 'to@example.org',
+				'error'       => '',
+				'debug'       => '',
+				'provider'    => 'smtp',
+				'from'        => 'team@example.com',
+				'reply_to'    => '',
+				'return_path' => '',
+			),
+			60
+		);
+
+		$html = $this->render( 'test' );
+
+		$this->assertMatchesRegularExpression( '/<h2 id="smtp-test-sender">Sender<\/h2>\s*<table class="widefat striped" aria-labelledby="smtp-test-sender"/', $html );
+		$this->assertStringContainsString( '<th scope="row">From</th>', $html );
+	}
+
 	public function test_the_test_tab_handles_a_result_without_the_sender() {
 		set_transient(
 			'smtp_send_test_' . get_current_user_id(),

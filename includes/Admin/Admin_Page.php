@@ -636,8 +636,9 @@ class Admin_Page {
 				</div>
 			<?php endif; ?>
 			<?php if ( ! empty( $result['from'] ) ) : ?>
-				<h2><?php esc_html_e( 'Sender', 'smtp' ); ?></h2>
-				<table class="widefat striped" role="presentation" style="max-width: 40em;">
+				<h2 id="smtp-test-sender"><?php esc_html_e( 'Sender', 'smtp' ); ?></h2>
+				<?php // A data table: each row header names the value next to it. ?>
+				<table class="widefat striped" aria-labelledby="smtp-test-sender" style="max-width: 40em;">
 					<tbody>
 						<tr>
 							<th scope="row"><?php esc_html_e( 'From', 'smtp' ); ?></th>
