@@ -52,7 +52,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		unset( $_GET['tab'], $_GET['status'], $GLOBALS['title'] );
+		unset( $_GET['tab'], $_GET['status'], $_GET['s'], $_REQUEST['s'], $GLOBALS['title'] );
 
 		parent::tear_down();
 	}
@@ -537,6 +537,57 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'No emails logged yet.', $html );
 		$this->assertStringContainsString( 'never stored', $html );
+	}
+
+	public function test_the_log_tab_shows_the_search_form() {
+		$this->log_entry_from( 'smtp' );
+
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'id="smtp-log-search-input"', $html );
+		$this->assertStringContainsString( 'name="s"', $html );
+		$this->assertStringContainsString( 'name="page" value="smtp"', $html );
+		$this->assertStringContainsString( 'name="tab" value="log"', $html );
+		$this->assertStringNotContainsString( 'name="status"', $html );
+	}
+
+	public function test_the_search_form_keeps_the_status_filter() {
+		$this->log_entry_from( 'smtp' );
+		$_GET['status'] = 'sent';
+
+		$this->assertStringContainsString( 'name="status" value="sent"', $this->render( 'log' ) );
+	}
+
+	public function test_the_search_form_ignores_an_unknown_status_filter() {
+		$this->log_entry_from( 'smtp' );
+		$_GET['status'] = 'bogus';
+
+		$this->assertStringNotContainsString( 'name="status"', $this->render( 'log' ) );
+	}
+
+	public function test_the_search_field_shows_the_current_search_escaped() {
+		$this->log_entry_from( 'smtp' );
+		$search        = '" onfocus="alert(1)';
+		$_GET['s']     = $search;
+		$_REQUEST['s'] = $search;
+
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'value="&quot; onfocus=&quot;alert(1)"', $html );
+		$this->assertStringNotContainsString( 'onfocus="alert(1)"', $html );
+	}
+
+	public function test_the_search_field_keeps_a_bracketed_address() {
+		$this->log_entry_from( 'smtp' );
+		$search        = 'Bob <bob@example.net>';
+		$_GET['s']     = $search;
+		$_REQUEST['s'] = $search;
+
+		$this->assertStringContainsString( 'value="Bob &lt;bob@example.net&gt;"', $this->render( 'log' ) );
+	}
+
+	public function test_the_other_tabs_have_no_search_form() {
+		$this->assertStringNotContainsString( 'smtp-log-search-input', $this->render( 'settings' ) );
 	}
 
 	public function test_the_log_tab_has_a_retention_form() {

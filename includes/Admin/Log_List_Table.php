@@ -215,7 +215,7 @@ class Log_List_Table extends \WP_List_Table {
 				esc_url( '' === $status ? $base : add_query_arg( 'status', $status, $base ) ),
 				$status === $current ? ' class="current" aria-current="page"' : '',
 				esc_html( $label ),
-				$this->repository->count( $status )
+				$this->repository->count( array( 'status' => $status ) )
 			);
 		}
 
@@ -223,20 +223,33 @@ class Log_List_Table extends \WP_List_Table {
 	}
 
 	/**
-	 * Loads the entries for the current page, status filter and sort order.
+	 * Loads the entries for the current page.
 	 *
 	 * @since 1.2.0
-	 * @since 1.4.0 Loads the requested sort order and marks the Date and Status columns as sortable.
+	 * @since 1.4.0 Loads the entries that match the search from the request, in the requested sort order.
 	 */
 	public function prepare_items() {
-		$status  = $this->get_current_status();
-		$orderby = $this->get_current_orderby();
-		$order   = $this->get_current_order();
-		$total   = $this->repository->count( $status );
-		$paged   = $this->get_pagenum();
+		$status = $this->get_current_status();
+		$search = $this->get_current_search();
+		$total  = $this->repository->count(
+			array(
+				'status' => $status,
+				'search' => $search,
+			)
+		);
+		$paged  = $this->get_pagenum();
 
 		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns(), 'created_at' );
-		$this->items           = $this->repository->get_items( $status, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE, $orderby, $order );
+		$this->items           = $this->repository->get_items(
+			array(
+				'status'   => $status,
+				'search'   => $search,
+				'orderby'  => $this->get_current_orderby(),
+				'order'    => $this->get_current_order(),
+				'per_page' => self::PER_PAGE,
+				'offset'   => ( $paged - 1 ) * self::PER_PAGE,
+			)
+		);
 
 		$this->set_pagination_args(
 			array(
@@ -279,8 +292,14 @@ class Log_List_Table extends \WP_List_Table {
 	 * Message shown when there are no entries.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the message for a search that matches no entry.
 	 */
 	public function no_items() {
+		if ( '' !== $this->get_current_search() ) {
+			esc_html_e( 'No emails match your search.', 'smtp' );
+			return;
+		}
+
 		esc_html_e( 'No emails logged yet.', 'smtp' );
 	}
 
@@ -388,14 +407,35 @@ class Log_List_Table extends \WP_List_Table {
 	 * Returns the status filter from the request.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Made public, so the search form can keep the filter.
 	 *
 	 * @return string `sent`, `failed` or an empty string.
 	 */
-	private function get_current_status(): string {
+	public function get_current_status(): string {
 		// Read-only filter parameter, no state is changed.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
+		$status = isset( $_GET['status'] ) && is_string( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
 
 		return in_array( $status, array( 'sent', 'failed' ), true ) ? $status : '';
+	}
+
+	/**
+	 * Returns the search from the request.
+	 *
+	 * The text is kept as typed. `sanitize_text_field()` would drop a display name in angle
+	 * brackets and text that looks percent-encoded, and the recipient column stores addresses as
+	 * `Name <email>`. The value is escaped where it is printed and bound with `prepare()` in
+	 * the query.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string Search text, or an empty string when there is none.
+	 */
+	private function get_current_search(): string {
+		// Read-only filter parameter, no state is changed.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Escaped on output and prepared in the query.
+		$search = isset( $_GET['s'] ) && is_string( $_GET['s'] ) ? wp_check_invalid_utf8( wp_unslash( $_GET['s'] ) ) : '';
+
+		return trim( $search );
 	}
 }

@@ -194,48 +194,60 @@ class Log_Repository {
 	 * Returns a page of log entries, sorted by date or status.
 	 *
 	 * @since 1.2.0
-	 * @since 1.4.0 Added the `$orderby` and `$order` arguments.
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status   Status to filter by, or an empty string for all.
-	 * @param int    $per_page Entries per page.
-	 * @param int    $offset   Offset.
-	 * @param string $orderby  Optional. Column to sort by: `created_at` or `status`. Default `created_at`.
-	 * @param string $order    Optional. Sort direction: `asc` or `desc`. Default `desc`.
+	 * @param array $args {
+	 *     Query arguments.
+	 *
+	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
+	 *     @type string $search   Optional. Text to look for in the recipient, subject and error columns.
+	 *     @type string $orderby  Optional. Column to sort by: `created_at` or `status`. Default `created_at`.
+	 *     @type string $order    Optional. Sort direction: `asc` or `desc`. Default `desc`.
+	 *     @type int    $per_page Optional. Entries per page. Default 20.
+	 *     @type int    $offset   Optional. Offset. Default 0.
+	 * }
 	 * @return array[] Entries.
 	 */
-	public function get_items( string $status, int $per_page, int $offset, string $orderby = 'created_at', string $order = 'desc' ): array {
+	public function get_items( array $args = array() ): array {
 		global $wpdb;
 
+		$args = wp_parse_args(
+			$args,
+			array(
+				'orderby'  => 'created_at',
+				'order'    => 'desc',
+				'per_page' => 20,
+				'offset'   => 0,
+			)
+		);
+
 		// An unknown column means newest first, whatever the direction says.
-		if ( ! in_array( $orderby, array( 'created_at', 'status' ), true ) ) {
-			$orderby = 'created_at';
-			$order   = 'desc';
+		if ( ! in_array( $args['orderby'], array( 'created_at', 'status' ), true ) ) {
+			$args['orderby'] = 'created_at';
+			$args['order']   = 'desc';
 		}
 
-		$table     = $this->get_table_name();
-		$direction = 'asc' === strtolower( $order ) ? 'ASC' : 'DESC';
+		$direction = 'asc' === strtolower( (string) $args['order'] ) ? 'ASC' : 'DESC';
 
 		// The ID keeps pages deterministic when two entries share a timestamp or status.
-		$order_by = 'status' === $orderby
+		$order_by = 'status' === $args['orderby']
 			? "status {$direction}, created_at DESC, id DESC"
 			: "created_at {$direction}, id {$direction}";
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} WHERE status = %s ORDER BY {$order_by} LIMIT %d OFFSET %d",
-				$status,
-				$per_page,
-				$offset
-			);
-		} else {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} ORDER BY {$order_by} LIMIT %d OFFSET %d",
-				$per_page,
-				$offset
-			);
-		}
+		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $args );
 
-		$items = $wpdb->get_results( $query, ARRAY_A );
+		$values[] = (int) $args['per_page'];
+		$values[] = (int) $args['offset'];
+
+		$items = $wpdb->get_results(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per filter value, plus limit and offset.
+			$wpdb->prepare(
+				"SELECT * FROM {$table}{$where} ORDER BY {$order_by} LIMIT %d OFFSET %d",
+				$values
+			),
+			ARRAY_A
+		);
 
 		return is_array( $items ) ? $items : array();
 	}
@@ -244,22 +256,65 @@ class Log_Repository {
 	 * Counts log entries.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status Status to filter by, or an empty string for all.
+	 * @param array $args Optional. `status` and `search`, see get_items().
 	 * @return int Number of entries.
 	 */
-	public function count( string $status = '' ): int {
+	public function count( array $args = array() ): int {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $args );
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE status = %s", $status );
-		} else {
-			$query = "SELECT COUNT(*) FROM {$table}";
+		$query = "SELECT COUNT(*) FROM {$table}{$where}";
+
+		if ( array() !== $values ) {
+			$query = $wpdb->prepare( $query, $values );
 		}
 
 		return (int) $wpdb->get_var( $query );
+	}
+
+	/**
+	 * Returns the WHERE clause of a query, with the values for its placeholders.
+	 *
+	 * The search matches the text anywhere in the recipient, the subject and the error, so a
+	 * partial address or subject is enough. `esc_like()` keeps `%` and `_` typed by the user
+	 * literal instead of turning them into wildcards.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $args Query arguments, see get_items().
+	 * @return array{0: string, 1: string[]} Clause with its leading `WHERE` (empty when nothing is filtered), and the values.
+	 */
+	private function get_where( array $args ): array {
+		global $wpdb;
+
+		$status = (string) ( $args['status'] ?? '' );
+		$search = (string) ( $args['search'] ?? '' );
+
+		$conditions = array();
+		$values     = array();
+
+		if ( '' !== $status ) {
+			$conditions[] = 'status = %s';
+			$values[]     = $status;
+		}
+
+		if ( '' !== $search ) {
+			$like         = '%' . $wpdb->esc_like( $search ) . '%';
+			$conditions[] = '(recipient LIKE %s OR subject LIKE %s OR error LIKE %s)';
+			$values[]     = $like;
+			$values[]     = $like;
+			$values[]     = $like;
+		}
+
+		if ( array() === $conditions ) {
+			return array( '', array() );
+		}
+
+		return array( ' WHERE ' . implode( ' AND ', $conditions ), $values );
 	}
 
 	/**

@@ -468,11 +468,14 @@ class Admin_Page {
 	 * Renders the Email log tab.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the search form.
 	 */
 	private function render_log_tab() {
 		require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
 
-		$table = new Log_List_Table( $this->repository, $this->registry, $this->connections_tab ? $this->connections_tab->get_connections() : null );
+		$table  = new Log_List_Table( $this->repository, $this->registry, $this->connections_tab ? $this->connections_tab->get_connections() : null );
+		$status = $table->get_current_status();
+
 		$table->prepare_items();
 
 		$notice = Log_Actions::get_notice();
@@ -487,6 +490,14 @@ class Admin_Page {
 		$this->render_retention_form();
 		$table->views();
 		?>
+		<form method="get" action="<?php echo esc_url( admin_url( 'tools.php' ) ); ?>">
+			<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_SLUG ); ?>" />
+			<input type="hidden" name="tab" value="log" />
+			<?php if ( '' !== $status ) : ?>
+				<input type="hidden" name="status" value="<?php echo esc_attr( $status ); ?>" />
+			<?php endif; ?>
+			<?php $table->search_box( __( 'Search emails', 'smtp' ), 'smtp-log' ); ?>
+		</form>
 		<form method="post" action="<?php echo esc_url( Log_Actions::get_log_url() ); ?>">
 			<?php $table->display(); ?>
 		</form>

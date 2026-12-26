@@ -31,18 +31,18 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		unset( $_GET['status'], $_GET['orderby'], $_GET['order'], $_REQUEST['paged'] );
+		unset( $_GET['status'], $_GET['s'], $_GET['orderby'], $_GET['order'], $_REQUEST['paged'] );
 
 		parent::tear_down();
 	}
 
-	private function add_entry( string $status = 'sent', string $subject = 'Subject' ) {
+	private function add_entry( string $status = 'sent', string $subject = 'Subject', string $recipient = 'to@example.org', string $error = '' ) {
 		$this->repository->insert(
 			array(
-				'recipient' => 'to@example.org',
+				'recipient' => $recipient,
 				'subject'   => $subject,
 				'status'    => $status,
-				'error'     => 'failed' === $status ? 'Boom' : '',
+				'error'     => '' !== $error ? $error : ( 'failed' === $status ? 'Boom' : '' ),
 				'provider'  => 'smtp',
 			)
 		);
@@ -95,7 +95,12 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 	public function test_entries_have_a_checkbox_and_a_delete_row_action() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$this->add_entry( 'sent', 'Welcome' );
-		$id = (int) $this->repository->get_items( '', 1, 0 )[0]['id'];
+		$id = (int) $this->repository->get_items(
+			array(
+				'per_page' => 1,
+				'offset'   => 0,
+			)
+		)[0]['id'];
 
 		$html = $this->render_table();
 
@@ -347,6 +352,93 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Mail number 1<', $first_page );
 		$this->assertStringNotContainsString( 'Mail number ' . ( Log_List_Table::PER_PAGE + 1 ), $first_page );
 		$this->assertStringContainsString( 'Mail number ' . ( Log_List_Table::PER_PAGE + 1 ), $second_page );
+	}
+
+	public function test_search_results_are_sorted() {
+		$this->add_entry_at( 'sent', 'Summary one', '2026-01-01 10:00:00' );
+		$this->add_entry_at( 'sent', 'Invoice', '2026-01-02 10:00:00' );
+		$this->add_entry_at( 'sent', 'Summary two', '2026-01-03 10:00:00' );
+		$_GET['s']       = 'Summary';
+		$_GET['orderby'] = 'created_at';
+		$_GET['order']   = 'asc';
+
+		$html = $this->render_table();
+
+		$this->assert_appears_before( '>Summary one<', '>Summary two<', $html );
+		$this->assertStringNotContainsString( '>Invoice<', $html );
+	}
+
+	public function test_search_limits_the_entries() {
+		$this->add_entry( 'sent', 'Weekly summary' );
+		$this->add_entry( 'failed', 'Invoice', 'bob@example.net' );
+		$_GET['s'] = 'bob@example.net';
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'Invoice', $html );
+		$this->assertStringNotContainsString( 'Weekly summary', $html );
+	}
+
+	public function test_search_and_status_filter_work_together() {
+		$this->add_entry( 'sent', 'Summary' );
+		$this->add_entry( 'failed', 'Summary' );
+		$this->add_entry( 'failed', 'Invoice' );
+		$_GET['s']      = 'Summary';
+		$_GET['status'] = 'failed';
+
+		$this->assertSame( 1, substr_count( $this->render_table(), '>Summary<' ) );
+	}
+
+	public function test_search_finds_a_recipient_with_a_display_name() {
+		$this->add_entry( 'sent', 'Account details', 'Bob <bob@example.net>' );
+		$this->add_entry( 'sent', 'Weekly summary', 'carol@example.org' );
+		$_GET['s'] = '<bob@example.net>';
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'Account details', $html );
+		$this->assertStringNotContainsString( 'Weekly summary', $html );
+	}
+
+	public function test_search_without_matches_shows_its_own_message() {
+		$this->add_entry( 'sent', 'Weekly summary' );
+		$_GET['s'] = 'invoice';
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'No emails match your search.', $html );
+		$this->assertStringNotContainsString( 'No emails logged yet.', $html );
+	}
+
+	public function test_the_views_keep_the_global_counts_during_a_search() {
+		$this->add_entry( 'sent', 'Summary' );
+		$this->add_entry( 'sent', 'Invoice' );
+		$this->add_entry( 'failed', 'Summary' );
+		$_GET['s'] = 'Summary';
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'All <span class="count">(3)</span>', $html );
+		$this->assertStringContainsString( 'Sent <span class="count">(2)</span>', $html );
+		$this->assertStringContainsString( 'Failed <span class="count">(1)</span>', $html );
+	}
+
+	public function test_search_results_are_paginated() {
+		for ( $i = 1; $i <= Log_List_Table::PER_PAGE + 1; $i++ ) {
+			$this->add_entry( 'sent', "Summary {$i}" );
+		}
+		$this->add_entry( 'sent', 'Invoice' );
+		$_GET['s'] = 'Summary';
+
+		$first_page = $this->render_table();
+
+		$_REQUEST['paged'] = 2;
+		$second_page       = $this->render_table();
+
+		$this->assertStringContainsString( 'Summary ' . ( Log_List_Table::PER_PAGE + 1 ), $first_page );
+		$this->assertStringNotContainsString( 'Summary 1<', $first_page );
+		$this->assertStringNotContainsString( 'Invoice', $first_page );
+		$this->assertStringContainsString( 'Summary 1<', $second_page );
 	}
 
 	public function test_entries_are_paginated() {
