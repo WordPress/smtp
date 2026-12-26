@@ -3,7 +3,7 @@
 Contributors:      wordpressdotorg
 Tested up to:      7.2
 Stable tag:        1.3.0
-Requires at least: 6.3
+Requires at least: 6.6
 Requires PHP:      7.4
 License:           GPLv2 or later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -172,9 +172,10 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 = 1.4.0 =
 
-* Email log: search the log by recipient, subject or error.
-* Email log: sort entries by date or status.
-* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array.
+* Email log: the table is built with DataViews. The columns, status filter, search, sorting by date or status, pagination and empty state still work.
+* Email log: the tab now warns when another plugin delivers your email, like the Settings and Test tabs.
+* WordPress 6.6 is now required.
+* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array, and the `Log_List_Table` class is removed. The `GET smtp/v1/logs` endpoint takes `search`, `orderby` and `order`.
 
 = 1.3.0 =
 

@@ -347,7 +347,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render();
 
 		$this->assertSame( array( 'log', 'settings', 'test' ), $this->get_tab_slugs( $html ) );
-		$this->assertStringContainsString( 'No emails logged yet.', $html );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $html );
 		$this->assertStringNotContainsString( 'name="smtp_settings[host]"', $html );
 	}
 
@@ -360,7 +360,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertStringContainsString( 'No emails logged yet.', $this->render( 'unknown' ) );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $this->render( 'unknown' ) );
 	}
 
 	public function test_the_settings_tab_stays_reachable_once_configured() {
@@ -535,59 +535,19 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 	public function test_render_page_shows_the_log_tab() {
 		$html = $this->render( 'log' );
 
-		$this->assertStringContainsString( 'No emails logged yet.', $html );
+		$this->assertStringContainsString( 'id="smtp-log-app"', $html );
 		$this->assertStringContainsString( 'never stored', $html );
 	}
 
-	public function test_the_log_tab_shows_the_search_form() {
-		$this->log_entry_from( 'smtp' );
+	public function test_render_page_shows_the_log_delete_result() {
+		$_GET['smtp_log_deleted'] = '2';
 
 		$html = $this->render( 'log' );
 
-		$this->assertStringContainsString( 'id="smtp-log-search-input"', $html );
-		$this->assertStringContainsString( 'name="s"', $html );
-		$this->assertStringContainsString( 'name="page" value="smtp"', $html );
-		$this->assertStringContainsString( 'name="tab" value="log"', $html );
-		$this->assertStringNotContainsString( 'name="status"', $html );
-	}
+		unset( $_GET['smtp_log_deleted'] );
 
-	public function test_the_search_form_keeps_the_status_filter() {
-		$this->log_entry_from( 'smtp' );
-		$_GET['status'] = 'sent';
-
-		$this->assertStringContainsString( 'name="status" value="sent"', $this->render( 'log' ) );
-	}
-
-	public function test_the_search_form_ignores_an_unknown_status_filter() {
-		$this->log_entry_from( 'smtp' );
-		$_GET['status'] = 'bogus';
-
-		$this->assertStringNotContainsString( 'name="status"', $this->render( 'log' ) );
-	}
-
-	public function test_the_search_field_shows_the_current_search_escaped() {
-		$this->log_entry_from( 'smtp' );
-		$search        = '" onfocus="alert(1)';
-		$_GET['s']     = $search;
-		$_REQUEST['s'] = $search;
-
-		$html = $this->render( 'log' );
-
-		$this->assertStringContainsString( 'value="&quot; onfocus=&quot;alert(1)"', $html );
-		$this->assertStringNotContainsString( 'onfocus="alert(1)"', $html );
-	}
-
-	public function test_the_search_field_keeps_a_bracketed_address() {
-		$this->log_entry_from( 'smtp' );
-		$search        = 'Bob <bob@example.net>';
-		$_GET['s']     = $search;
-		$_REQUEST['s'] = $search;
-
-		$this->assertStringContainsString( 'value="Bob &lt;bob@example.net&gt;"', $this->render( 'log' ) );
-	}
-
-	public function test_the_other_tabs_have_no_search_form() {
-		$this->assertStringNotContainsString( 'smtp-log-search-input', $this->render( 'settings' ) );
+		$this->assertStringContainsString( 'notice-success', $html );
+		$this->assertStringContainsString( '2 log entries deleted.', $html );
 	}
 
 	public function test_the_log_tab_has_a_retention_form() {
@@ -782,11 +742,12 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_settings_and_test_tabs_warn_when_the_last_email_was_sent_by_another_plugin() {
+	public function test_settings_test_and_log_tabs_warn_when_the_last_email_was_sent_by_another_plugin() {
 		$this->log_entry_from( Delivery_Tracker::PROVIDER_OTHER );
 
 		$this->assertStringContainsString( 'The last email was delivered by another plugin', $this->render( 'settings' ) );
 		$this->assertStringContainsString( 'The last email was delivered by another plugin', $this->render( 'test' ) );
+		$this->assertStringContainsString( 'The last email was delivered by another plugin', $this->render( 'log' ) );
 	}
 
 	public function test_no_other_mailer_warning_when_the_plugin_sent_the_last_email() {
@@ -1006,10 +967,71 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Sponsors team', $html );
 	}
 
-	public function test_the_log_tab_shows_the_connection_column_when_there_are_several_connections() {
+	public function test_the_log_app_configuration_shows_the_connection_when_there_are_several_connections() {
 		$connections = $this->use_connections_tab();
 		$connections->save( 'sponsors', 'Sponsors team', array( 'host' => 'smtp.example.com' ) );
 
-		$this->assertStringContainsString( '>Connection<', $this->render( 'log' ) );
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertStringContainsString( '"showConnection":true', $this->get_log_configuration() );
+	}
+
+	public function test_the_log_app_configuration_hides_the_connection_for_a_single_connection() {
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$config = $this->get_log_configuration();
+
+		$this->assertStringContainsString( '"showConnection":false', $config );
+		$this->assertStringContainsString( '"perPage":20', $config );
+		$this->assertStringContainsString( '"logUrl":"', $config );
+		$this->assertStringContainsString( '"deleteNonce":"', $config );
+	}
+
+	public function test_the_log_app_is_only_enqueued_on_the_log_tab() {
+		$_GET['tab'] = 'settings';
+		$before      = $this->count_log_configs();
+
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertSame( $before, $this->count_log_configs() );
+
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$this->assertSame( $before + 1, $this->count_log_configs() );
+		$this->assertTrue( wp_style_is( 'smtp-log-dataviews', 'enqueued' ) );
+		$this->assertSame( 'replace', wp_styles()->get_data( 'smtp-log-dataviews', 'rtl' ) );
+	}
+
+	public function test_the_log_app_loads_the_smtp_script_translations() {
+		$_GET['tab'] = 'log';
+		$this->admin_page->enqueue_script( 'tools_page_smtp' );
+
+		$script = wp_scripts()->registered['smtp-log'];
+
+		$this->assertSame( 'smtp', $script->textdomain );
+		$this->assertContains( 'wp-i18n', $script->deps );
+	}
+
+	// Counts the inline configurations added for the log app.
+	private function count_log_configs(): int {
+		$data = (array) wp_scripts()->get_data( 'smtp-log', 'before' );
+
+		return count(
+			array_filter(
+				$data,
+				static function ( $line ): bool {
+					return false !== strpos( (string) $line, 'window.smtpLog' );
+				}
+			)
+		);
+	}
+
+	private function get_log_configuration(): string {
+		$this->assertTrue( wp_script_is( 'smtp-log', 'enqueued' ) );
+
+		return implode( "\n", (array) wp_scripts()->get_data( 'smtp-log', 'before' ) );
 	}
 }

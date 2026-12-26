@@ -6,7 +6,7 @@ Thank you for your interest in contributing to the SMTP plugin! The development 
 
 In general, all code must follow the [WordPress Coding Standards and best practices](https://developer.wordpress.org/coding-standards/). All code in the SMTP plugin must follow these requirements:
 
-- **WordPress**: The plugin's minimum WordPress version requirement is 6.3.
+- **WordPress**: The plugin's minimum WordPress version requirement is 6.6.
 - **PHP**: The minimum required version right now is 7.4.
 
 ## Guidelines

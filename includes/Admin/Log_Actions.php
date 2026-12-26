@@ -99,6 +99,8 @@ class Log_Actions {
 	/**
 	 * Returns the URL of a row action that deletes one entry.
 	 *
+	 * The Email log screen posts a form instead. This URL and its GET request stay for code that uses them.
+	 *
 	 * @since 1.3.0
 	 *
 	 * @param int $id Entry ID.
