@@ -174,8 +174,9 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 * Email log: the table is built with DataViews. The columns, status filter, search, sorting by date or status, pagination and empty state still work.
 * Email log: the tab now warns when another plugin delivers your email, like the Settings and Test tabs.
+* Email log: deleting one or several entries no longer reloads the page.
 * WordPress 6.6 is now required.
-* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array, and the `Log_List_Table` class is removed. The `GET smtp/v1/logs` endpoint takes `search`, `orderby` and `order`.
+* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array, and the `Log_List_Table` class is removed. The `GET smtp/v1/logs` endpoint takes `search`, `orderby` and `order`. `DELETE smtp/v1/logs` deletes the entries in `ids`, and `Log_Repository::delete()` returns `false` when the query fails.
 
 = 1.3.0 =
 

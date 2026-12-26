@@ -1,7 +1,7 @@
 import apiFetch from '@wordpress/api-fetch';
 import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
 import { DataViews } from '@wordpress/dataviews/wp';
-import { __ } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { Tabs } from '@wordpress/ui';
 import { ClearLog, getLogActions } from './actions';
 import { getFields } from './fields';
@@ -129,10 +129,12 @@ export default function LogView( { config } ) {
 	} );
 	const [ isLoading, setIsLoading ] = useState( true );
 	const [ error, setError ] = useState( '' );
+	const [ notice, setNotice ] = useState( '' );
+	const [ reload, setReload ] = useState( 0 );
 
 	const fields = getFields( { showConnection } );
 	const { search, sort } = view;
-	// A delete posts to the URL of the current view, so the redirect comes back to it.
+	// Clear log posts to the URL of the current view, so the redirect comes back to it.
 	const actionConfig = useMemo(
 		() => ( {
 			...config,
@@ -142,9 +144,31 @@ export default function LogView( { config } ) {
 		} ),
 		[ config, status, search, sort ]
 	);
+	const onDeleted = useCallback( ( count, ids ) => {
+		setNotice(
+			sprintf(
+				/* translators: %d: number of deleted log entries */
+				_n(
+					'%d log entry deleted.',
+					'%d log entries deleted.',
+					count,
+					'smtp'
+				),
+				count
+			)
+		);
+		// The rows go right away. The request brings the counts and the entries that take their place.
+		setResult( ( current ) => ( {
+			...current,
+			items: current.items.filter(
+				( item ) => ! ids.includes( item.id )
+			),
+		} ) );
+		setReload( ( current ) => current + 1 );
+	}, [] );
 	const actions = useMemo(
-		() => getLogActions( actionConfig ),
-		[ actionConfig ]
+		() => getLogActions( config, onDeleted ),
+		[ config, onDeleted ]
 	);
 	const path = `${ config.restPath }?${ buildQuery( {
 		page: view.page,
@@ -172,6 +196,17 @@ export default function LogView( { config } ) {
 		apiFetch( { path } )
 			.then( ( response ) => {
 				if ( cancelled ) {
+					return;
+				}
+
+				// The last page is gone, for example after all its entries were deleted.
+				const lastPage = Math.max( 1, response.total_pages );
+
+				if ( view.page > lastPage ) {
+					setView( ( current ) => ( {
+						...current,
+						page: lastPage,
+					} ) );
 					return;
 				}
 
@@ -208,7 +243,7 @@ export default function LogView( { config } ) {
 		return () => {
 			cancelled = true;
 		};
-	}, [ path, queryKey ] );
+	}, [ path, queryKey, view.page, reload ] );
 
 	const onChangeView = useCallback(
 		( nextView ) => {
@@ -235,6 +270,19 @@ export default function LogView( { config } ) {
 
 	return (
 		<>
+			{ /* Always in the page, so screen readers announce the notice when it is added. */ }
+			<div role="status">
+				{ notice && (
+					<div
+						// A second delete can have the same text. A new element makes it announced again.
+						key={ reload }
+						className="notice notice-success inline"
+					>
+						<p>{ notice }</p>
+					</div>
+				) }
+			</div>
+
 			{ error && (
 				<div className="notice notice-error inline" role="alert">
 					<p>{ error }</p>

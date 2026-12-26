@@ -77,6 +77,18 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 		return rest_do_request( $request );
 	}
 
+	private function delete_request( array $params ): WP_REST_Response {
+		$request = new WP_REST_Request( 'DELETE', '/smtp/v1/logs' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( wp_json_encode( $params ) );
+
+		return rest_do_request( $request );
+	}
+
+	private function get_ids(): array {
+		return wp_list_pluck( $this->request( array( 'per_page' => 100 ) )->get_data()['items'], 'id' );
+	}
+
 	public function test_add_hooks_registers_the_route_on_rest_init() {
 		$this->controller->add_hooks();
 
@@ -97,6 +109,110 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
 
 		$this->assertSame( 403, $this->request()->get_status() );
+	}
+
+	public function test_deleting_entries_requires_a_user() {
+		$this->insert( 'Kept' );
+		$ids = $this->get_ids();
+		wp_set_current_user( 0 );
+
+		$this->assertSame( 401, $this->delete_request( array( 'ids' => $ids ) )->get_status() );
+		$this->assertSame( 1, $this->repository->count() );
+	}
+
+	public function test_deleting_entries_requires_manage_options() {
+		$this->insert( 'Kept' );
+		$ids = $this->get_ids();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame( 403, $this->delete_request( array( 'ids' => $ids ) )->get_status() );
+		$this->assertSame( 1, $this->repository->count() );
+	}
+
+	public function test_delete_items_deletes_one_entry() {
+		$this->insert( 'First' );
+		$this->insert( 'Second' );
+
+		$response = $this->delete_request( array( 'ids' => array( $this->get_ids()[0] ) ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'deleted' => 1 ), $response->get_data() );
+		$this->assertSame( array( 'First' ), wp_list_pluck( $this->request()->get_data()['items'], 'subject' ) );
+	}
+
+	public function test_delete_items_deletes_a_page_and_updates_the_counts() {
+		$this->insert( 'Oldest', 'failed' );
+		for ( $i = 1; $i <= Log_Controller::PER_PAGE; $i++ ) {
+			$this->insert( "Mail {$i}" );
+		}
+
+		$page = $this->request()->get_data();
+		$this->assertSame( 2, $page['total_pages'] );
+
+		$response = $this->delete_request( array( 'ids' => wp_list_pluck( $page['items'], 'id' ) ) );
+		$this->assertSame( array( 'deleted' => Log_Controller::PER_PAGE ), $response->get_data() );
+
+		$data = $this->request()->get_data();
+		$this->assertSame( array( 'Oldest' ), wp_list_pluck( $data['items'], 'subject' ) );
+		$this->assertSame( 1, $data['total_pages'] );
+		$this->assertSame(
+			array(
+				'all'    => 1,
+				'sent'   => 0,
+				'failed' => 1,
+			),
+			$data['counts']
+		);
+	}
+
+	public function test_delete_items_ignores_ids_that_no_longer_exist() {
+		$this->insert( 'Only' );
+		$id = $this->get_ids()[0];
+
+		$response = $this->delete_request( array( 'ids' => array( $id, $id + 1000 ) ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'deleted' => 1 ), $response->get_data() );
+	}
+
+	/**
+	 * @dataProvider data_invalid_ids
+	 */
+	public function test_delete_items_rejects_invalid_ids( array $params ) {
+		$this->insert( 'Kept' );
+
+		$this->assertSame( 400, $this->delete_request( $params )->get_status() );
+		$this->assertSame( 1, $this->repository->count() );
+	}
+
+	public function data_invalid_ids(): array {
+		return array(
+			'missing'  => array( array() ),
+			'empty'    => array( array( 'ids' => array() ) ),
+			'text'     => array( array( 'ids' => array( 'all' ) ) ),
+			'zero'     => array( array( 'ids' => array( 0 ) ) ),
+			'negative' => array( array( 'ids' => array( -1 ) ) ),
+			'too many' => array( array( 'ids' => range( 1, Log_Controller::MAX_PER_PAGE + 1 ) ) ),
+		);
+	}
+
+	public function test_delete_items_reports_a_failed_query() {
+		global $wpdb;
+
+		$this->insert( 'Kept' );
+		$ids = $this->get_ids();
+
+		$break = static function ( $query ) {
+			return 0 === stripos( $query, 'DELETE' ) ? 'DELETE FROM smtp_no_such_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors();
+		$response = $this->delete_request( array( 'ids' => $ids ) );
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'smtp_logs_not_deleted', $response->get_data()['code'] );
 	}
 
 	public function test_get_items_returns_the_entries_newest_first() {

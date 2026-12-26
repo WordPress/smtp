@@ -1,70 +1,103 @@
+import apiFetch from '@wordpress/api-fetch';
 import { Button, Modal } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
- * Renders a native POST form for the existing log delete handler.
+ * Renders the buttons of a delete confirmation.
  *
  * @param {Object}     props          Component props.
- * @param {Object}     props.config   Configuration localized by PHP.
- * @param {Object[]}   props.items    Log entries to delete.
- * @param {boolean}    props.clear    Whether to clear the whole log.
+ * @param {boolean}    props.isBusy   Whether the entries are being deleted.
  * @param {() => void} props.onCancel Closes the confirmation.
+ * @return {Object} Rendered buttons.
+ */
+function DeleteButtons( { isBusy = false, onCancel } ) {
+	return (
+		<div className="smtp-log-delete-buttons">
+			<Button variant="tertiary" disabled={ isBusy } onClick={ onCancel }>
+				{ __( 'Cancel', 'smtp' ) }
+			</Button>
+			<Button
+				variant="primary"
+				isDestructive
+				isBusy={ isBusy }
+				disabled={ isBusy }
+				type="submit"
+			>
+				{ __( 'Delete', 'smtp' ) }
+			</Button>
+		</div>
+	);
+}
+
+/**
+ * Renders the confirmation that deletes log entries through the REST API.
+ *
+ * @param {Object}                  props            Component props.
+ * @param {Object}                  props.config     Configuration localized by PHP.
+ * @param {Object[]}                props.items      Log entries to delete.
+ * @param {() => void}              props.closeModal Closes the confirmation.
+ * @param {(number, Array) => void} props.onDeleted  Receives the number of deleted entries and their IDs.
  * @return {Object} Rendered confirmation form.
  */
-export function LogDeleteForm( { config, items, clear = false, onCancel } ) {
-	let message;
+export function DeleteEntriesForm( { config, items, closeModal, onDeleted } ) {
+	const [ isBusy, setIsBusy ] = useState( false );
+	const [ error, setError ] = useState( '' );
 
-	if ( clear ) {
-		message = __(
-			'Delete every entry of the email log? This can not be undone.',
-			'smtp'
-		);
-	} else if ( 1 === items.length ) {
-		message = __(
-			'Delete this log entry? This can not be undone.',
-			'smtp'
-		);
-	} else {
-		message = sprintf(
-			/* translators: %d: number of log entries. */
-			_n(
-				'Delete %d log entry? This can not be undone.',
-				'Delete %d log entries? This can not be undone.',
-				items.length,
-				'smtp'
-			),
-			items.length
-		);
-	}
+	const onSubmit = async ( event ) => {
+		event.preventDefault();
+
+		const ids = items.map( ( item ) => item.id );
+
+		setIsBusy( true );
+		setError( '' );
+
+		let response;
+
+		try {
+			response = await apiFetch( {
+				path: config.restPath,
+				method: 'DELETE',
+				data: { ids },
+			} );
+		} catch ( requestError ) {
+			setError(
+				requestError?.message ||
+					__( 'The log entries could not be deleted.', 'smtp' )
+			);
+			setIsBusy( false );
+			return;
+		}
+
+		closeModal();
+		onDeleted( response.deleted, ids );
+	};
 
 	return (
-		<form method="post" action={ config.logUrl }>
-			<input type="hidden" name="_wpnonce" value={ config.deleteNonce } />
-			{ clear ? (
-				<input type="hidden" name="smtp_clear_log" value="1" />
-			) : (
-				<>
-					<input type="hidden" name="action" value="delete" />
-					{ items.map( ( item ) => (
-						<input
-							key={ item.id }
-							type="hidden"
-							name="email[]"
-							value={ item.id }
-						/>
-					) ) }
-				</>
+		<form onSubmit={ onSubmit }>
+			{ error && (
+				<div className="notice notice-error inline" role="alert">
+					<p>{ error }</p>
+				</div>
 			) }
-			<p>{ message }</p>
-			<div className="smtp-log-delete-buttons">
-				<Button variant="tertiary" onClick={ onCancel }>
-					{ __( 'Cancel', 'smtp' ) }
-				</Button>
-				<Button variant="primary" isDestructive type="submit">
-					{ __( 'Delete', 'smtp' ) }
-				</Button>
-			</div>
+			<p>
+				{ 1 === items.length
+					? __(
+							'Delete this log entry? This can not be undone.',
+							'smtp'
+						)
+					: sprintf(
+							/* translators: %d: number of log entries. */
+							_n(
+								'Delete %d log entry? This can not be undone.',
+								'Delete %d log entries? This can not be undone.',
+								items.length,
+								'smtp'
+							),
+							items.length
+						) }
+			</p>
+			<DeleteButtons isBusy={ isBusy } onCancel={ closeModal } />
 		</form>
 	);
 }
@@ -72,24 +105,51 @@ export function LogDeleteForm( { config, items, clear = false, onCancel } ) {
 /**
  * Returns the DataViews actions of the email log.
  *
- * @param {Object} config Configuration localized by PHP.
+ * @param {Object}                  config    Configuration localized by PHP.
+ * @param {(number, Array) => void} onDeleted Receives the number of deleted entries and their IDs.
  * @return {Object[]} DataViews actions.
  */
-export function getLogActions( config ) {
+export function getLogActions( config, onDeleted ) {
 	return [
 		{
 			id: 'delete',
 			label: __( 'Delete', 'smtp' ),
 			supportsBulk: true,
+			// DataViews does not pass onActionPerformed to the modal of a row action, so the view has its own callback.
 			RenderModal: ( { items, closeModal } ) => (
-				<LogDeleteForm
+				<DeleteEntriesForm
 					config={ config }
 					items={ items }
-					onCancel={ closeModal }
+					closeModal={ closeModal }
+					onDeleted={ onDeleted }
 				/>
 			),
 		},
 	];
+}
+
+/**
+ * Renders a native POST form for the Clear log handler.
+ *
+ * @param {Object}     props          Component props.
+ * @param {Object}     props.config   Configuration localized by PHP.
+ * @param {() => void} props.onCancel Closes the confirmation.
+ * @return {Object} Rendered confirmation form.
+ */
+function ClearLogForm( { config, onCancel } ) {
+	return (
+		<form method="post" action={ config.logUrl }>
+			<input type="hidden" name="_wpnonce" value={ config.deleteNonce } />
+			<input type="hidden" name="smtp_clear_log" value="1" />
+			<p>
+				{ __(
+					'Delete every entry of the email log? This can not be undone.',
+					'smtp'
+				) }
+			</p>
+			<DeleteButtons onCancel={ onCancel } />
+		</form>
+	);
 }
 
 /**
@@ -117,10 +177,8 @@ export function ClearLog( { config, total } ) {
 					title={ __( 'Clear log', 'smtp' ) }
 					onRequestClose={ () => setIsOpen( false ) }
 				>
-					<LogDeleteForm
+					<ClearLogForm
 						config={ config }
-						items={ [] }
-						clear
 						onCancel={ () => setIsOpen( false ) }
 					/>
 				</Modal>

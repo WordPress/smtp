@@ -162,6 +162,27 @@ class Privacy_Tests extends WP_UnitTestCase {
 		$this->assertTrue( $result['done'] );
 	}
 
+	public function test_erase_reports_retained_entries_and_stops_when_the_query_fails() {
+		global $wpdb;
+
+		for ( $i = 0; $i < Privacy::PER_PAGE; $i++ ) {
+			$this->log_to( 'jane@example.com' );
+		}
+
+		$break = static function ( $query ) {
+			return 0 === stripos( $query, 'DELETE' ) ? 'DELETE FROM smtp_no_such_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors();
+		$result   = $this->privacy->erase( 'jane@example.com', 1 );
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+
+		$this->assertFalse( $result['items_removed'] );
+		$this->assertTrue( $result['items_retained'] );
+		$this->assertTrue( $result['done'] );
+	}
+
 	public function test_policy_text_mentions_the_retention_period() {
 		$this->assertStringContainsString( '30 days', $this->privacy->get_policy_text() );
 

@@ -412,11 +412,12 @@ class Log_Repository {
 	 * Deletes entries by ID.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Returns false when the query failed.
 	 *
 	 * @param int[] $ids Entry IDs.
-	 * @return int Number of deleted entries.
+	 * @return int|false Number of deleted entries, or false when the query failed.
 	 */
-	public function delete( array $ids ): int {
+	public function delete( array $ids ) {
 		global $wpdb;
 
 		$ids = array_values( array_filter( array_map( 'absint', $ids ) ) );
@@ -428,7 +429,9 @@ class Log_Repository {
 		$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
 
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per ID.
-		return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) );
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) );
+
+		return is_int( $deleted ) ? $deleted : false;
 	}
 
 	/**

@@ -7,6 +7,7 @@
 
 namespace WordPress\SMTP\REST;
 
+use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
@@ -16,7 +17,7 @@ use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Provider_Registry;
 
 /**
- * Serves the email log to the admin screen.
+ * Serves the email log to the admin screen, and deletes its entries.
  *
  * @since 1.4.0
  */
@@ -100,7 +101,7 @@ class Log_Controller {
 	}
 
 	/**
-	 * Registers the log route.
+	 * Registers the log routes.
 	 *
 	 * @since 1.4.0
 	 */
@@ -109,45 +110,65 @@ class Log_Controller {
 			self::REST_NAMESPACE,
 			self::ROUTE,
 			array(
-				'methods'             => WP_REST_Server::READABLE,
-				'callback'            => array( $this, 'get_items' ),
-				'permission_callback' => array( $this, 'check_permission' ),
-				'args'                => array(
-					'page'     => array(
-						'description' => __( 'Current page of the collection.', 'smtp' ),
-						'type'        => 'integer',
-						'default'     => 1,
-						'minimum'     => 1,
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_items' ),
+					'permission_callback' => array( $this, 'check_permission' ),
+					'args'                => array(
+						'page'     => array(
+							'description' => __( 'Current page of the collection.', 'smtp' ),
+							'type'        => 'integer',
+							'default'     => 1,
+							'minimum'     => 1,
+						),
+						'per_page' => array(
+							'description' => __( 'Maximum number of entries returned.', 'smtp' ),
+							'type'        => 'integer',
+							'default'     => self::PER_PAGE,
+							'minimum'     => 1,
+							'maximum'     => self::MAX_PER_PAGE,
+						),
+						'status'   => array(
+							'description' => __( 'Limit the result to sent or failed emails.', 'smtp' ),
+							'type'        => 'string',
+							'default'     => '',
+							'enum'        => array( '', 'sent', 'failed' ),
+						),
+						'search'   => array(
+							'description' => __( 'Limit the result to entries whose recipient, subject or error contains the text.', 'smtp' ),
+							'type'        => 'string',
+							'default'     => '',
+						),
+						'orderby'  => array(
+							'description' => __( 'Column to sort the entries by.', 'smtp' ),
+							'type'        => 'string',
+							'default'     => 'created_at',
+							'enum'        => array( 'created_at', 'status' ),
+						),
+						'order'    => array(
+							'description' => __( 'Sort direction.', 'smtp' ),
+							'type'        => 'string',
+							'default'     => 'desc',
+							'enum'        => array( 'asc', 'desc' ),
+						),
 					),
-					'per_page' => array(
-						'description' => __( 'Maximum number of entries returned.', 'smtp' ),
-						'type'        => 'integer',
-						'default'     => self::PER_PAGE,
-						'minimum'     => 1,
-						'maximum'     => self::MAX_PER_PAGE,
-					),
-					'status'   => array(
-						'description' => __( 'Limit the result to sent or failed emails.', 'smtp' ),
-						'type'        => 'string',
-						'default'     => '',
-						'enum'        => array( '', 'sent', 'failed' ),
-					),
-					'search'   => array(
-						'description' => __( 'Limit the result to entries whose recipient, subject or error contains the text.', 'smtp' ),
-						'type'        => 'string',
-						'default'     => '',
-					),
-					'orderby'  => array(
-						'description' => __( 'Column to sort the entries by.', 'smtp' ),
-						'type'        => 'string',
-						'default'     => 'created_at',
-						'enum'        => array( 'created_at', 'status' ),
-					),
-					'order'    => array(
-						'description' => __( 'Sort direction.', 'smtp' ),
-						'type'        => 'string',
-						'default'     => 'desc',
-						'enum'        => array( 'asc', 'desc' ),
+				),
+				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'callback'            => array( $this, 'delete_items' ),
+					'permission_callback' => array( $this, 'check_delete_permission' ),
+					'args'                => array(
+						'ids' => array(
+							'description' => __( 'IDs of the entries to delete.', 'smtp' ),
+							'type'        => 'array',
+							'required'    => true,
+							'minItems'    => 1,
+							'maxItems'    => self::MAX_PER_PAGE,
+							'items'       => array(
+								'type'    => 'integer',
+								'minimum' => 1,
+							),
+						),
 					),
 				),
 			)
@@ -162,6 +183,17 @@ class Log_Controller {
 	 * @return bool Whether the user has the capability.
 	 */
 	public function check_permission(): bool {
+		return current_user_can( 'manage_options' );
+	}
+
+	/**
+	 * Returns whether the current user may delete log entries.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool Whether the user has the capability.
+	 */
+	public function check_delete_permission(): bool {
 		return current_user_can( 'manage_options' );
 	}
 
@@ -205,6 +237,24 @@ class Log_Controller {
 		);
 
 		return rest_ensure_response( $response );
+	}
+
+	/**
+	 * Deletes log entries by ID. IDs that no longer exist are ignored.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error Number of deleted entries, or an error when the query failed.
+	 */
+	public function delete_items( WP_REST_Request $request ) {
+		$deleted = $this->repository->delete( $request['ids'] );
+
+		if ( false === $deleted ) {
+			return new WP_Error( 'smtp_logs_not_deleted', __( 'The log entries could not be deleted.', 'smtp' ), array( 'status' => 500 ) );
+		}
+
+		return rest_ensure_response( array( 'deleted' => $deleted ) );
 	}
 
 	/**

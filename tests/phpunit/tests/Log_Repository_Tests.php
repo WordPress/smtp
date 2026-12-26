@@ -684,6 +684,23 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->repository->count() );
 	}
 
+	public function test_delete_returns_false_when_the_query_fails() {
+		global $wpdb;
+
+		$this->repository->insert( $this->entry() );
+
+		$break = static function ( $query ) {
+			return 0 === stripos( $query, 'DELETE' ) ? 'DELETE FROM smtp_no_such_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$suppress = $wpdb->suppress_errors();
+		$result   = $this->repository->delete( array( 1 ) );
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break );
+
+		$this->assertFalse( $result );
+	}
+
 	public function test_clear_returns_zero_for_an_empty_log() {
 		$this->assertSame( 0, $this->repository->clear() );
 	}

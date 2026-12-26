@@ -154,7 +154,7 @@ describe( 'LogView with DataViews', () => {
 		}
 	} );
 
-	it( 'keeps the view of the URL in the delete form', async () => {
+	it( 'keeps the view of the URL in the Clear log form', async () => {
 		window.history.replaceState(
 			null,
 			'',
@@ -183,6 +183,12 @@ describe( 'LogView with DataViews', () => {
 			} );
 
 			expect(
+				document.querySelector( 'input[name="smtp_clear_log"]' ).value
+			).toBe( '1' );
+			expect(
+				document.querySelector( 'input[name="_wpnonce"]' )
+			).not.toBeNull();
+			expect(
 				document.querySelector( 'form' ).getAttribute( 'action' )
 			).toBe(
 				'/tools.php?page=smtp&tab=log&status=sent&s=Hel&orderby=status&order=asc'
@@ -191,5 +197,162 @@ describe( 'LogView with DataViews', () => {
 			await unmount();
 			window.history.replaceState( null, '', '/' );
 		}
+	} );
+
+	describe( 'delete', () => {
+		// A small log behind the mocked endpoint.
+		const mockLog = ( total, { failDelete = false } = {} ) => {
+			let ids = Array.from( { length: total }, ( _, i ) => total - i );
+
+			apiFetch.mockImplementation( async ( { path, method, data } ) => {
+				if ( 'DELETE' === method ) {
+					if ( failDelete ) {
+						throw new Error( 'Not deleted.' );
+					}
+
+					const before = ids.length;
+					ids = ids.filter( ( id ) => ! data.ids.includes( id ) );
+					return { deleted: before - ids.length };
+				}
+
+				const number = Number(
+					new URLSearchParams( path.split( '?' )[ 1 ] ).get( 'page' )
+				);
+
+				return {
+					items: ids
+						.slice( ( number - 1 ) * 20, number * 20 )
+						.map( ( id ) => ( {
+							...page.items[ 0 ],
+							id,
+							subject: `Mail ${ id }.`,
+						} ) ),
+					total: ids.length,
+					total_pages: Math.ceil( ids.length / 20 ),
+					counts: { all: ids.length, sent: ids.length, failed: 0 },
+				};
+			} );
+		};
+		const click = ( element ) =>
+			act( async () => {
+				element.click();
+			} );
+		const findButton = ( text, root = document ) =>
+			[ ...root.querySelectorAll( 'button' ) ].find(
+				( button ) => text === button.textContent
+			);
+		const deleteSelected = async ( container ) => {
+			await click(
+				findButton(
+					'Delete',
+					container.querySelector( '.dataviews-bulk-actions' )
+				)
+			);
+			await click( document.querySelector( 'form [type="submit"]' ) );
+		};
+		const checkboxes = ( container ) =>
+			container.querySelectorAll( 'tbody input[type="checkbox"]' );
+		const getDeletes = () =>
+			apiFetch.mock.calls.filter(
+				( [ { method } ] ) => 'DELETE' === method
+			);
+
+		it( 'deletes the selected entries and refreshes the list', async () => {
+			mockLog( 3 );
+			const { container, unmount } = await render();
+
+			try {
+				await click( checkboxes( container )[ 0 ] );
+				await click( checkboxes( container )[ 1 ] );
+				await deleteSelected( container );
+
+				expect( getDeletes() ).toEqual( [
+					[
+						{
+							path: '/smtp/v1/logs',
+							method: 'DELETE',
+							data: { ids: [ 3, 2 ] },
+						},
+					],
+				] );
+				expect( document.querySelector( 'form' ) ).toBeNull();
+				expect( container.textContent ).toContain( 'Mail 1.' );
+				expect( container.textContent ).not.toContain( 'Mail 3.' );
+				expect( container.textContent ).toContain( '(1)' );
+				expect(
+					container.querySelector( '[role="status"]' ).textContent
+				).toBe( '2 log entries deleted.' );
+			} finally {
+				await unmount();
+			}
+		} );
+
+		it( 'announces a second delete with the same count', async () => {
+			mockLog( 3 );
+			const { container, unmount } = await render();
+			const getNotice = () =>
+				container.querySelector( '[role="status"] .notice' );
+
+			try {
+				await click( checkboxes( container )[ 0 ] );
+				await deleteSelected( container );
+				const first = getNotice();
+
+				await click( checkboxes( container )[ 0 ] );
+				await deleteSelected( container );
+
+				expect( getDeletes() ).toHaveLength( 2 );
+				expect( getNotice().textContent ).toBe(
+					'1 log entry deleted.'
+				);
+				expect( getNotice() ).not.toBe( first );
+			} finally {
+				await unmount();
+			}
+		} );
+
+		it( 'goes to the last page left when a whole page is deleted', async () => {
+			mockLog( 21 );
+			const { container, unmount } = await render();
+
+			try {
+				await click(
+					container.querySelector( '[aria-label="Next page"]' )
+				);
+				expect( container.textContent ).toContain( 'Mail 1.' );
+
+				await click( checkboxes( container )[ 0 ] );
+				await deleteSelected( container );
+
+				expect( apiFetch ).toHaveBeenLastCalledWith( {
+					path: '/smtp/v1/logs?page=1&per_page=20',
+				} );
+				expect( container.textContent ).toContain( 'Mail 21.' );
+				expect( container.textContent ).toContain( '(20)' );
+			} finally {
+				await unmount();
+			}
+		} );
+
+		it( 'keeps the entries and shows the error when a delete fails', async () => {
+			mockLog( 2, { failDelete: true } );
+			const { container, unmount } = await render();
+
+			try {
+				await click( checkboxes( container )[ 0 ] );
+				await deleteSelected( container );
+
+				expect(
+					document.querySelector( 'form [role="alert"]' ).textContent
+				).toBe( 'Not deleted.' );
+				expect(
+					document.querySelector( 'form [type="submit"]' ).disabled
+				).toBe( false );
+				expect( container.textContent ).toContain( 'Mail 2.' );
+				expect( container.textContent ).toContain( '(2)' );
+			} finally {
+				await unmount();
+			}
+		} );
 	} );
 } );
