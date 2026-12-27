@@ -52,7 +52,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		unset( $_GET['tab'], $_GET['status'], $GLOBALS['title'] );
+		unset( $_GET['tab'], $_GET['status'], $_GET['s'], $_REQUEST['s'], $GLOBALS['title'] );
 
 		parent::tear_down();
 	}
@@ -112,7 +112,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$sections = $GLOBALS['wp_settings_sections'][ Admin_Page::PAGE_SLUG ];
 
-		$this->assertSame( array( 'smtp_connection', 'smtp_sender', 'smtp_replies', 'smtp_limits' ), array_keys( $sections ) );
+		$this->assertSame( array( 'smtp_connection', 'smtp_sender', 'smtp_replies', 'smtp_limits', 'smtp_log' ), array_keys( $sections ) );
 		$this->assertSame( 'Connection', $sections['smtp_connection']['title'] );
 		$this->assertSame( 'Sender', $sections['smtp_sender']['title'] );
 		$this->assertSame( 'Replies and bounces', $sections['smtp_replies']['title'] );
@@ -539,32 +539,88 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'never stored', $html );
 	}
 
-	public function test_the_log_tab_has_a_retention_form() {
+	public function test_the_log_tab_shows_the_search_form() {
+		$this->log_entry_from( 'smtp' );
+
 		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'id="smtp-log-search-input"', $html );
+		$this->assertStringContainsString( 'name="s"', $html );
+		$this->assertStringContainsString( 'name="page" value="smtp"', $html );
+		$this->assertStringContainsString( 'name="tab" value="log"', $html );
+		$this->assertStringNotContainsString( 'name="status"', $html );
+	}
+
+	public function test_the_search_form_keeps_the_status_filter() {
+		$this->log_entry_from( 'smtp' );
+		$_GET['status'] = 'sent';
+
+		$this->assertStringContainsString( 'name="status" value="sent"', $this->render( 'log' ) );
+	}
+
+	public function test_the_search_form_ignores_an_unknown_status_filter() {
+		$this->log_entry_from( 'smtp' );
+		$_GET['status'] = 'bogus';
+
+		$this->assertStringNotContainsString( 'name="status"', $this->render( 'log' ) );
+	}
+
+	public function test_the_search_field_shows_the_current_search_escaped() {
+		$this->log_entry_from( 'smtp' );
+		$search        = '" onfocus="alert(1)';
+		$_GET['s']     = $search;
+		$_REQUEST['s'] = $search;
+
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'value="&quot; onfocus=&quot;alert(1)"', $html );
+		$this->assertStringNotContainsString( 'onfocus="alert(1)"', $html );
+	}
+
+	public function test_the_search_field_keeps_a_bracketed_address() {
+		$this->log_entry_from( 'smtp' );
+		$search        = 'Bob <bob@example.net>';
+		$_GET['s']     = $search;
+		$_REQUEST['s'] = $search;
+
+		$this->assertStringContainsString( 'value="Bob &lt;bob@example.net&gt;"', $this->render( 'log' ) );
+	}
+
+	public function test_the_other_tabs_have_no_search_form() {
+		$this->assertStringNotContainsString( 'smtp-log-search-input', $this->render( 'settings' ) );
+	}
+
+	public function test_the_settings_tab_has_the_retention_field() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
 
 		$this->assertStringContainsString( 'name="smtp_log_settings[retention_days]"', $html );
+		$this->assertStringContainsString( '<label for="smtp-log-retention-days">Log retention</label>', $html );
 		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="30"/s', $html );
-		$this->assertStringContainsString( "name='option_page' value='smtp_log'", $html );
-		$this->assertStringNotContainsString( 'Defined by the', $html );
+		$this->assertStringNotContainsString( 'Defined by the <code>SMTP_LOG_RETENTION_DAYS', $html );
 	}
 
-	public function test_the_log_tab_shows_the_saved_retention() {
+	public function test_the_settings_tab_shows_the_saved_retention() {
+		$this->admin_page->register_settings();
 		update_option( Log_Settings::OPTION, array( 'retention_days' => 0 ) );
 
-		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="0"/s', $this->render( 'log' ) );
+		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="0"/s', $this->render( 'settings' ) );
 	}
 
-	public function test_the_log_tab_locks_the_retention_defined_by_a_constant() {
+	public function test_the_settings_tab_locks_the_retention_defined_by_a_constant() {
 		define( 'SMTP_TESTS_ADMIN_RETENTION_LOCKED', 7 );
 		$this->admin_page = $this->create_admin_page_with_log_settings( new Log_Settings( 'SMTP_TESTS_ADMIN_RETENTION_LOCKED' ) );
+		$this->admin_page->register_settings();
 
-		$html = $this->render( 'log' );
+		$html = $this->render( 'settings' );
 
 		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="7"[^>]*disabled/s', $html );
 		$this->assertStringContainsString( '<code>SMTP_LOG_RETENTION_DAYS</code>', $html );
 	}
 
-	public function test_the_log_tab_mentions_a_filter_that_overrides_the_retention() {
+	public function test_the_settings_tab_mentions_a_filter_that_overrides_the_retention() {
+		$this->admin_page->register_settings();
 		add_filter(
 			'smtp_log_retention_days',
 			static function () {
@@ -572,7 +628,27 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 			}
 		);
 
-		$this->assertStringContainsString( 'Another plugin keeps entries for 5 days instead.', $this->render( 'log' ) );
+		$this->assertStringContainsString( 'Another plugin keeps entries for 5 days instead.', $this->render( 'settings' ) );
+	}
+
+	public function test_the_log_tab_shows_the_retention_and_links_to_the_setting() {
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'Entries are kept for 30 days.', $html );
+		$this->assertStringContainsString( 'tab=settings#smtp-log-retention-days', $html );
+		$this->assertStringNotContainsString( 'smtp_log_settings[retention_days]', $html );
+	}
+
+	public function test_the_log_tab_shows_the_effective_retention() {
+		add_filter( 'smtp_log_retention_days', '__return_zero' );
+
+		$this->assertStringContainsString( 'Entries are kept forever.', $this->render( 'log' ) );
+	}
+
+	public function test_the_log_settings_are_saved_with_the_main_settings_form() {
+		$this->admin_page->register_settings();
+
+		$this->assertContains( Log_Settings::OPTION, $GLOBALS['new_allowed_options'][ Admin_Page::PAGE_SLUG ] );
 	}
 
 	public function test_registers_the_log_settings_option() {
