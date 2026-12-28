@@ -279,10 +279,10 @@ class Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'SMTP ERROR: AUTH command failed: 530 5.7.0 Must issue a STARTTLS command first.' ), WP_CLI::$logs );
 	}
 
-	private function configure_server( int $port ) {
+	private function configure_server( int $port, array $settings = array() ) {
 		update_option(
 			Settings::OPTION,
-			array(
+			$settings + array(
 				'host'       => '127.0.0.1',
 				'port'       => $port,
 				'encryption' => 'none',
@@ -302,6 +302,14 @@ class Command_Tests extends WP_UnitTestCase {
 		$this->assertCount( 4, WP_CLI::$logs );
 		$this->assertStringStartsWith( 'Passed: Connect to the server: 220', WP_CLI::$logs[0] );
 		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_recipient( 'to' ) );
+	}
+
+	public function test_no_send_says_when_no_login_was_tested() {
+		$this->configure_server( $this->start_smtp_server(), array( 'auth' => false ) );
+
+		$this->command->test( array(), array( 'send' => false ) );
+
+		$this->assertStringContainsString( 'no login was tested', WP_CLI::$successes[0] );
 	}
 
 	public function test_no_send_fails_with_a_hint_and_without_the_password() {
@@ -331,6 +339,23 @@ class Command_Tests extends WP_UnitTestCase {
 			$this->fail( 'The command should exit with an error.' );
 		} catch ( RuntimeException $e ) {
 			$this->assertSame( 'There is no connection with the ID "missing".', $e->getMessage() );
+		}
+
+		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_recipient( 'to' ) );
+	}
+
+	public function test_an_incomplete_connection_fails_without_sending_through_the_default_one() {
+		$registry    = new Provider_Registry();
+		$settings    = new Settings( $registry, $this->credentials );
+		$connections = new Connections( $registry, $this->credentials, $settings );
+		$connections->save( 'sponsors', 'Sponsors', array( 'provider' => 'smtp' ) );
+		$command = new Command( $settings, new Test_Email( $settings, new Delivery_Tracker( $settings ), $connections ), null, new Connection_Test( $settings, $registry, $connections ) );
+
+		try {
+			$command->test( array( 'someone@example.com' ), array( 'connection' => 'sponsors' ) );
+			$this->fail( 'The command should exit with an error.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'The connection "sponsors" is not configured yet.', $e->getMessage() );
 		}
 
 		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_recipient( 'to' ) );

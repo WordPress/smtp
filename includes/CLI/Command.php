@@ -9,6 +9,7 @@ namespace WordPress\SMTP\CLI;
 
 use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Connection_Test;
+use WordPress\SMTP\Connections;
 use WordPress\SMTP\Error_Hints;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
@@ -145,7 +146,8 @@ class Command {
 	 *
 	 * [--[no-]send]
 	 * : Whether to send an email. With --no-send, only connects and logs in to the server, or checks
-	 * the access token of a provider that uses OAuth.
+	 * the credentials of a provider with a `check` callback, like Google and Microsoft. Changes that other code makes on
+	 * phpmailer_init are not tested.
 	 *
 	 * [--connection=<id>]
 	 * : ID of the connection to test. Defaults to the default connection.
@@ -177,6 +179,12 @@ class Command {
 		if ( false === ( $assoc_args['send'] ?? true ) ) {
 			$this->test_connection( $connection, ! empty( $assoc_args['connection-log'] ) );
 			return;
+		}
+
+		// An incomplete connection would send through the default one and look like it works.
+		if ( ! $settings->is_configured() && ! in_array( $connection, array( '', Connections::DEFAULT_ID ), true ) ) {
+			/* translators: %s: connection ID */
+			\WP_CLI::error( sprintf( __( 'The connection "%s" is not configured yet.', 'smtp' ), $connection ) );
 		}
 
 		if ( ! $settings->is_configured() ) {
@@ -233,7 +241,7 @@ class Command {
 			\WP_CLI::error( '' !== $hint ? $result['error'] . "\n" . $hint : $result['error'] );
 		}
 
-		\WP_CLI::success( __( 'The connection works. No email was sent.', 'smtp' ) );
+		\WP_CLI::success( Connection_Test::get_passed_message( $result ) );
 	}
 
 	/**

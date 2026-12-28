@@ -179,7 +179,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Brevo and SendLayer: an email with only CC or BCC recipients is no longer refused. The From address is used as the To recipient.
 * Brevo: an error message from the API is now cleaned of HTML and cut to 200 characters, like SendLayer errors.
 * Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array.
-* Test connection button in the Test tab, and `wp smtp test --no-send`: connect and log in without sending an email, and see which step fails. Google and Microsoft connections check that an access token is issued.
+* Test connection button in the Test tab, and `wp smtp test --no-send`: check a connection without sending an email. SMTP connections show each step and which one fails. Google and Microsoft connections check that an access token is issued.
 * WP-CLI: test another connection with `wp smtp test --connection=<id>`.
 * Developers can add a `check` callback to a provider that sends through an API, so its connection can be tested without an email.
 

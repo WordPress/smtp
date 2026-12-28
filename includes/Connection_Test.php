@@ -115,6 +115,28 @@ class Connection_Test {
 	}
 
 	/**
+	 * Returns the message for a connection that works.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $result Result of run(), with the status `passed`.
+	 * @return string Translated message.
+	 */
+	public static function get_passed_message( array $result ): string {
+		// Without SMTP steps, the provider only checked its credentials.
+		if ( ! $result['steps'] ) {
+			return __( 'The provider accepted the credentials. No email was sent.', 'smtp' );
+		}
+
+		// SMTP steps without a login: PHPMailer skips it when authentication is off.
+		if ( ! isset( $result['steps']['auth'] ) ) {
+			return __( 'The connection works, but no login was tested because authentication is off. No email was sent.', 'smtp' );
+		}
+
+		return __( 'The connection works. No email was sent.', 'smtp' );
+	}
+
+	/**
 	 * Tests a connection.
 	 *
 	 * @since 1.4.0
@@ -171,10 +193,17 @@ class Connection_Test {
 		require_once ABSPATH . 'wp-includes/PHPMailer/SMTP.php';
 		require_once ABSPATH . 'wp-includes/PHPMailer/Exception.php';
 
+		// Since WordPress 6.8, WP_PHPMailer translates the error messages, as for an email.
+		$class = PHPMailer::class;
+		if ( file_exists( ABSPATH . 'wp-includes/class-wp-phpmailer.php' ) ) {
+			require_once ABSPATH . 'wp-includes/class-wp-phpmailer.php';
+			$class = \WP_PHPMailer::class;
+		}
+
 		$debug     = array();
 		$error     = '';
 		$smtp      = new Recording_SMTP();
-		$phpmailer = new PHPMailer( true );
+		$phpmailer = new $class( true );
 		$phpmailer->setSMTPInstance( $smtp );
 
 		// PHPMailer property names are not snake_case.
@@ -292,6 +321,7 @@ class Connection_Test {
 		$values   = $settings->get_provider_values();
 		$username = isset( $values['username'] ) ? (string) $values['username'] : '';
 		$secrets  = array();
+		$encoded  = array();
 
 		// Every password field is a secret, not only the one named `password`: providers added
 		// through the smtp_providers filter may call it `api_key` or `token`.
@@ -302,9 +332,10 @@ class Connection_Test {
 			}
 
 			$secrets[] = $value;
-			$secrets[] = base64_encode( $value ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Needed to match the SMTP AUTH exchange.
-			$secrets[] = base64_encode( "\0" . $username . "\0" . $value ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Needed to match the SMTP AUTH exchange.
+			$encoded[] = base64_encode( "\0" . $username . "\0" . $value ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Needed to match the SMTP AUTH exchange.
 		}
+
+		$secrets = array_merge( Credentials::get_redacted_values( $secrets, $values ), $encoded );
 
 		// Longest first, so a secret that contains another one is replaced as a whole.
 		usort(
@@ -323,7 +354,7 @@ class Connection_Test {
 	 *
 	 * Some data sent there does not come from a field, like the access token of XOAUTH2.
 	 *
-	 * @since 1.4.0
+	 * @since 1.3.0
 	 *
 	 * @param string $text Connection log.
 	 * @return string Connection log without the authentication data.

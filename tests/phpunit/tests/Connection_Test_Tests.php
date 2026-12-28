@@ -96,6 +96,63 @@ class Connection_Test_Tests extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'auth', $result['steps'] );
 	}
 
+	public function test_a_pass_without_a_login_says_that_no_login_was_tested() {
+		$this->use_server( $this->start_smtp_server(), array( 'auth' => false ) );
+
+		$message = Connection_Test::get_passed_message( $this->connection_test->run() );
+
+		$this->assertStringContainsString( 'no login was tested', $message );
+	}
+
+	public function test_a_pass_with_a_login_does_not_mention_the_login() {
+		$this->use_server( $this->start_smtp_server() );
+
+		$message = Connection_Test::get_passed_message( $this->connection_test->run() );
+
+		$this->assertSame( 'The connection works. No email was sent.', $message );
+	}
+
+	public function test_the_error_is_translated_like_the_error_of_an_email() {
+		if ( ! file_exists( ABSPATH . WPINC . '/class-wp-phpmailer.php' ) ) {
+			$this->markTestSkipped( 'PHPMailer errors are translated since WordPress 6.8.' );
+		}
+
+		$translate = static function ( $translation, $text ) {
+			return 'SMTP Error: Could not authenticate.' === $text ? 'Anmeldung fehlgeschlagen.' : $translation;
+		};
+		add_filter( 'gettext', $translate, 10, 2 );
+		$this->use_server( $this->start_smtp_server( array( 'AUTH' => '535 5.7.8 Bad login' ) ) );
+
+		$result = $this->connection_test->run();
+
+		// The translations are kept on the class, so later tests would see this one.
+		remove_filter( 'gettext', $translate );
+		new \WP_PHPMailer();
+
+		$this->assertStringContainsString( 'Anmeldung fehlgeschlagen.', $result['error'] );
+	}
+
+	public function test_an_encoded_key_in_a_check_error_is_removed() {
+		$this->use_api_provider(
+			static function ( $values ) {
+				return new WP_Error( 'denied', 'Bad key ' . rawurlencode( $values['api_key'] ) );
+			}
+		);
+		( new Credentials() )->set( 'api_key', 'a+b/c=d' );
+
+		$result = $this->connection_test->run();
+
+		$this->assertSame( 'Bad key [redacted]', $result['error'] );
+	}
+
+	public function test_a_pass_of_an_api_provider_only_says_that_the_credentials_were_accepted() {
+		$this->use_api_provider( '__return_true' );
+
+		$message = Connection_Test::get_passed_message( $this->connection_test->run() );
+
+		$this->assertSame( 'The provider accepted the credentials. No email was sent.', $message );
+	}
+
 	public function test_a_closed_port_fails_at_connect() {
 		$this->use_server( $this->get_closed_port() );
 

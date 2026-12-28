@@ -1115,8 +1115,29 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$html = $this->render( 'test' );
 
-		$this->assertStringContainsString( 'The connection works. No email was sent.', $html );
+		$this->assertStringContainsString( 'The provider accepted the credentials. No email was sent.', $html );
 		$this->assertStringNotContainsString( 'Connection steps', $html );
+	}
+
+	public function test_the_test_tab_says_when_no_login_was_tested() {
+		$this->save_connection_result(
+			array(
+				'status' => 'passed',
+				'error'  => '',
+				'steps'  => array(
+					'connect' => array(
+						'passed' => true,
+						'reply'  => '220 ready',
+					),
+				),
+			)
+		);
+
+		$this->assertStringContainsString( 'no login was tested', $this->render( 'test' ) );
+	}
+
+	public function test_the_test_tab_says_that_the_connection_test_uses_only_the_plugin_settings() {
+		$this->assertStringContainsString( 'uses only the settings of this plugin', $this->render( 'test' ) );
 	}
 
 	public function test_the_test_tab_warns_about_a_provider_that_can_not_be_tested() {

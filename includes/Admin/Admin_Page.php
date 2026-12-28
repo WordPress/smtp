@@ -729,7 +729,7 @@ class Admin_Page {
 				);
 				?>
 			</p>
-			<p class="description" id="smtp-test-connection-description"><?php esc_html_e( 'Test connection only connects and logs in. It does not send an email.', 'smtp' ); ?></p>
+			<p class="description" id="smtp-test-connection-description"><?php esc_html_e( 'Test connection only connects and logs in. It does not send an email. It uses only the settings of this plugin, so changes that other code makes on phpmailer_init are not tested.', 'smtp' ); ?></p>
 		</form>
 		<?php
 	}
@@ -755,7 +755,7 @@ class Admin_Page {
 			<p>
 				<?php
 				if ( $passed ) {
-					esc_html_e( 'The connection works. No email was sent.', 'smtp' );
+					echo esc_html( Connection_Test::get_passed_message( $result ) );
 				} elseif ( Connection_Test::FAILED === $result['status'] ) {
 					/* translators: %s: error message */
 					echo esc_html( sprintf( __( 'The connection test failed: %s', 'smtp' ), $result['error'] ) );

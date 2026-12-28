@@ -288,7 +288,7 @@ wp smtp settings set auth=no --remove-secret=password
 | Command | Description |
 |---|---|
 | `wp smtp settings set [<setting>...] [--remove-secret=<keys>]` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
-| `wp smtp test [<to>] [--no-send] [--connection=<id>] [--connection-log]` | Sends a test email, to the admin email by default. With `--no-send`, only connects and logs in, or asks for an access token when the provider uses OAuth. Exits with a non-zero code on failure, with a hint on what to check when the problem is recognized. |
+| `wp smtp test [<to>] [--no-send] [--connection=<id>] [--connection-log]` | Sends a test email, to the admin email by default. With `--no-send`, only connects and logs in, or checks the credentials of a provider with a `check` callback (Google and Microsoft ask for an access token). Providers with `send` and no `check`, like Brevo and SendLayer, exit with a non-zero code because they can not be tested this way. Exits with a non-zero code on failure, with a hint on what to check when the problem is recognized. |
 | `wp smtp status [--format=<format>]` | Shows the active provider, each setting and whether it comes from a constant, the database or the default. |
 
 Like saving the admin form, `settings set` saves every field, so afterwards `status` reports `database` for all of them. The exceptions are fields set by a constant, which show `constant`, and passwords that were never set, which show `default`.
