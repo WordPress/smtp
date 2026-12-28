@@ -182,7 +182,7 @@ class SendLayer {
 	/**
 	 * Returns the messages of a SendLayer error body.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param array $body Decoded response body.
 	 * @return string Error messages, or an empty string when the body is not a SendLayer error.

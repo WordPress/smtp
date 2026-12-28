@@ -182,7 +182,7 @@ class Brevo {
 	/**
 	 * Returns the message of a Brevo error body.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param array $body Decoded response body.
 	 * @return string Error message, or an empty string when the body is not a Brevo error.

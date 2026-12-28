@@ -10,14 +10,14 @@ namespace WordPress\SMTP\Providers;
 /**
  * Helpers of the providers that build the request of an HTTP API from PHPMailer.
  *
- * @since 1.3.0
+ * @since 1.4.0
  */
 trait Api_Request_Helpers {
 
 	/**
 	 * Returns a list of PHPMailer addresses as contacts.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param array $addresses Addresses as `array( email, name )` pairs.
 	 * @return array[] Contacts.
@@ -34,7 +34,7 @@ trait Api_Request_Helpers {
 	/**
 	 * Returns a contact.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param string $email Email address.
 	 * @param string $name  Display name, omitted when empty.
@@ -52,7 +52,7 @@ trait Api_Request_Helpers {
 	/**
 	 * Returns the attachments of the email, including inline (`cid:`) images.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param \PHPMailer\PHPMailer\PHPMailer $phpmailer  PHPMailer instance.
 	 * @param string                         $error_code Code of the error of an unreadable file.
@@ -96,7 +96,7 @@ trait Api_Request_Helpers {
 	/**
 	 * Converts the strings of the request body from the charset of the email to UTF-8.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param array  $data    Request body.
 	 * @param string $charset Charset of the email.
@@ -126,7 +126,7 @@ trait Api_Request_Helpers {
 	/**
 	 * Returns the error message of an API response, without markup or the API key.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 *
 	 * @param array    $response HTTP response.
 	 * @param string   $api_key  API key, redacted before the message is shortened so no part of it is left.
