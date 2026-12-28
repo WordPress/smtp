@@ -69,7 +69,7 @@ class Failure_Notice {
 	 */
 	public function count_failures( int $user_id ): int {
 		$since     = gmdate( 'Y-m-d H:i:s', time() - $this->get_period() );
-		$dismissed = (string) get_user_meta( $user_id, self::DISMISSED_META, true );
+		$dismissed = (string) get_user_option( self::DISMISSED_META, $user_id );
 
 		// Both dates use the same format, so they compare as strings.
 		if ( '' !== $dismissed && $dismissed > $since ) {
@@ -131,7 +131,8 @@ class Failure_Notice {
 			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'smtp' ), '', array( 'response' => 403 ) );
 		}
 
-		update_user_meta( get_current_user_id(), self::DISMISSED_META, current_time( 'mysql', true ) );
+		// Per site: user meta is shared by the whole network, but each site has its own log.
+		update_user_option( get_current_user_id(), self::DISMISSED_META, current_time( 'mysql', true ) );
 
 		wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url() );
 		exit;

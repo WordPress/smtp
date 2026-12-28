@@ -56,6 +56,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		wp_schedule_single_event( time() + HOUR_IN_SECONDS, Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) );
 		$user_id = self::factory()->user->create();
 		update_user_meta( $user_id, 'smtp_failures_dismissed', '2026-01-01 00:00:00' );
+		update_user_option( $user_id, 'smtp_failures_dismissed', '2026-01-01 00:00:00' );
 
 		$queries = array();
 		add_filter(
@@ -82,7 +83,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		$this->assertFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
 		$this->assertFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
 		$this->assertFalse( wp_next_scheduled( Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) ) );
-		$this->assertSame( '', get_user_meta( $user_id, 'smtp_failures_dismissed', true ) );
+		$this->assertFalse( get_user_option( 'smtp_failures_dismissed', $user_id ) );
 
 		$this->assertNotEmpty(
 			preg_grep( '/^DROP (TEMPORARY )?TABLE IF EXISTS ' . preg_quote( $wpdb->prefix, '/' ) . 'smtp_logs$/', $queries )
@@ -96,6 +97,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 
 		$site_ids = array( get_current_blog_id(), self::factory()->blog->create() );
 		$prefixes = array();
+		$user_id  = self::factory()->user->create();
 
 		foreach ( $site_ids as $site_id ) {
 			switch_to_blog( $site_id );
@@ -106,6 +108,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 			update_option( Migration::LEGACY_OPTION, array( 'host' => 'smtp.example.com' ) );
 			set_transient( Log_Repository::UPGRADE_LOCK, '1', HOUR_IN_SECONDS );
 			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Plugin_Main::PURGE_HOOK );
+			update_user_option( $user_id, 'smtp_failures_dismissed', '2026-01-01 00:00:00' );
 			$prefixes[] = $wpdb->prefix;
 			restore_current_blog();
 		}
@@ -133,6 +136,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 			$this->assertFalse( get_option( Migration::LEGACY_OPTION ) );
 			$this->assertFalse( get_transient( Log_Repository::UPGRADE_LOCK ) );
 			$this->assertFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
+			$this->assertFalse( get_user_option( 'smtp_failures_dismissed', $user_id ) );
 			restore_current_blog();
 
 			$this->assertNotEmpty(
