@@ -52,6 +52,11 @@ class Alert_Message {
 			return __( 'Test alert from %s.', 'smtp' );
 		}
 
+		if ( $this->is_recovery() ) {
+			/* translators: %s: site name or link to the site */
+			return __( 'Sending works again on %s.', 'smtp' );
+		}
+
 		/* translators: %s: site name or link to the site */
 		return __( 'An email failed to send on %s', 'smtp' );
 	}
@@ -64,6 +69,11 @@ class Alert_Message {
 	 * @return string Summary, empty for a failure.
 	 */
 	public function get_summary(): string {
+		if ( $this->is_recovery() ) {
+			/* translators: %s: connection name */
+			return sprintf( __( 'An email was sent through the "%s" connection.', 'smtp' ), $this->alert->get_connection() );
+		}
+
 		return $this->is_test() ? __( 'Alerts about failed emails will be posted here.', 'smtp' ) : '';
 	}
 
@@ -75,7 +85,7 @@ class Alert_Message {
 	 * @return array[] List of fields, each with a `label` and a `value`. Empty values are left out.
 	 */
 	public function get_fields(): array {
-		if ( $this->is_test() ) {
+		if ( ! $this->is_failure() ) {
 			return array();
 		}
 
@@ -114,7 +124,7 @@ class Alert_Message {
 	public function get_failures_text(): string {
 		$failures = $this->alert->get_failures();
 
-		if ( $this->is_test() || $failures < 2 ) {
+		if ( ! $this->is_failure() || $failures < 2 ) {
 			return '';
 		}
 
@@ -130,10 +140,10 @@ class Alert_Message {
 	 *
 	 * @since 1.3.0
 	 *
-	 * @return string URL, empty for a test alert.
+	 * @return string URL, empty unless the alert reports a failure.
 	 */
 	public function get_log_url(): string {
-		return $this->is_test() ? '' : add_query_arg( 'status', 'failed', Admin_Page::get_url( 'log' ) );
+		return ! $this->is_failure() ? '' : add_query_arg( 'status', 'failed', Admin_Page::get_url( 'log' ) );
 	}
 
 	/**
@@ -195,5 +205,27 @@ class Alert_Message {
 	 */
 	private function is_test(): bool {
 		return Alert::TYPE_TEST === $this->alert->get_type();
+	}
+
+	/**
+	 * Whether the alert tells that sending works again.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool True for a recovery alert.
+	 */
+	private function is_recovery(): bool {
+		return Alert::TYPE_RECOVERY === $this->alert->get_type();
+	}
+
+	/**
+	 * Whether the alert reports a failed email.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool True for a failure alert.
+	 */
+	private function is_failure(): bool {
+		return ! $this->is_test() && ! $this->is_recovery();
 	}
 }

@@ -5,6 +5,7 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Connection_Errors;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Mailer;
@@ -247,6 +248,32 @@ class SendLayer_Tests extends WP_UnitTestCase {
 		$this->assertFalse( $sent );
 		$this->assertCount( 0, $this->requests );
 		$this->assertStringContainsString( 'Could not read the attachment gone.txt.', $mailer->ErrorInfo );
+	}
+
+	private function send_directly() {
+		$mailer = new Transport_PHPMailer( false );
+		$mailer->setFrom( 'wordpress@example.org' );
+		$mailer->addAddress( 'to@example.org' );
+		$mailer->Body = 'Body';
+		$mailer->preSend();
+
+		return $this->sendlayer->send( $mailer, array( 'sendlayer_api_key' => 'sl-secret-key' ) );
+	}
+
+	/**
+	 * @dataProvider data_connection_errors
+	 */
+	public function test_only_a_refused_login_is_a_connection_error( $code, $expected ) {
+		$this->response = self::response( $code, array() );
+
+		$this->assertSame( $expected, Connection_Errors::is_provider_error( $this->send_directly() ) );
+	}
+
+	public function data_connection_errors() {
+		return array(
+			'login refused' => array( 401, true ),
+			'email refused' => array( 400, false ),
+		);
 	}
 
 	public function test_a_refused_email_fails_with_the_sendlayer_errors() {

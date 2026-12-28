@@ -7,6 +7,8 @@
 
 namespace WordPress\SMTP\Providers;
 
+use WordPress\SMTP\Connection_Errors;
+
 /**
  * Sends email through the Brevo (formerly Sendinblue) transactional email API.
  *
@@ -97,7 +99,8 @@ class Brevo {
 				__( 'Brevo refused the email (HTTP %1$d): %2$s', 'smtp' ),
 				$code,
 				self::get_error_message( $response, (string) $values['brevo_api_key'] )
-			)
+			),
+			array( Connection_Errors::DATA_KEY => 401 === $code )
 		);
 	}
 

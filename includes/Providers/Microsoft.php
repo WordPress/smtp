@@ -7,6 +7,7 @@
 
 namespace WordPress\SMTP\Providers;
 
+use WordPress\SMTP\Connection_Errors;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Settings;
@@ -236,7 +237,8 @@ class Microsoft {
 				__( 'Microsoft refused the email (HTTP %1$d): %2$s', 'smtp' ),
 				$code,
 				$this->redact( self::get_error_message( $response ), $values )
-			)
+			),
+			array( Connection_Errors::DATA_KEY => 401 === $code )
 		);
 	}
 
@@ -317,7 +319,8 @@ class Microsoft {
 					__( 'Microsoft did not issue an access token (HTTP %1$d): %2$s', 'smtp' ),
 					$code,
 					$this->redact( self::get_error_message( $response ), $values )
-				)
+				),
+				array( Connection_Errors::DATA_KEY => true )
 			);
 		}
 

@@ -149,6 +149,30 @@ class Transport_PHPMailer_Tests extends WP_UnitTestCase {
 		$mailer->send();
 	}
 
+	/**
+	 * @dataProvider data_error_codes
+	 */
+	public function test_a_connection_error_is_marked_in_the_exception( $error, $code ) {
+		$this->result = $error;
+
+		$mailer = $this->get_mailer();
+		$mailer->set_transport( array( $this, 'send' ), array() );
+
+		$this->expectException( Exception::class );
+		$this->expectExceptionCode( $code );
+
+		$mailer->send();
+	}
+
+	public function data_error_codes() {
+		return array(
+			'API not reached' => array( new WP_Error( 'http_request_failed', 'Timeout' ), 100 ),
+			'login refused'   => array( new WP_Error( 'api', 'Invalid key', array( 'connection_error' => true ) ), 100 ),
+			'email refused'   => array( new WP_Error( 'api', 'Invalid recipient', array( 'connection_error' => false ) ), 0 ),
+			'no data'         => array( new WP_Error( 'api', 'Refused' ), 0 ),
+		);
+	}
+
 	public function test_a_result_other_than_true_is_a_failure() {
 		$this->result = 'ok';
 

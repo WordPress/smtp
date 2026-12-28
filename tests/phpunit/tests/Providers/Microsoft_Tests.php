@@ -5,6 +5,7 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Connection_Errors;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
@@ -252,6 +253,38 @@ class Microsoft_Tests extends WP_UnitTestCase {
 		$this->assertFalse( $sent );
 		$this->assertStringContainsString( 'Microsoft did not issue an access token (HTTP 400): invalid_grant: The refresh token has expired.', $mailer->ErrorInfo );
 		$this->assertCount( 0, $this->get_requests( Microsoft::SEND_URL ) );
+	}
+
+	private function send_directly() {
+		$mailer = new Transport_PHPMailer( false );
+		$mailer->setFrom( 'wordpress@example.org' );
+		$mailer->addAddress( 'to@example.org' );
+		$mailer->Body = 'Body';
+		$mailer->preSend();
+
+		return $this->microsoft->send( $mailer, self::values() );
+	}
+
+	/**
+	 * @dataProvider data_connection_errors
+	 */
+	public function test_only_a_refused_login_is_a_connection_error( $code, $expected ) {
+		$this->responses[ Microsoft::SEND_URL ] = array( self::response( $code, array() ) );
+
+		$this->assertSame( $expected, Connection_Errors::is_provider_error( $this->send_directly() ) );
+	}
+
+	public function data_connection_errors() {
+		return array(
+			'login refused' => array( 401, true ),
+			'email refused' => array( 400, false ),
+		);
+	}
+
+	public function test_a_refused_refresh_token_is_a_connection_error() {
+		$this->responses[ $this->token_url ] = array( self::response( 400, array( 'error' => 'invalid_grant' ) ) );
+
+		$this->assertTrue( Connection_Errors::is_provider_error( $this->send_directly() ) );
 	}
 
 	public function test_a_refused_email_fails_with_the_graph_error() {

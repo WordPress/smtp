@@ -88,7 +88,7 @@ class Plugin_Main {
 		$privacy = new Privacy( $repository, $alert_settings, $log_settings );
 		$privacy->add_hooks();
 
-		$alert_dispatcher = new Alert_Dispatcher( $alert_settings );
+		$alert_dispatcher = new Alert_Dispatcher( $alert_settings, $tracker, $connections );
 		$alert_dispatcher->add_hooks();
 		add_action( Microsoft::REFRESH_FAILED_HOOK, array( $alert_dispatcher, 'handle_failure' ) );
 

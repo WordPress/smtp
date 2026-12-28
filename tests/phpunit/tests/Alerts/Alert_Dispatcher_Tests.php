@@ -374,6 +374,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 				'suppressed'      => 0,
 				'last_error'      => '',
 				'last_error_time' => 0,
+				'broken'          => array(),
 			),
 			$this->dispatcher->get_state( 'fake' )
 		);

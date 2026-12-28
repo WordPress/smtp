@@ -12,7 +12,7 @@ namespace WordPress\SMTP\Alerts;
  *
  * @since 1.3.0
  */
-class Twilio_Channel extends Http_Channel {
+class Twilio_Channel extends Http_Channel implements Recovery_Channel {
 
 	/**
 	 * Highest length of a message: two segments when it only uses the basic SMS alphabet.
@@ -247,7 +247,7 @@ class Twilio_Channel extends Http_Channel {
 		$message = new Alert_Message( $alert );
 		$title   = sprintf( $message->get_title(), self::shorten( $message->get_site_name(), 30 ) );
 
-		if ( Alert::TYPE_TEST === $alert->get_type() ) {
+		if ( in_array( $alert->get_type(), array( Alert::TYPE_TEST, Alert::TYPE_RECOVERY ), true ) ) {
 			$lines = array( $title . ' ' . $message->get_summary() );
 		} else {
 			$lines = array( $title );

@@ -211,6 +211,18 @@ class Alerts_Tab {
 							</p>
 						</td>
 					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Recovery alerts', 'smtp' ); ?></th>
+						<td>
+							<label for="smtp-alert-recovery">
+								<input type="checkbox" id="smtp-alert-recovery" name="<?php echo esc_attr( Alert_Settings::OPTION . '[recovery]' ); ?>" value="1" aria-describedby="smtp-alert-recovery-description" <?php checked( $this->settings->is_recovery_enabled() ); ?> />
+								<?php esc_html_e( 'Tell the channels when sending works again', 'smtp' ); ?>
+							</label>
+							<p class="description" id="smtp-alert-recovery-description">
+								<?php esc_html_e( 'After an alert about a connection or login error, the first email sent through the same connection sends one more alert. WhatsApp does not support this.', 'smtp' ); ?>
+							</p>
+						</td>
+					</tr>
 				</tbody>
 				<?php
 				foreach ( $channels as $id => $channel ) {

@@ -109,6 +109,17 @@ class Alert_Settings {
 	}
 
 	/**
+	 * Whether the channels are told when sending works again.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool True when switched on. Off by default.
+	 */
+	public function is_recovery_enabled(): bool {
+		return '1' === (string) ( $this->get_saved_options()['recovery'] ?? '' );
+	}
+
+	/**
 	 * Whether the value of a channel field is defined by a constant.
 	 *
 	 * @since 1.3.0
@@ -180,6 +191,7 @@ class Alert_Settings {
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Accepts `remove_secrets` and a switch per channel, instead of a single `channel`, and skips fields defined by a constant.
+	 * @since 1.4.0 Accepts `recovery`.
 	 *
 	 * @param mixed $input Submitted settings.
 	 * @return array Sanitized settings.
@@ -187,7 +199,10 @@ class Alert_Settings {
 	public function sanitize( $input ): array {
 		$input    = is_array( $input ) ? $input : array();
 		$channels = $this->registry->get_all();
-		$clean    = array( 'channels' => array() );
+		$clean    = array(
+			'channels' => array(),
+			'recovery' => empty( $input['recovery'] ) ? '0' : '1',
+		);
 
 		foreach ( $channels as $id => $channel ) {
 			$raw = isset( $input['channels'][ $id ] ) && is_array( $input['channels'][ $id ] ) ? $input['channels'][ $id ] : array();

@@ -172,6 +172,15 @@ class Slack_Channel_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_recovery_message_layout() {
+		update_option( 'blogname', 'Tom & Jerry' );
+
+		$this->assertSame(
+			':white_check_mark: Sending works again on <' . home_url( '/' ) . '|Tom &amp; Jerry>. An email was sent through the "Shop &lt;!channel&gt;" connection.',
+			$this->channel->build_message( new Alert( Alert::TYPE_RECOVERY, '', array(), '', 1, 0, 'Shop <!channel>' ) )
+		);
+	}
+
 	public function test_failure_message_layout() {
 		update_option( 'blogname', 'Tom & Jerry' );
 

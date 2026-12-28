@@ -31,6 +31,13 @@ class Alert {
 	const TYPE_TEST = 'test';
 
 	/**
+	 * An email was sent through a connection that failed before.
+	 *
+	 * @since 1.4.0
+	 */
+	const TYPE_RECOVERY = 'recovery';
+
+	/**
 	 * Alert type, one of the TYPE_* constants.
 	 *
 	 * @since 1.2.0
@@ -79,9 +86,18 @@ class Alert {
 	private $time;
 
 	/**
+	 * Name of the connection that works again.
+	 *
+	 * @since 1.4.0
+	 * @var string
+	 */
+	private $connection;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the `$connection` parameter.
 	 *
 	 * @param string   $type       Alert type, one of the TYPE_* constants.
 	 * @param string   $error      Optional. Error message. Default empty.
@@ -89,14 +105,16 @@ class Alert {
 	 * @param string   $subject    Optional. Subject of the failed email. Default empty.
 	 * @param int      $failures   Optional. Number of failures reported. Default 1.
 	 * @param int      $time       Optional. Unix timestamp of the event. Default now.
+	 * @param string   $connection Optional. Name of the connection that works again. Default empty.
 	 */
-	public function __construct( string $type, string $error = '', array $recipients = array(), string $subject = '', int $failures = 1, int $time = 0 ) {
+	public function __construct( string $type, string $error = '', array $recipients = array(), string $subject = '', int $failures = 1, int $time = 0, string $connection = '' ) {
 		$this->type       = $type;
 		$this->error      = $error;
 		$this->recipients = array_values( array_filter( array_map( 'strval', $recipients ) ) );
 		$this->subject    = $subject;
 		$this->failures   = max( 1, $failures );
 		$this->time       = $time > 0 ? $time : time();
+		$this->connection = $connection;
 	}
 
 	/**
@@ -198,5 +216,16 @@ class Alert {
 	 */
 	public function get_time(): int {
 		return $this->time;
+	}
+
+	/**
+	 * Returns the name of the connection that works again.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string Connection name, empty unless this is a recovery alert.
+	 */
+	public function get_connection(): string {
+		return $this->connection;
 	}
 }

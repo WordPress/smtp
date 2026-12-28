@@ -7,6 +7,8 @@
 
 namespace WordPress\SMTP\Providers;
 
+use WordPress\SMTP\Connection_Errors;
+
 /**
  * Sends email through the Gmail API with OAuth 2.0.
  *
@@ -129,7 +131,8 @@ class Google {
 				__( 'Gmail refused the email (HTTP %1$d): %2$s', 'smtp' ),
 				$code,
 				self::get_error_message( $response )
-			)
+			),
+			array( Connection_Errors::DATA_KEY => 401 === $code )
 		);
 	}
 
@@ -178,7 +181,8 @@ class Google {
 					__( 'Google did not issue an access token (HTTP %1$d): %2$s', 'smtp' ),
 					$code,
 					self::get_error_message( $response )
-				)
+				),
+				array( Connection_Errors::DATA_KEY => true )
 			);
 		}
 
