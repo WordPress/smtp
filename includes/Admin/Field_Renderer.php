@@ -428,16 +428,28 @@ class Field_Renderer {
 		$rows = array();
 		$used = array();
 		foreach ( $slugs as $slug ) {
-			foreach ( $settings->get_provider_fields( $slug ) as $key => $field ) {
+			$fields = $settings->get_provider_fields( $slug );
+
+			// What follows `smtp-` in the ID of each field. All of them first, a field can depend on a later one.
+			$suffixes = array();
+			foreach ( array_keys( $fields ) as $key ) {
+				$suffixes[ $key ] = isset( $used[ $key ] ) ? sanitize_html_class( $slug ) . '-' . $key : $key;
+				$used[ $key ]     = true;
+			}
+
+			foreach ( $fields as $key => $field ) {
+				// A dependency on a field of this provider must point at its input, not at a same-named one.
+				foreach ( array( 'enabled_by', 'disabled_by' ) as $dependency ) {
+					$field[ $dependency ] = $suffixes[ $field[ $dependency ] ] ?? $field[ $dependency ];
+				}
+
 				$rows[] = array(
 					'provider' => $slug,
 					'key'      => $key,
 					'field'    => $field,
-					'id'       => isset( $used[ $key ] ) ? 'smtp-' . sanitize_html_class( $slug ) . '-' . $key : 'smtp-' . $key,
+					'id'       => 'smtp-' . $suffixes[ $key ],
 					'inactive' => $slug !== $current,
 				);
-
-				$used[ $key ] = true;
 			}
 		}
 
