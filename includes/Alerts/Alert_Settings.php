@@ -225,6 +225,86 @@ class Alert_Settings {
 	}
 
 	/**
+	 * Saves the settings of one channel and leaves the rest of the saved settings untouched.
+	 *
+	 * Only the entry of this channel is written. The other channels, and the single `channel`
+	 * option of sites that saved settings before every channel had its own switch, are kept as
+	 * they are. Fields left out keep their saved value, and an empty secret keeps the saved one.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string    $id             Channel ID.
+	 * @param string[]  $values         Values keyed by field key, secrets included.
+	 * @param bool|null $enabled        Optional. Whether to switch the channel on or off. Default null, which keeps the switch.
+	 * @param string[]  $remove_secrets Optional. Keys of the secrets to delete. Default empty.
+	 */
+	public function update_channel( string $id, array $values, ?bool $enabled = null, array $remove_secrets = array() ) {
+		$channel = $this->registry->get( $id );
+
+		if ( null === $channel ) {
+			return;
+		}
+
+		$options = $this->get_saved_options();
+		$saved   = isset( $options['channels'][ $id ] ) && is_array( $options['channels'][ $id ] ) ? $options['channels'][ $id ] : array();
+		$raw     = array( 'enabled' => $this->is_channel_enabled( $id ) ? '1' : '' );
+
+		foreach ( $channel->get_fields() as $key => $field ) {
+			if ( 'password' !== ( $field['type'] ?? '' ) && isset( $saved[ $key ] ) && is_scalar( $saved[ $key ] ) ) {
+				$raw[ $key ] = (string) $saved[ $key ];
+			}
+		}
+
+		$raw = array_merge( $raw, $values );
+
+		if ( null !== $enabled ) {
+			$raw['enabled'] = $enabled ? '1' : '';
+		}
+
+		$raw['remove_secrets'] = array_fill_keys( $remove_secrets, '1' );
+
+		// Only this channel is submitted, so only its secrets can change. The other channels of the result are dropped.
+		$clean = $this->sanitize( array( 'channels' => array( $id => $raw ) ) );
+
+		if ( ! isset( $options['channels'] ) || ! is_array( $options['channels'] ) ) {
+			$options['channels'] = array();
+		}
+
+		$options['channels'][ $id ] = $clean['channels'][ $id ];
+
+		update_option( self::OPTION, $options );
+	}
+
+	/**
+	 * Returns where the value of a channel field comes from.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param Alert_Channel $channel Channel.
+	 * @param string        $key     Field key.
+	 * @return string `constant`, `database`, `default`, or an empty string for an unknown field.
+	 */
+	public function get_source( Alert_Channel $channel, string $key ): string {
+		$fields = $channel->get_fields();
+
+		if ( ! isset( $fields[ $key ] ) ) {
+			return '';
+		}
+
+		if ( $this->is_locked( $fields[ $key ] ) ) {
+			return 'constant';
+		}
+
+		if ( 'password' === ( $fields[ $key ]['type'] ?? '' ) ) {
+			return '' !== $this->credentials->get( self::get_secret_key( $channel->get_id(), $key ) ) ? 'database' : 'default';
+		}
+
+		$options = $this->get_saved_options();
+
+		return isset( $options['channels'][ $channel->get_id() ] ) && is_array( $options['channels'][ $channel->get_id() ] ) && array_key_exists( $key, $options['channels'][ $channel->get_id() ] ) ? 'database' : 'default';
+	}
+
+	/**
 	 * Returns the credentials key of a channel secret.
 	 *
 	 * @since 1.2.0

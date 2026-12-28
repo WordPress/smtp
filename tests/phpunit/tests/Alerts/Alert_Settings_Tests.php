@@ -388,4 +388,141 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( '#alerts', $clean['channels']['fake']['room'] );
 		$this->assertSame( '0', $clean['channels']['fake']['enabled'] );
 	}
+
+	public function test_update_channel_changes_one_channel_and_keeps_the_others() {
+		add_filter(
+			'smtp_alert_channels',
+			static function ( $channels ) {
+				$channels[] = new Fake_Channel( 'other' );
+
+				return $channels;
+			}
+		);
+		update_option(
+			Alert_Settings::OPTION,
+			array(
+				'channels' => array(
+					'fake'  => array(
+						'enabled' => '1',
+						'room'    => '#fake',
+					),
+					'other' => array(
+						'enabled' => '0',
+						'room'    => '#other',
+					),
+				),
+			)
+		);
+		$this->credentials->set( 'alert_fake_token', 'fake-token' );
+
+		$this->settings->update_channel( 'other', array( 'token' => 'other-token' ), true );
+
+		$this->assertTrue( $this->settings->is_channel_enabled( 'fake' ) );
+		$this->assertTrue( $this->settings->is_channel_enabled( 'other' ) );
+		$this->assertSame(
+			array(
+				'room'  => '#fake',
+				'token' => 'fake-token',
+			),
+			$this->settings->get_channel_values( $this->fake )
+		);
+		$this->assertSame(
+			array(
+				'room'  => '#other',
+				'token' => 'other-token',
+			),
+			$this->settings->get_channel_values( $this->settings->get_registry()->get( 'other' ) )
+		);
+	}
+
+	public function test_update_channel_keeps_the_switch_unless_asked() {
+		update_option( Alert_Settings::OPTION, array( 'channel' => 'fake' ) );
+
+		$this->settings->update_channel( 'fake', array( 'room' => '#alerts' ) );
+		$this->assertTrue( $this->settings->is_channel_enabled( 'fake' ) );
+
+		$this->settings->update_channel( 'fake', array(), false );
+		$this->assertFalse( $this->settings->is_channel_enabled( 'fake' ) );
+		$this->assertSame( '#alerts', $this->settings->get_channel_values( $this->fake )['room'] );
+	}
+
+	public function test_update_channel_writes_only_its_own_entry() {
+		add_filter(
+			'smtp_alert_channels',
+			static function ( $channels ) {
+				$channels[] = new Fake_Channel( 'other' );
+
+				return $channels;
+			}
+		);
+		$other = array(
+			'room'  => '#other',
+			'extra' => 'kept as saved',
+		);
+		update_option(
+			Alert_Settings::OPTION,
+			array(
+				'channel'  => 'other',
+				'channels' => array( 'other' => $other ),
+			)
+		);
+
+		$this->settings->update_channel( 'fake', array( 'room' => '#fake' ), true );
+
+		$saved = get_option( Alert_Settings::OPTION );
+
+		$this->assertSame( 'other', $saved['channel'] );
+		$this->assertSame( $other, $saved['channels']['other'] );
+		$this->assertSame(
+			array(
+				'enabled' => '1',
+				'room'    => '#fake',
+			),
+			$saved['channels']['fake']
+		);
+		$this->assertTrue( $this->settings->is_channel_enabled( 'other' ) );
+	}
+
+	public function test_update_channel_does_not_touch_the_secrets_of_other_channels() {
+		add_filter(
+			'smtp_alert_channels',
+			static function ( $channels ) {
+				$channels[] = new Fake_Channel( 'other' );
+
+				return $channels;
+			}
+		);
+		$this->credentials->set( 'alert_other_token', 'other-token' );
+
+		$this->settings->update_channel( 'fake', array(), null, array( 'token' ) );
+
+		$this->assertSame( 'other-token', $this->credentials->get( 'alert_other_token' ) );
+	}
+
+	public function test_update_channel_removes_secrets() {
+		$this->credentials->set( 'alert_fake_token', 'saved-token' );
+
+		$this->settings->update_channel( 'fake', array(), null, array( 'token' ) );
+
+		$this->assertSame( '', $this->settings->get_channel_values( $this->fake )['token'] );
+	}
+
+	public function test_update_channel_ignores_an_unknown_channel() {
+		$this->settings->update_channel( 'missing', array( 'room' => '#alerts' ) );
+
+		$this->assertFalse( get_option( Alert_Settings::OPTION ) );
+	}
+
+	public function test_get_source_tells_where_a_value_comes_from() {
+		$this->assertSame( 'default', $this->settings->get_source( $this->fake, 'room' ) );
+		$this->assertSame( 'default', $this->settings->get_source( $this->fake, 'token' ) );
+		$this->assertSame( '', $this->settings->get_source( $this->fake, 'missing' ) );
+
+		$this->save_values();
+
+		$this->assertSame( 'database', $this->settings->get_source( $this->fake, 'room' ) );
+		$this->assertSame( 'database', $this->settings->get_source( $this->fake, 'token' ) );
+
+		$this->assertSame( 'constant', $this->settings->get_source( $this->constant_channel(), 'room' ) );
+	}
 }

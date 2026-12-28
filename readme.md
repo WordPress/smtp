@@ -287,12 +287,25 @@ wp smtp settings set auth=no --remove-secret=password
 | `wp smtp settings set [<setting>...] [--remove-secret=<keys>]` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
 | `wp smtp test [<to>] [--connection-log]` | Sends a test email, to the admin email by default. Exits with a non-zero code on failure, with a hint on what to check when the problem is recognized. |
 | `wp smtp status [--format=<format>]` | Shows the active provider, each setting and whether it comes from a constant, the database or the default. |
+| `wp smtp alerts set <channel> [<setting>...] [--enable] [--disable] [--remove-secret=<keys>]` | Changes the settings of one [alert channel](#alerts) and keeps the other channels. Nothing is saved when a value is invalid. |
+| `wp smtp alerts status [<channel>] [--format=<format>]` | Shows each alert channel, whether it is switched on and configured, its settings and where each value comes from. Secrets show as `set` or `not set`. |
 
 Like saving the admin form, `settings set` saves every field, so afterwards `status` reports `database` for all of them. The exceptions are fields set by a constant, which show `constant`, and passwords that were never set, which show `default`.
 
 Passwords cannot be passed as arguments, since those end up in the shell history. Use `password=-` to read the value from STDIN, or to get a hidden prompt in a terminal. Passwords are never printed, and they are removed from the output of `--connection-log`.
 
 Use `--remove-secret=password` to delete a saved password. It accepts the keys of password settings, separated by commas, and can be combined with other settings. It fails for a password set by a constant, and for a password that the same command sets.
+
+Alert channels work the same way. Webhook URLs and tokens are secrets, so they are read from STDIN too:
+
+```bash
+printf '%s' "$SLACK_WEBHOOK_URL" | wp smtp alerts set slack webhook_url=- --enable
+wp smtp alerts set telegram chat_id=@my_alerts
+wp smtp alerts set webhook --disable --remove-secret=url
+wp smtp alerts status slack
+```
+
+`alerts set` checks each value the way the _Alerts_ tab does, but fails instead of saving an empty value. Fields set by a constant cannot be changed.
 
 ## Other filters
 
@@ -337,7 +350,8 @@ The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, b
 
 - Every channel has its own _Send failure alerts via_ switch (all off by default), and several can be on at once. Only the fields of the channels that are switched on are shown, and each one receives alerts once it is configured. The fields of the channels that are off are kept.
 - The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL, the Telegram bot token and the generic webhook URL are stored as secrets through `Credentials` and never printed back.
-- They can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET`, `SMTP_DISCORD_WEBHOOK_URL`, `SMTP_TELEGRAM_BOT_TOKEN` and `SMTP_WEBHOOK_URL` constants in `wp-config.php` instead, which locks the field. Alerts still need the channel to be switched on in the tab.
+- They can be set from the command line with `wp smtp alerts set`, see [WP-CLI](#wp-cli).
+- They can be defined with the `SMTP_SLACK_WEBHOOK_URL`, `SMTP_WHATSAPP_ACCESS_TOKEN`, `SMTP_TWILIO_SECRET`, `SMTP_DISCORD_WEBHOOK_URL`, `SMTP_TELEGRAM_BOT_TOKEN` and `SMTP_WEBHOOK_URL` constants in `wp-config.php` instead, which locks the field. Alerts still need the channel to be switched on, in the tab or with `wp smtp alerts set <channel> --enable`.
 - WhatsApp only accepts approved templates for messages a business starts, so the channel fills six numbered body variables of your template: site name, error, recipients, subject, number of failures and log link. It sends one message to each of up to 3 numbers. A success means the API accepted the message, not that it was delivered.
 - Twilio SMS sends one plain text message of at most 306 characters to each of up to 3 numbers, without the log link. It signs in with an API key, or with the Account SID and Auth Token. A success means Twilio accepted the message, not that it was delivered.
 - Discord messages cannot mention anyone: the text is escaped and `allowed_mentions` is empty. Webhooks of forum channels (with a thread) are not supported.

@@ -3,8 +3,8 @@ parameters:
 		-
 			message: '#^Function cli\\prompt not found\.$#'
 			identifier: function.notFound
-			count: 1
-			path: includes/CLI/Settings_Command.php
+			count: 2
+			path: includes/CLI/Settings_Input.php
 
 		-
 			message: '#^Constant WPINC not found\.$#'

@@ -6,6 +6,7 @@
  */
 
 use WordPress\SMTP\Alerts\Alert_Dispatcher;
+use WordPress\SMTP\CLI\Alerts_Command;
 use WordPress\SMTP\CLI\Command;
 use WordPress\SMTP\CLI\Settings_Command;
 use WordPress\SMTP\Credentials;
@@ -65,6 +66,7 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 
 		$this->assertInstanceOf( Command::class, WP_CLI::$commands['smtp'] );
 		$this->assertInstanceOf( Settings_Command::class, WP_CLI::$commands['smtp settings'] );
+		$this->assertInstanceOf( Alerts_Command::class, WP_CLI::$commands['smtp alerts'] );
 	}
 
 	/**
