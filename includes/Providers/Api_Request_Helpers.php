@@ -148,6 +148,6 @@ trait Api_Request_Helpers {
 			$raw = str_replace( $api_key, '[redacted]', $raw );
 		}
 
-		return '' === $raw ? __( 'No error message was returned.', 'smtp' ) : mb_substr( $raw, 0, 200 );
+		return '' === $raw ? __( 'No error message was returned.', 'smtp' ) : mb_substr( $raw, 0, 200, 'UTF-8' );
 	}
 }

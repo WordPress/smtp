@@ -108,6 +108,19 @@ class Api_Request_Helpers_Tests extends WP_UnitTestCase {
 		$this->assertSame( str_repeat( 'ñ', 200 ), $this->error_message( str_repeat( 'ñ', 300 ) ) );
 	}
 
+	public function test_the_cut_does_not_depend_on_the_encoding_of_the_site() {
+		$encoding = mb_internal_encoding();
+		mb_internal_encoding( 'ISO-8859-1' );
+
+		try {
+			$message = $this->error_message( 'x' . str_repeat( 'ñ', 300 ) );
+		} finally {
+			mb_internal_encoding( $encoding );
+		}
+
+		$this->assertSame( 'x' . str_repeat( 'ñ', 199 ), $message );
+	}
+
 	public function test_an_empty_body_has_a_message() {
 		$this->assertSame( 'No error message was returned.', $this->error_message( '' ) );
 	}
