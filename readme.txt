@@ -176,6 +176,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Email log: sort entries by date or status.
 * The number of days email log entries are kept is now set in the Settings tab. The Email log tab shows the current value.
 * Brevo and SendLayer: an email with only CC or BCC recipients is no longer refused. The From address is used as the To recipient.
+* Brevo: an error message from the API is now cleaned of HTML and cut to 200 characters, like SendLayer errors.
 * Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array.
 
 = 1.3.0 =
