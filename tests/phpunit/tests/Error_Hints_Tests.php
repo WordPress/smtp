@@ -56,8 +56,15 @@ class Error_Hints_Tests extends WP_UnitTestCase {
 			'SMTP AUTH disabled'       => array( 'microsoft-smtp-auth-disabled', 'turn on Authenticated SMTP' ),
 			'basic auth not supported' => array( 'microsoft-basic-auth-blocked', 'no longer accepts' ),
 			'authentication failed'    => array( 'microsoft-login-rejected', 'turn on Authenticated SMTP' ),
-			'client not authenticated' => array( 'microsoft-not-authenticated', 'turn on Authenticated SMTP' ),
+			'client not authenticated' => array( 'microsoft-not-authenticated', 'Turn on Authentication' ),
 		);
+	}
+
+	public function test_get_does_not_ask_to_check_authentication_after_a_refused_login() {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local fixture.
+		$hint = Error_Hints::get( file_get_contents( dirname( __DIR__, 2 ) . '/fixtures/error-hints/microsoft-smtp-auth-disabled.log' ) );
+
+		$this->assertStringNotContainsString( 'Authentication is on', $hint );
 	}
 
 	public function test_get_does_not_suggest_smtp_auth_when_microsoft_blocks_passwords() {

@@ -37,10 +37,15 @@ class Error_Hints {
 		}
 
 		// Any Exchange server can answer 535 5.7.3 and 530 5.7.57, so those also need a greeting from Microsoft 365.
-		if ( preg_match( '/command failed: 535[- ]5\.7\.139\b/', $log )
-			|| ( preg_match( '/command failed: (?:535[- ]5\.7\.3|530[- ]5\.7\.57)\b/', $log ) && preg_match( '/SERVER -> CLIENT: 220[- ]\S+\.(?:outlook|office365)\.com\s/i', $log ) )
-		) {
-			return __( 'Microsoft 365 did not accept the login. Switch the connection to the Microsoft 365 / Outlook provider, which signs in with OAuth, or turn on Authenticated SMTP for the mailbox in the Microsoft 365 admin center. If it is already on, check that Authentication is on and that the username and password are correct.', 'smtp' );
+		$microsoft = preg_match( '/SERVER -> CLIENT: 220[- ]\S+\.(?:outlook|office365)\.com\s/i', $log );
+
+		// The server answers this to an email sent without a login, so Authentication comes first.
+		if ( $microsoft && preg_match( '/command failed: 530[- ]5\.7\.57\b/', $log ) ) {
+			return __( 'Microsoft 365 did not accept the email without a login. Turn on Authentication and enter your username and password, or switch the connection to the Microsoft 365 / Outlook provider, which signs in with OAuth.', 'smtp' );
+		}
+
+		if ( preg_match( '/command failed: 535[- ]5\.7\.139\b/', $log ) || ( $microsoft && preg_match( '/command failed: 535[- ]5\.7\.3\b/', $log ) ) ) {
+			return __( 'Microsoft 365 did not accept the login. Switch the connection to the Microsoft 365 / Outlook provider, which signs in with OAuth, or turn on Authenticated SMTP for the mailbox in the Microsoft 365 admin center. If it is already on, check that the username and password are correct.', 'smtp' );
 		}
 
 		if ( preg_match( '/command failed: 530\b/', $log ) ) {
