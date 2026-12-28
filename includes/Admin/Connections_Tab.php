@@ -331,13 +331,7 @@ class Connections_Tab {
 				<tr>
 					<th scope="row"><label for="smtp-provider"><?php esc_html_e( 'Provider', 'smtp' ); ?></label></th>
 					<td>
-						<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]">
-							<?php foreach ( $this->registry->get_all() as $slug => $provider ) : ?>
-								<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
-									<?php echo esc_html( $provider['label'] ); ?>
-								</option>
-							<?php endforeach; ?>
-						</select>
+						<?php Field_Renderer::render_provider_select( $current, $this->registry ); ?>
 					</td>
 				</tr>
 				<?php

@@ -64,6 +64,22 @@ class Field_Renderer_Tests extends WP_UnitTestCase {
 		$this->assert_descriptions_resolve( $html );
 	}
 
+	public function test_a_saved_password_field_is_filled_with_dots_without_a_value() {
+		( new Credentials() )->set( 'sample', 'top-secret-password' );
+
+		$html = $this->render( array( 'type' => 'password' ) );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-sample"[^>]*value=""[^>]*data-smtp-saved-secret style="background-image: url\(&quot;data:image\/svg\+xml,/s', $html );
+		$this->assertStringNotContainsString( 'placeholder=', $html );
+		$this->assertStringNotContainsString( 'top-secret-password', $html );
+	}
+
+	public function test_an_empty_password_shows_no_dots() {
+		$html = $this->render( array( 'type' => 'password' ) );
+
+		$this->assertStringNotContainsString( 'data-smtp-saved-secret', $html );
+	}
+
 	public function test_a_locked_password_is_described_by_the_constant_note() {
 		( new Credentials() )->set( 'sample', 'top-secret-password' );
 
@@ -78,6 +94,7 @@ class Field_Renderer_Tests extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/id="smtp-sample-description">\s*Defined by the/', $html );
 		$this->assertStringNotContainsString( 'A password is saved.', $html );
 		$this->assertStringNotContainsString( 'remove_secrets', $html );
+		$this->assertStringNotContainsString( 'data-smtp-saved-secret', $html );
 		$this->assertStringNotContainsString( 'locked-value', $html );
 	}
 
@@ -144,6 +161,61 @@ class Field_Renderer_Tests extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'aria-describedby="smtp-other-sample-description"', $html );
 		$this->assert_descriptions_resolve( $html );
+	}
+
+	public function test_dependencies_point_at_the_field_of_the_same_provider() {
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['acme'] = array(
+					'label'     => 'Acme',
+					'fields'    => array(
+						'auth'     => array(
+							'label' => 'Auth',
+							'type'  => 'checkbox',
+						),
+						'username' => array(
+							'label'      => 'User',
+							'enabled_by' => 'auth',
+						),
+						'token'    => array(
+							'label'       => 'Token',
+							'disabled_by' => 'auth',
+						),
+					),
+					'configure' => '__return_null',
+				);
+
+				return $providers;
+			}
+		);
+
+		// The selected provider gets the plain IDs, a repeated key of the other one is prefixed.
+		update_option( Settings::OPTION, array( 'provider' => 'smtp' ) );
+		$html = $this->render_provider_rows();
+
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-auth"', $html['smtp username'] );
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-acme-auth"', $html['acme username'] );
+		$this->assertStringContainsString( 'data-smtp-disabled-by="smtp-acme-auth"', $html['acme token'] );
+
+		update_option( Settings::OPTION, array( 'provider' => 'acme' ) );
+		$html = $this->render_provider_rows();
+
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-auth"', $html['acme username'] );
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-smtp-auth"', $html['smtp username'] );
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-smtp-auth"', $html['smtp password'] );
+	}
+
+	private function render_provider_rows(): array {
+		$registry = new Provider_Registry();
+		$settings = new Settings( $registry, new Credentials() );
+		$html     = array();
+
+		foreach ( Field_Renderer::get_provider_field_rows( $settings, $registry ) as $row ) {
+			$html[ $row['provider'] . ' ' . $row['key'] ] = $this->render( $row['field'], array( 'id' => $row['id'] ), $row['key'] );
+		}
+
+		return $html;
 	}
 
 	public function test_the_limits_checkbox_is_linked_to_its_description() {

@@ -35,7 +35,8 @@ class SendLayer {
 	 */
 	public function get_provider(): array {
 		return array(
-			'label'       => __( 'SendLayer (API)', 'smtp' ),
+			'label'       => __( 'SendLayer', 'smtp' ),
+			'description' => __( 'Send through your SendLayer account. Uses the SendLayer API, so you only need an API key.', 'smtp' ),
 			'required'    => array( 'sendlayer_api_key' ),
 			'fields'      => array(
 				'sendlayer_api_key' => array(
@@ -117,6 +118,11 @@ class SendLayer {
 			'To'      => self::contacts( $phpmailer->getToAddresses() ),
 			'Subject' => (string) $phpmailer->Subject,
 		);
+
+		// The API needs a To recipient, so an email with only CC or BCC goes to the sender.
+		if ( ! $body['To'] ) {
+			$body['To'] = array( $body['From'] );
+		}
 
 		// PHPMailer switches an HTML email with a text version to multipart/alternative before sending.
 		if ( in_array( $phpmailer->ContentType, array( 'text/html', 'multipart/alternative' ), true ) ) {

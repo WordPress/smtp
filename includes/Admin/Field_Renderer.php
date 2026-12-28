@@ -180,6 +180,11 @@ class Field_Renderer {
 					name="<?php echo esc_attr( $name ); ?>"
 					value=""
 					autocomplete="new-password"
+					<?php
+					if ( $has_saved_secret ) {
+						self::render_saved_secret_attributes();
+					}
+					?>
 					<?php self::render_dependencies( $field ); ?>
 					<?php disabled( $disabled ); ?><?php echo $data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped when built. ?>
 				/>
@@ -275,6 +280,27 @@ class Field_Renderer {
 	}
 
 	/**
+	 * Prints the attributes that fill an empty password field with dots when a value is saved.
+	 *
+	 * The dots are a background image, not a value or a placeholder, so the secret is never printed and
+	 * screen readers do not announce them. assets/js/saved-secrets.js hides them while the field has
+	 * focus or a new value.
+	 *
+	 * @since 1.3.0
+	 */
+	public static function render_saved_secret_attributes() {
+		$dots = '';
+		for ( $i = 0; $i < 8; $i++ ) {
+			$dots .= '<circle cx="' . ( 4 + $i * 9 ) . '" cy="4" r="3"/>';
+		}
+		$svg   = '<svg xmlns="http://www.w3.org/2000/svg" width="76" height="8"><g fill="#50575e">' . $dots . '</g></svg>';
+		$style = 'background-image: url("data:image/svg+xml,' . rawurlencode( $svg ) . '"); background-repeat: no-repeat; background-position: 9px center;';
+
+		echo ' data-smtp-saved-secret style="' . esc_attr( $style ) . '"';
+	}
+
+
+	/**
 	 * Renders a checkbox wrapped in its label.
 	 *
 	 * @since 1.3.0
@@ -325,6 +351,39 @@ class Field_Renderer {
 	}
 
 	/**
+	 * Renders the provider select, with the description of each provider below it.
+	 *
+	 * The descriptions of the providers that are not selected are hidden, and
+	 * assets/js/provider-fields.js shows the one of the selected provider.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string            $current  Slug of the selected provider.
+	 * @param Provider_Registry $registry Provider registry.
+	 */
+	public static function render_provider_select( string $current, Provider_Registry $registry ) {
+		$providers = $registry->get_all();
+		?>
+		<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]" aria-describedby="smtp-provider-description">
+			<?php foreach ( $providers as $slug => $provider ) : ?>
+				<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
+					<?php echo esc_html( $provider['label'] ); ?>
+				</option>
+			<?php endforeach; ?>
+		</select>
+		<div id="smtp-provider-description">
+			<?php foreach ( $providers as $slug => $provider ) : ?>
+				<?php if ( '' !== $provider['description'] ) : ?>
+					<p class="description<?php echo $current === $slug ? '' : ' hidden'; ?>" style="max-width: 600px;" data-smtp-provider-description="<?php echo esc_attr( $slug ); ?>">
+						<?php echo esc_html( $provider['description'] ); ?>
+					</p>
+				<?php endif; ?>
+			<?php endforeach; ?>
+		</div>
+		<?php
+	}
+
+	/**
 	 * Renders the note that a field is defined by a constant.
 	 *
 	 * @since 1.3.0
@@ -369,16 +428,28 @@ class Field_Renderer {
 		$rows = array();
 		$used = array();
 		foreach ( $slugs as $slug ) {
-			foreach ( $settings->get_provider_fields( $slug ) as $key => $field ) {
+			$fields = $settings->get_provider_fields( $slug );
+
+			// What follows `smtp-` in the ID of each field. All of them first, a field can depend on a later one.
+			$suffixes = array();
+			foreach ( array_keys( $fields ) as $key ) {
+				$suffixes[ $key ] = isset( $used[ $key ] ) ? sanitize_html_class( $slug ) . '-' . $key : $key;
+				$used[ $key ]     = true;
+			}
+
+			foreach ( $fields as $key => $field ) {
+				// A dependency on a field of this provider must point at its input, not at a same-named one.
+				foreach ( array( 'enabled_by', 'disabled_by' ) as $dependency ) {
+					$field[ $dependency ] = $suffixes[ $field[ $dependency ] ] ?? $field[ $dependency ];
+				}
+
 				$rows[] = array(
 					'provider' => $slug,
 					'key'      => $key,
 					'field'    => $field,
-					'id'       => isset( $used[ $key ] ) ? 'smtp-' . sanitize_html_class( $slug ) . '-' . $key : 'smtp-' . $key,
+					'id'       => 'smtp-' . $suffixes[ $key ],
 					'inactive' => $slug !== $current,
 				);
-
-				$used[ $key ] = true;
 			}
 		}
 

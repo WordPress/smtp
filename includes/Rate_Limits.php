@@ -23,21 +23,21 @@ namespace WordPress\SMTP;
  * the administrator for the active provider of the connection, then the `smtp_rate_limits` filter. An instance
  * reports the limits of the connection its settings belong to.
  *
- * @since 1.2.0
+ * @since 1.3.0
  */
 class Rate_Limits {
 
 	/**
 	 * Interval keys, from the shortest to the longest.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	const INTERVALS = array( 'per_second', 'per_minute', 'per_hour', 'per_day' );
 
 	/**
 	 * Settings.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 * @var Settings
 	 */
 	private $settings;
@@ -45,7 +45,7 @@ class Rate_Limits {
 	/**
 	 * Provider registry.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 * @var Provider_Registry
 	 */
 	private $registry;
@@ -53,7 +53,7 @@ class Rate_Limits {
 	/**
 	 * Constructor.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @param Settings          $settings Settings.
 	 * @param Provider_Registry $registry Provider registry.
@@ -66,7 +66,7 @@ class Rate_Limits {
 	/**
 	 * Returns the sending limits of a provider.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @param string $slug Provider slug. Defaults to the active provider.
 	 * @return array Limits, see the class description. Empty when none is known.
@@ -94,7 +94,7 @@ class Rate_Limits {
 		 * Use it to set limits that depend on the account or the plan. The values are configured limits, not
 		 * the remaining capacity, since the account may be shared with other applications.
 		 *
-		 * @since 1.2.0
+		 * @since 1.3.0
 		 *
 		 * @param array  $limits   Limits: `per_second`, `per_minute`, `per_hour`, `per_day` and `concurrency`
 		 *                         for messages, and `recipients` with the interval keys for recipients. Keys
@@ -112,7 +112,7 @@ class Rate_Limits {
 	 *
 	 * Only known keys with a positive whole number are kept, in a stable order.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @param mixed $limits Raw limits.
 	 * @return array Normalized limits.
@@ -153,7 +153,7 @@ class Rate_Limits {
 	 *
 	 * Recipient limits can only be set by the provider or the `smtp_rate_limits` filter.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @return array[] Fields keyed by field key.
 	 */
@@ -182,7 +182,7 @@ class Rate_Limits {
 	/**
 	 * Returns the limit keys an administrator can override.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @return string[] Limit keys.
 	 */
@@ -193,7 +193,7 @@ class Rate_Limits {
 	/**
 	 * Returns the settings field key of a limit.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @param string $key Limit key.
 	 * @return string Field key.
@@ -205,7 +205,7 @@ class Rate_Limits {
 	/**
 	 * Casts a raw limit to a whole number.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @param mixed $value Raw value.
 	 * @return int The limit, or 0 when it is not a positive whole number.

@@ -18,6 +18,7 @@ use WordPress\SMTP\Alerts\Alert_Dispatcher;
 use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\CLI\Command;
 use WordPress\SMTP\CLI\Settings_Command;
+use WordPress\SMTP\Providers\Microsoft;
 
 /**
  * Main class for the plugin.
@@ -74,6 +75,9 @@ class Plugin_Main {
 		$mailer = new Mailer( $settings, $registry, $tracker, $connections );
 		$mailer->add_hooks();
 
+		$microsoft = new Microsoft( $credentials, $connections );
+		$microsoft->add_hooks();
+
 		$log_settings = new Log_Settings();
 
 		$logger = new Logger( $repository, $tracker, $log_settings );
@@ -86,6 +90,7 @@ class Plugin_Main {
 
 		$alert_dispatcher = new Alert_Dispatcher( $alert_settings );
 		$alert_dispatcher->add_hooks();
+		add_action( Microsoft::REFRESH_FAILED_HOOK, array( $alert_dispatcher, 'handle_failure' ) );
 
 		// Sites updating from the 1.x plugin never run the activation hook, and cron or front-end
 		// requests send mail without admin_init. Priority 0 creates the table before most mail is sent.
@@ -137,13 +142,26 @@ class Plugin_Main {
 	}
 
 	/**
-	 * Ensures the daily log purge event is scheduled.
+	 * Ensures the daily log purge event is scheduled, and the daily renewal of the Microsoft refresh tokens.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Also schedules the renewal of the Microsoft refresh tokens.
 	 */
 	public function schedule_purge() {
-		if ( ! wp_next_scheduled( self::PURGE_HOOK ) ) {
-			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', self::PURGE_HOOK );
+		self::schedule_daily_events();
+	}
+
+	/**
+	 * Schedules the daily events that are not scheduled yet: the log purge and the renewal of the
+	 * Microsoft refresh tokens.
+	 *
+	 * @since 1.3.0
+	 */
+	private static function schedule_daily_events() {
+		foreach ( array( self::PURGE_HOOK, Microsoft::REFRESH_HOOK ) as $hook ) {
+			if ( ! wp_next_scheduled( $hook ) ) {
+				wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', $hook );
+			}
 		}
 	}
 
@@ -157,9 +175,7 @@ class Plugin_Main {
 		( new Log_Repository() )->maybe_upgrade();
 		( new Migration( new Credentials() ) )->maybe_migrate();
 
-		if ( ! wp_next_scheduled( self::PURGE_HOOK ) ) {
-			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', self::PURGE_HOOK );
-		}
+		self::schedule_daily_events();
 	}
 
 	/**
@@ -169,6 +185,7 @@ class Plugin_Main {
 	 */
 	public static function deactivate() {
 		wp_clear_scheduled_hook( self::PURGE_HOOK );
+		wp_clear_scheduled_hook( Microsoft::REFRESH_HOOK );
 		// Every pending alert has its own arguments.
 		wp_unschedule_hook( Alert_Dispatcher::CRON_HOOK );
 	}

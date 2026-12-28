@@ -220,6 +220,7 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'SECRETPART', $html );
 		$this->assertStringContainsString( 'A value is already saved.', $html );
 		$this->assertMatchesRegularExpression( '/data-smtp-alert-channel="slack"\s+>/', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-alert-slack-webhook_url"[^>]*data-smtp-saved-secret/s', $html );
 		$this->assertStringContainsString( 'Send test alert to Slack', $html );
 	}
 

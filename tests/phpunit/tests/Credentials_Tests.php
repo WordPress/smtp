@@ -142,4 +142,68 @@ class Credentials_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( 'nope', get_option( Credentials::OPTION ) );
 	}
+
+	public function test_set_keeps_a_secret_saved_after_the_option_was_cached() {
+		global $wpdb;
+
+		$this->credentials->set( 'first', 'one' );
+		$this->assertSame( 'one', $this->credentials->get( 'first' ) );
+
+		// Another request saves a secret, while this one holds the option in its cache.
+		$wpdb->update(
+			$wpdb->options,
+			array(
+				'option_value' => maybe_serialize(
+					array(
+						'first'  => 'one',
+						'second' => 'two',
+					)
+				),
+			),
+			array( 'option_name' => Credentials::OPTION )
+		);
+
+		$this->credentials->set( 'third', 'three' );
+
+		$this->assertSame(
+			array(
+				'first'  => 'one',
+				'second' => 'two',
+				'third'  => 'three',
+			),
+			get_option( Credentials::OPTION )
+		);
+	}
+
+	public function test_delete_keeps_a_secret_saved_after_the_option_was_cached() {
+		global $wpdb;
+
+		$this->credentials->set( 'first', 'one' );
+		$this->credentials->get( 'first' );
+		$wpdb->update(
+			$wpdb->options,
+			array(
+				'option_value' => maybe_serialize(
+					array(
+						'first'  => 'one',
+						'second' => 'two',
+					)
+				),
+			),
+			array( 'option_name' => Credentials::OPTION )
+		);
+
+		$this->credentials->delete( 'first' );
+
+		$this->assertSame( array( 'second' => 'two' ), get_option( Credentials::OPTION ) );
+	}
+
+	public function test_get_keys_returns_the_keys_with_a_prefix() {
+		$this->credentials->set( 'token_a', 'a' );
+		$this->credentials->set( 'token_b', 'b' );
+		$this->credentials->set( 'password', 'c' );
+
+		$this->assertSame( array( 'token_a', 'token_b' ), $this->credentials->get_keys( 'token_' ) );
+		$this->assertSame( array(), $this->credentials->get_keys( 'missing_' ) );
+	}
 }
