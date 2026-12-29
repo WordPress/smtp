@@ -39,6 +39,11 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		$this->assertNotFalse( has_action( Plugin_Main::PURGE_HOOK ) );
 	}
 
+	public function test_plugin_registers_the_log_rest_route() {
+		$this->assertNotFalse( has_action( 'rest_api_init' ) );
+		$this->assertArrayHasKey( '/smtp/v1/logs', rest_get_server()->get_routes() );
+	}
+
 	public function test_plugin_registers_the_alert_dispatcher_after_the_logger() {
 		global $wp_filter;
 
