@@ -11,6 +11,7 @@ use WordPress\SMTP\DNS_Check;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Fake_DNS_Check;
+use WordPress\SMTP\Test_Utils\Fake_DNS_Function;
 
 class DNS_Check_Tests extends WP_UnitTestCase {
 
@@ -400,6 +401,26 @@ class DNS_Check_Tests extends WP_UnitTestCase {
 		Connections::store_settings( 'shop', array( 'from_email' => 'shop@example.org' ) );
 
 		$this->assertSame( 'default@example.net', DNS_Check::get_from_email( $connections->get_settings( 'shop' ) ) );
+	}
+
+	/**
+	 * @dataProvider data_real_lookups
+	 */
+	public function test_an_empty_answer_with_a_warning_is_a_failed_lookup( $answer, string $warning, string $status ) {
+		Fake_DNS_Function::$answer  = $answer;
+		Fake_DNS_Function::$warning = $warning;
+
+		$results = ( new DNS_Check() )->run( 'info@example.com', 'mail' );
+
+		$this->assertSame( array( $status, $status, $status ), wp_list_pluck( $results, 'status' ) );
+	}
+
+	public function data_real_lookups(): array {
+		return array(
+			'no records'       => array( array(), '', DNS_Check::MISSING ),
+			'empty, a warning' => array( array(), 'Lookups do not work here.', DNS_Check::UNKNOWN ),
+			'failed'           => array( false, 'A temporary server error occurred.', DNS_Check::UNKNOWN ),
+		);
 	}
 
 	public function test_every_status_has_a_label() {

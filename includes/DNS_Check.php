@@ -177,9 +177,11 @@ class DNS_Check {
 	 */
 	protected function query( string $name, string $type ): ?array {
 		// The final dot stops the server from adding its own search domain to the name.
-		$records = @dns_get_record( $name . '.', 'TXT' === $type ? DNS_TXT : DNS_CNAME ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A failed lookup returns false and is reported as unknown.
+		error_clear_last();
+		$records = @dns_get_record( $name . '.', 'TXT' === $type ? DNS_TXT : DNS_CNAME ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A failed lookup is reported as unknown.
 
-		if ( ! is_array( $records ) ) {
+		// Some systems, such as WordPress Playground, return an empty list with a warning when lookups do not work.
+		if ( ! is_array( $records ) || ( array() === $records && null !== error_get_last() ) ) {
 			return null;
 		}
 
