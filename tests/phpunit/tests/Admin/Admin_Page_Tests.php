@@ -1071,4 +1071,99 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( '>Connection<', $this->render( 'log' ) );
 	}
+
+	private function save_connection_result( array $result ) {
+		set_transient(
+			'smtp_send_test_' . get_current_user_id(),
+			$result + array(
+				'status'        => 'failed',
+				'connection_id' => 'default',
+				'error'         => '',
+				'steps'         => array(),
+				'debug'         => '',
+				'to'            => 'last@example.com',
+			),
+			60
+		);
+	}
+
+	public function test_the_test_tab_has_a_button_to_test_the_connection() {
+		$html = $this->render( 'test' );
+
+		$this->assertMatchesRegularExpression( '/<input[^>]*name="test_connection"[^>]*formnovalidate/', $html );
+	}
+
+	public function test_the_test_tab_shows_the_steps_of_a_connection_test_escaped() {
+		$this->save_connection_result(
+			array(
+				'error' => 'SMTP Error: <b>no</b>',
+				'debug' => 'SMTP ERROR: AUTH command failed: 535 5.7.8 Bad <i>login</i>',
+				'steps' => array(
+					'connect' => array(
+						'passed' => true,
+						'reply'  => '220 ready',
+					),
+					'auth'    => array(
+						'passed' => false,
+						'reply'  => '535 <script>alert(1)</script>',
+					),
+				),
+			)
+		);
+
+		$html = $this->render( 'test' );
+
+		$this->assertStringContainsString( 'The connection test failed: SMTP Error: &lt;b&gt;no&lt;/b&gt;', $html );
+		$this->assertStringContainsString( 'The server rejected the login.', $html );
+		$this->assertStringContainsString( 'Log in (AUTH)', $html );
+		$this->assertStringContainsString( '535 &lt;script&gt;', $html );
+		$this->assertStringNotContainsString( '<script>alert', $html );
+		$this->assertStringNotContainsString( '<i>login', $html );
+		$this->assertStringContainsString( 'value="last@example.com"', $html );
+	}
+
+	public function test_the_test_tab_shows_a_connection_that_works() {
+		$this->save_connection_result( array( 'status' => 'passed' ) );
+
+		$html = $this->render( 'test' );
+
+		$this->assertStringContainsString( 'The provider accepted the credentials. No email was sent.', $html );
+		$this->assertStringNotContainsString( 'Connection steps', $html );
+	}
+
+	public function test_the_test_tab_says_when_no_login_was_tested() {
+		$this->save_connection_result(
+			array(
+				'status' => 'passed',
+				'error'  => '',
+				'steps'  => array(
+					'connect' => array(
+						'passed' => true,
+						'reply'  => '220 ready',
+					),
+				),
+			)
+		);
+
+		$this->assertStringContainsString( 'no login was tested', $this->render( 'test' ) );
+	}
+
+	public function test_the_test_tab_says_that_the_connection_test_uses_only_the_plugin_settings() {
+		$this->assertStringContainsString( 'uses only the settings of this plugin', $this->render( 'test' ) );
+	}
+
+	public function test_the_test_tab_warns_about_a_provider_that_can_not_be_tested() {
+		$this->save_connection_result(
+			array(
+				'status' => 'unsupported',
+				'error'  => 'Needs a test email.',
+			)
+		);
+
+		$html = $this->render( 'test' );
+
+		$this->assertStringContainsString( 'notice-warning', $html );
+		$this->assertStringContainsString( 'Needs a test email.', $html );
+		$this->assertStringNotContainsString( 'The connection test failed', $html );
+	}
 }
