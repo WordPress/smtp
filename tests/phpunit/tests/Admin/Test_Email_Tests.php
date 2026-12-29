@@ -54,7 +54,7 @@ class Test_Email_Tests extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		unset( $_REQUEST['_wpnonce'], $_POST['to'] );
+		unset( $_REQUEST['_wpnonce'], $_POST['to'], $_POST['test_connection'] );
 
 		parent::tear_down();
 	}
@@ -590,5 +590,44 @@ class Test_Email_Tests extends WP_UnitTestCase {
 			),
 			$this->redact( $log )
 		);
+	}
+
+	public function test_handle_tests_the_connection_without_sending() {
+		$user_id                  = $this->request_as( 'administrator' );
+		$_POST['to']              = 'not-an-email';
+		$_POST['test_connection'] = 'Test connection';
+
+		$location = $this->run_handler();
+
+		$this->assertStringContainsString( 'tab=test', $location );
+		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_recipient( 'to' ) );
+
+		$result = Test_Email::pull_result( $user_id );
+		$this->assertSame( 'failed', $result['status'] );
+		$this->assertSame( 'This connection is not configured yet.', $result['error'] );
+		$this->assertSame( 'not-an-email', $result['to'] );
+	}
+
+	public function test_handle_does_not_test_the_connection_without_the_capability() {
+		$user_id                  = $this->request_as( 'subscriber' );
+		$_POST['test_connection'] = 'Test connection';
+
+		try {
+			$this->test_email->handle();
+		} catch ( WPDieException $e ) {
+			$this->assertNull( Test_Email::pull_result( $user_id ) );
+			return;
+		}
+
+		$this->fail( 'The request should have been rejected.' );
+	}
+
+	public function test_handle_does_not_test_the_connection_without_a_nonce() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_POST['test_connection'] = 'Test connection';
+
+		$this->expectException( WPDieException::class );
+
+		$this->test_email->handle();
 	}
 }

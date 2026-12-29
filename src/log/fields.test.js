@@ -48,6 +48,20 @@ describe( 'getFields', () => {
 		} );
 	} );
 
+	it( 'lets the long values wrap', () => {
+		const fields = Object.fromEntries(
+			getFields().map( ( field ) => [ field.id, field ] )
+		);
+
+		[ 'recipient', 'subject', 'error' ].forEach( ( id ) => {
+			expect(
+				renderToStaticMarkup(
+					fields[ id ].render( { item: { [ id ]: 'a <b>' } } )
+				)
+			).toBe( '<span class="smtp-log-wrap">a &lt;b&gt;</span>' );
+		} );
+	} );
+
 	it( 'renders the labels computed by the server', () => {
 		const fields = Object.fromEntries(
 			getFields( { showConnection: true } ).map( ( field ) => [

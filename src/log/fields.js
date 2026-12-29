@@ -2,6 +2,16 @@ import { createElement } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 /**
+ * Renders a long value so it wraps. DataViews keeps a cell on one line and lets the text run over
+ * the next column.
+ *
+ * @param {string} value Log value.
+ * @return {Object} Element.
+ */
+const renderWrapped = ( value ) =>
+	createElement( 'span', { className: 'smtp-log-wrap' }, value );
+
+/**
  * Returns the columns of the email log.
  *
  * @param {Object}   options                Options.
@@ -15,7 +25,7 @@ export function getFields( { showConnection = false, providers = [] } = {} ) {
 			id: 'date',
 			label: __( 'Date', 'smtp' ),
 			type: 'date',
-			enableSorting: false,
+			enableSorting: true,
 			enableHiding: false,
 			enableGlobalSearch: false,
 			filterBy: {
@@ -32,6 +42,7 @@ export function getFields( { showConnection = false, providers = [] } = {} ) {
 			enableSorting: false,
 			enableGlobalSearch: false,
 			filterBy: false,
+			render: ( { item } ) => renderWrapped( item.recipient ),
 		},
 		{
 			id: 'subject',
@@ -40,12 +51,13 @@ export function getFields( { showConnection = false, providers = [] } = {} ) {
 			enableSorting: false,
 			enableGlobalSearch: false,
 			filterBy: false,
+			render: ( { item } ) => renderWrapped( item.subject ),
 		},
 		{
 			id: 'status',
 			label: __( 'Status', 'smtp' ),
 			type: 'text',
-			enableSorting: false,
+			enableSorting: true,
 			enableGlobalSearch: false,
 			filterBy: false,
 			render: ( { item } ) =>
@@ -64,6 +76,7 @@ export function getFields( { showConnection = false, providers = [] } = {} ) {
 			enableSorting: false,
 			enableGlobalSearch: false,
 			filterBy: false,
+			render: ( { item } ) => renderWrapped( item.error ),
 		},
 		{
 			id: 'provider',
