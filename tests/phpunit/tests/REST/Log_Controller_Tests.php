@@ -166,6 +166,71 @@ class Log_Controller_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_get_items_searches_and_counts_the_matches() {
+		$this->insert( 'Invoice' );
+		$this->insert( 'Invoice copy', 'failed' );
+		$this->insert( 'Welcome' );
+
+		$data = $this->request(
+			array(
+				'status' => 'failed',
+				'search' => ' invoice ',
+			)
+		)->get_data();
+
+		$this->assertSame( array( 'Invoice copy' ), wp_list_pluck( $data['items'], 'subject' ) );
+		$this->assertSame( 1, $data['total'] );
+		$this->assertSame(
+			array(
+				'all'    => 2,
+				'sent'   => 1,
+				'failed' => 1,
+			),
+			$data['counts']
+		);
+	}
+
+	public function test_get_items_keeps_a_bracketed_address_in_the_search() {
+		$this->insert( 'Hello' );
+
+		$this->assertSame( 0, $this->request( array( 'search' => 'Bob <to@example.org>' ) )->get_data()['total'] );
+		$this->assertSame( 1, $this->request( array( 'search' => 'to@example.org' ) )->get_data()['total'] );
+	}
+
+	public function test_get_items_sorts_by_status_and_date() {
+		$this->insert( 'First' );
+		$this->insert( 'Bad', 'failed' );
+		$this->insert( 'Last' );
+
+		$subjects = function ( array $params ) {
+			return wp_list_pluck( $this->request( $params )->get_data()['items'], 'subject' );
+		};
+
+		$this->assertSame(
+			array( 'First', 'Bad', 'Last' ),
+			$subjects(
+				array(
+					'orderby' => 'created_at',
+					'order'   => 'asc',
+				)
+			)
+		);
+		$this->assertSame(
+			'Bad',
+			$subjects(
+				array(
+					'orderby' => 'status',
+					'order'   => 'asc',
+				)
+			)[0]
+		);
+	}
+
+	public function test_get_items_rejects_an_unknown_sort() {
+		$this->assertSame( 400, $this->request( array( 'orderby' => 'recipient' ) )->get_status() );
+		$this->assertSame( 400, $this->request( array( 'order' => 'up' ) )->get_status() );
+	}
+
 	public function test_get_items_rejects_an_unknown_status() {
 		$this->assertSame( 400, $this->request( array( 'status' => 'other' ) )->get_status() );
 	}

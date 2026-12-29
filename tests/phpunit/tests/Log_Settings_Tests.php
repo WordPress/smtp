@@ -135,6 +135,16 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'retention_days' => 90 ), $result );
 	}
 
+	public function test_sanitize_keeps_the_saved_value_when_the_field_was_not_submitted() {
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+		// The errors of the other tests stay in this global.
+		$GLOBALS['wp_settings_errors'] = array();
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
+
+		$this->assertSame( array( 'retention_days' => 90 ), ( new Log_Settings() )->sanitize( null ) );
+		$this->assertSame( array(), get_settings_errors( Log_Settings::OPTION ) );
+	}
+
 	public function test_update_saves_the_number_of_days() {
 		( new Log_Settings() )->update( 14 );
 

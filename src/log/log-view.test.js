@@ -34,6 +34,7 @@ vi.mock( '@wordpress/dataviews/wp', () => {
 		);
 	};
 
+	MockDataViews.Search = Slot;
 	MockDataViews.FiltersToggle = Slot;
 	MockDataViews.FiltersToggled = Slot;
 	MockDataViews.ViewConfig = Slot;
@@ -167,7 +168,6 @@ describe( 'LogView', () => {
 					total: 40,
 					total_pages: 2,
 					counts: { all: 40, sent: 40, failed: 0 },
-					providers: [],
 				} );
 			} );
 
@@ -185,6 +185,9 @@ describe( 'LogView', () => {
 			expect( dataViewsSpy.latestProps.paginationInfo.totalPages ).toBe(
 				1
 			);
+			// The tab counts and Clear log stay while the next page loads.
+			expect( container.textContent ).toContain( '(40)' );
+			expect( container.textContent ).toContain( 'Clear log' );
 			expect( requests ).toHaveLength( 1 );
 
 			await act( async () => {
@@ -193,7 +196,6 @@ describe( 'LogView', () => {
 					total: 40,
 					total_pages: 2,
 					counts: { all: 40, sent: 40, failed: 0 },
-					providers: [],
 				} );
 			} );
 		} finally {
@@ -218,13 +220,22 @@ describe( 'LogView', () => {
 		expect( resolveResult( result, 'failed' ).total ).toBe( 0 );
 	} );
 
-	it( 'describes an empty filtered log differently', () => {
-		expect( getEmptyMessage( '', [] ) ).toBe( 'No emails logged yet.' );
-		expect( getEmptyMessage( 'failed', [] ) ).toBe(
+	it( 'describes why the log is empty', () => {
+		const message = ( options ) =>
+			getEmptyMessage( { status: '', filters: [], ...options } );
+
+		expect( message() ).toBe( 'No emails logged yet.' );
+		expect( message( { status: 'failed' } ) ).toBe(
 			'No emails match the selected filters.'
 		);
-		expect( getEmptyMessage( '', [ { field: 'provider' } ] ) ).toBe(
+		expect( message( { filters: [ { field: 'provider' } ] } ) ).toBe(
 			'No emails match the selected filters.'
+		);
+		expect( message( { search: 'bob' } ) ).toBe(
+			'No emails match your search.'
+		);
+		expect( message( { search: 'bob', failed: true } ) ).toBe(
+			'The email log could not be loaded.'
 		);
 	} );
 } );
