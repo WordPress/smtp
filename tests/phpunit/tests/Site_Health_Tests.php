@@ -208,6 +208,32 @@ class Site_Health_Tests extends WP_UnitTestCase {
 		$this->assert_result( 'good', $this->site_health->test_configured() );
 	}
 
+	public function test_the_missing_setup_is_not_reported_when_another_plugin_replaces_wp_mail() {
+		$tests = $this->create_site_health( 'Other Mailer' )->add_tests( array() )['direct'];
+
+		$this->assertArrayNotHasKey( 'smtp_configured', $tests );
+		$this->assertArrayHasKey( 'smtp_other_mailer', $tests );
+	}
+
+	public function test_a_configured_setup_is_still_reported_when_another_plugin_replaces_wp_mail() {
+		$this->configure_default();
+
+		$this->assertArrayHasKey( 'smtp_configured', $this->create_site_health( 'Other Mailer' )->add_tests( array() )['direct'] );
+	}
+
+	public function test_the_link_of_an_unreachable_server_opens_its_connection() {
+		$port   = $this->open_port( false );
+		$server = array(
+			'host' => '127.0.0.1',
+			'port' => $port,
+		);
+		$this->configure_default( $server );
+		$this->add_connection( 'shop', $server );
+
+		$this->assertStringNotContainsString( 'connection=', $this->site_health->test_connection( 'default' )['actions'] );
+		$this->assertStringContainsString( 'connection=shop', $this->site_health->test_connection( 'shop' )['actions'] );
+	}
+
 	public function test_failed_emails_of_the_last_day_are_counted() {
 		$this->log( 'failed' );
 		$this->log( 'failed', 'smtp', HOUR_IN_SECONDS );
@@ -277,6 +303,7 @@ class Site_Health_Tests extends WP_UnitTestCase {
 		$this->assert_result( 'recommended', $result );
 		$this->assertStringContainsString( 'Shop', $result['description'] );
 		$this->assertStringNotContainsString( '<b>', $result['description'] );
+		$this->assertStringContainsString( 'connection=shop', $result['actions'] );
 	}
 
 	public function test_every_configured_smtp_connection_gets_its_own_async_test() {

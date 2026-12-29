@@ -11,6 +11,7 @@ use PHPMailer\PHPMailer\Exception;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\SMTP;
 use WordPress\SMTP\Admin\Admin_Page;
+use WordPress\SMTP\Admin\Connections_Tab;
 use WordPress\SMTP\Alerts\Alert_Settings;
 
 /**
@@ -140,10 +141,13 @@ class Site_Health {
 	 * @return array[] Tests.
 	 */
 	public function add_tests( $tests ) {
-		$tests['direct']['smtp_configured']    = array(
-			'label' => __( 'SMTP configuration', 'smtp' ),
-			'test'  => array( $this, 'test_configured' ),
-		);
+		// Another plugin that replaces wp_mail() sends the email, so a missing setup is not a problem.
+		if ( '' === $this->tracker->get_wp_mail_owner() || $this->connections->get_settings()->is_configured() ) {
+			$tests['direct']['smtp_configured'] = array(
+				'label' => __( 'SMTP configuration', 'smtp' ),
+				'test'  => array( $this, 'test_configured' ),
+			);
+		}
 		$tests['direct']['smtp_failed_emails'] = array(
 			'label' => __( 'Failed emails', 'smtp' ),
 			'test'  => array( $this, 'test_failed_emails' ),
@@ -335,7 +339,7 @@ class Site_Health {
 
 			$hosts = array_map( 'strtolower', array_column( $this->get_servers( $id ), 'host' ) );
 			if ( array_intersect( $hosts, self::MICROSOFT_365_HOSTS ) ) {
-				$labels[] = $this->connections->get_label( $id );
+				$labels[ $id ] = $this->connections->get_label( $id );
 			}
 		}
 
@@ -357,7 +361,7 @@ class Site_Health {
 				__( 'Microsoft is turning off password sign-in for SMTP, so these connections can stop working: %s. Switch them to the Microsoft 365 / Outlook provider, which uses OAuth 2.0.', 'smtp' ),
 				implode( ', ', $labels )
 			),
-			Admin_Page::get_url( 'settings' ),
+			$this->get_connection_url( (string) array_key_first( $labels ) ),
 			__( 'Change the provider', 'smtp' )
 		);
 	}
@@ -405,7 +409,7 @@ class Site_Health {
 				__( 'The site could not open a connection to %s. Check the host and the port, and ask your host whether it blocks outgoing SMTP connections.', 'smtp' ),
 				implode( ', ', $errors )
 			),
-			Admin_Page::get_url( 'settings' ),
+			$this->get_connection_url( $id ),
 			__( 'Check the settings', 'smtp' )
 		);
 	}
@@ -559,6 +563,18 @@ class Site_Health {
 		// phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 
 		return $servers;
+	}
+
+	/**
+	 * Returns the URL of the settings of a connection.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $id Connection ID.
+	 * @return string Admin URL.
+	 */
+	private function get_connection_url( string $id ): string {
+		return Connections_Tab::get_url( Connections::DEFAULT_ID === $id ? '' : $id );
 	}
 
 	/**
