@@ -8,12 +8,13 @@
 namespace WordPress\SMTP\CLI;
 
 use WordPress\SMTP\Admin\Test_Email;
+use WordPress\SMTP\DNS_Check;
 use WordPress\SMTP\Error_Hints;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Settings;
 
 /**
- * Shows the SMTP configuration and sends test emails.
+ * Shows the SMTP configuration, sends test emails and checks the DNS records.
  *
  * @since 1.2.0
  */
@@ -44,18 +45,29 @@ class Command {
 	private $log_settings;
 
 	/**
+	 * DNS check.
+	 *
+	 * @since 1.4.0
+	 * @var DNS_Check
+	 */
+	private $dns_check;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the `$dns_check` parameter.
 	 *
 	 * @param Settings          $settings   Settings.
 	 * @param Test_Email        $test_email Test email sender.
 	 * @param Log_Settings|null $log_settings Optional. Log settings. Default the stored settings.
+	 * @param DNS_Check|null    $dns_check Optional. DNS check.
 	 */
-	public function __construct( Settings $settings, Test_Email $test_email, ?Log_Settings $log_settings = null ) {
+	public function __construct( Settings $settings, Test_Email $test_email, ?Log_Settings $log_settings = null, ?DNS_Check $dns_check = null ) {
 		$this->settings     = $settings;
 		$this->test_email   = $test_email;
 		$this->log_settings = $log_settings ?? new Log_Settings();
+		$this->dns_check    = $dns_check ?? new DNS_Check();
 	}
 
 	/**
@@ -163,6 +175,83 @@ class Command {
 
 		/* translators: %s: email address */
 		\WP_CLI::success( sprintf( __( 'Test email sent to %s.', 'smtp' ), $result['to'] ) );
+	}
+
+	/**
+	 * Checks the SPF, DKIM and DMARC records of the domain that sends the email. Experimental.
+	 *
+	 * Only looks up DNS records and changes nothing.
+	 *
+	 * Exits with a non-zero code when a record is missing or not valid. A missing SPF record is not always a problem, because some email services use their own domain for SPF.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--from=<email>]
+	 * : Check the domain of this address instead of the From address of the site.
+	 *
+	 * [--dkim-selector=<selector>]
+	 * : DKIM selector of your email service. Without it, DKIM is not checked.
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 *   - csv
+	 *   - yaml
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp smtp doctor
+	 *     wp smtp doctor --from=shop@example.com --dkim-selector=mail
+	 *     wp smtp doctor --format=json
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
+	 */
+	public function doctor( $args, $assoc_args ) {
+		$from    = (string) ( $assoc_args['from'] ?? DNS_Check::get_from_email( $this->settings ) );
+		$format  = $assoc_args['format'] ?? 'table';
+		$results = $this->dns_check->run( $from, (string) ( $assoc_args['dkim-selector'] ?? '' ) );
+
+		if ( is_wp_error( $results ) ) {
+			\WP_CLI::error( $results->get_error_message() );
+			return;
+		}
+
+		if ( 'table' === $format ) {
+			/* translators: %s: domain name */
+			\WP_CLI::log( sprintf( __( 'DNS records of %s', 'smtp' ), DNS_Check::get_domain( $from ) ) );
+			\WP_CLI\Utils\format_items( $format, $results, array( 'check', 'status', 'record' ) );
+
+			// The table has no room for sentences, so they follow it where they add something.
+			$domain = DNS_Check::get_domain( $from );
+			foreach ( $results as $result ) {
+				$inherited = 'dmarc' === $result['check'] && '_dmarc.' . $domain !== $result['name'];
+
+				if ( DNS_Check::FOUND !== $result['status'] || $inherited ) {
+					\WP_CLI::log( strtoupper( $result['check'] ) . ': ' . trim( $result['message'] . ' ' . $result['hint'] ) );
+				}
+			}
+		} else {
+			\WP_CLI\Utils\format_items( $format, $results, array( 'check', 'name', 'status', 'message', 'record', 'hint' ) );
+		}
+
+		$statuses = array_column( $results, 'status' );
+
+		// Errors and warnings go to STDERR, so they do not break the JSON.
+		if ( array_intersect( array( DNS_Check::MISSING, DNS_Check::INVALID ), $statuses ) ) {
+			\WP_CLI::error( __( 'Some DNS records are missing or not valid.', 'smtp' ) );
+		} elseif ( in_array( DNS_Check::UNKNOWN, $statuses, true ) ) {
+			\WP_CLI::warning( __( 'Some DNS records were not checked.', 'smtp' ) );
+		} elseif ( 'table' === $format ) {
+			\WP_CLI::success( __( 'All DNS records were found.', 'smtp' ) );
+		}
 	}
 
 	/**
