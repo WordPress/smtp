@@ -137,6 +137,29 @@ class Brevo_Tests extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'attachment', $body );
 	}
 
+	public function test_email_without_a_to_recipient_uses_the_sender_as_to() {
+		list( $sent ) = $this->send(
+			static function ( $mailer ) {
+				$mailer->clearAddresses();
+				$mailer->addBCC( 'hidden@example.org' );
+			}
+		);
+
+		$this->assertTrue( $sent );
+
+		$body = $this->get_body();
+		$this->assertSame(
+			array(
+				array(
+					'email' => 'wordpress@example.org',
+					'name'  => 'My Site',
+				),
+			),
+			$body['to']
+		);
+		$this->assertSame( array( array( 'email' => 'hidden@example.org' ) ), $body['bcc'] );
+	}
+
 	public function test_html_email_sends_the_html_and_the_text_version() {
 		$this->send(
 			static function ( $mailer ) {
@@ -218,6 +241,24 @@ class Brevo_Tests extends WP_UnitTestCase {
 
 		$this->assertFalse( $sent );
 		$this->assertStringContainsString( 'Brevo refused the email (HTTP 400): invalid_parameter: sender is not valid', $mailer->ErrorInfo );
+	}
+
+	public function test_a_long_brevo_error_with_markup_is_stripped_and_cut() {
+		$this->response = self::response(
+			400,
+			array(
+				'code'    => 'invalid_parameter',
+				'message' => '<b>sender is not valid</b> ' . str_repeat( 'x', 300 ),
+			)
+		);
+
+		list( , $mailer ) = $this->send();
+
+		$expected = substr( 'invalid_parameter: sender is not valid ' . str_repeat( 'x', 300 ), 0, 200 );
+
+		$this->assertStringContainsString( '(HTTP 400): ' . $expected, $mailer->ErrorInfo );
+		$this->assertStringNotContainsString( $expected . 'x', $mailer->ErrorInfo );
+		$this->assertStringNotContainsString( '<b>', $mailer->ErrorInfo );
 	}
 
 	public function test_the_api_key_echoed_by_brevo_is_redacted() {
