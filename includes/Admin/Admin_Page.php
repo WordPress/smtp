@@ -737,7 +737,7 @@ class Admin_Page {
 	 * @since 1.4.0
 	 */
 	public function render_content_field() {
-		$locked = $this->log_settings->is_content_locked();
+		$locked  = $this->log_settings->is_content_locked();
 		$choices = array(
 			Log_Settings::CONTENT_OFF    => __( 'Off', 'smtp' ),
 			Log_Settings::CONTENT_FAILED => __( 'Failed emails only', 'smtp' ),
@@ -763,7 +763,7 @@ class Admin_Page {
 		$locked       = $this->log_settings->is_attachments_locked();
 		$content_mode = $this->log_settings->get_content_mode();
 		$content_off  = Log_Settings::CONTENT_OFF === $content_mode;
-		$choices = array(
+		$choices      = array(
 			Log_Settings::CONTENT_OFF    => __( 'Off', 'smtp' ),
 			Log_Settings::CONTENT_FAILED => __( 'Failed emails only', 'smtp' ),
 			Log_Settings::CONTENT_ALL    => __( 'All emails', 'smtp' ),
