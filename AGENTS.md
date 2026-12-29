@@ -262,7 +262,7 @@ npm run test-php -- --filter Settings_Tests::test_sanitize_is_idempotent
   - `php-lint.yml` runs `composer lint` and `composer phpstan`.
   - `js-test.yml` runs the JavaScript lint, style lint and unit tests, and builds the email log app.
   - `build-plugin-zip.yml`, `plugin-check.yml` and `deploy.yml` run `npm run build`, because `assets/build/` ships with the plugin.
-- Both workflows must be green before merging. Configure them as required status checks in the branch protection rules of `trunk`.
+- All of these workflows must be green before merging. Configure them as required status checks in the branch protection rules of `trunk`.
 - Never skip, delete or weaken a test to make a change pass. Fix the code or discuss the test change in the pull request.
 
 ## Key Files
