@@ -360,18 +360,18 @@ class Log_Repository {
 
 		if ( ! empty( $args['after'] ) ) {
 			$conditions[] = 'created_at >= %s';
-			$values[]  = $args['after'];
+			$values[]     = $args['after'];
 		}
 
 		// The upper bound is exclusive, so a local day ends at its next midnight.
 		if ( ! empty( $args['before'] ) ) {
 			$conditions[] = 'created_at < %s';
-			$values[]  = $args['before'];
+			$values[]     = $args['before'];
 		}
 
 		if ( ! empty( $args['provider'] ) ) {
 			$conditions[] = 'provider = %s';
-			$values[]  = $args['provider'];
+			$values[]     = $args['provider'];
 		}
 
 		if ( '' !== $search ) {

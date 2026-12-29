@@ -258,7 +258,7 @@ describe( 'LogView', () => {
 		expect( message( { status: 'failed' } ) ).toBe(
 			'No emails match the selected filters.'
 		);
-		expect( message( { filters: [ { field: 'provider' } ] } ) ).toBe(
+		expect( message( { filters: [ { field: 'provider', value: 'brevo' } ] } ) ).toBe(
 			'No emails match the selected filters.'
 		);
 		expect( message( { search: 'bob' } ) ).toBe(
