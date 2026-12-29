@@ -34,6 +34,7 @@ vi.mock( '@wordpress/dataviews/wp', () => {
 		);
 	};
 
+	MockDataViews.Search = Slot;
 	MockDataViews.FiltersToggle = Slot;
 	MockDataViews.FiltersToggled = Slot;
 	MockDataViews.ViewConfig = Slot;
@@ -219,13 +220,22 @@ describe( 'LogView', () => {
 		expect( resolveResult( result, 'failed' ).total ).toBe( 0 );
 	} );
 
-	it( 'describes an empty filtered log differently', () => {
-		expect( getEmptyMessage( '', [] ) ).toBe( 'No emails logged yet.' );
-		expect( getEmptyMessage( 'failed', [] ) ).toBe(
+	it( 'describes why the log is empty', () => {
+		const message = ( options ) =>
+			getEmptyMessage( { status: '', filters: [], ...options } );
+
+		expect( message() ).toBe( 'No emails logged yet.' );
+		expect( message( { status: 'failed' } ) ).toBe(
 			'No emails match the selected filters.'
 		);
-		expect( getEmptyMessage( '', [ { field: 'provider' } ] ) ).toBe(
+		expect( message( { filters: [ { field: 'provider' } ] } ) ).toBe(
 			'No emails match the selected filters.'
+		);
+		expect( message( { search: 'bob' } ) ).toBe(
+			'No emails match your search.'
+		);
+		expect( message( { search: 'bob', failed: true } ) ).toBe(
+			'The email log could not be loaded.'
 		);
 	} );
 } );

@@ -1,0 +1,14 @@
+SERVER -> CLIENT: 220 AM0PR01CA0001.outlook.office365.com Microsoft ESMTP MAIL Service ready at Wed, 23 Dec 2026 07:00:00 +0000
+CLIENT -> SERVER: EHLO site.example.com
+SERVER -> CLIENT: 250-AM0PR01CA0001.outlook.office365.com Hello [192.0.2.1]
+250-SIZE 157286400
+250-AUTH LOGIN XOAUTH2
+250 SMTPUTF8
+CLIENT -> SERVER: MAIL FROM:<from@example.com>
+SERVER -> CLIENT: 530 5.7.57 Client not authenticated to send mail. [AM0PR01CA0001.eurprd01.prod.exchangelabs.com 2026-12-23T07:00:00.000Z]
+SMTP ERROR: MAIL FROM command failed: 530 5.7.57 Client not authenticated to send mail. [AM0PR01CA0001.eurprd01.prod.exchangelabs.com 2026-12-23T07:00:00.000Z]
+The following From address failed: from@example.com : MAIL FROM command failed,Client not authenticated to send mail. [AM0PR01CA0001.eurprd01.prod.exchangelabs.com 2026-12-23T07:00:00.000Z]
+,530,5.7.57 SMTP server error: MAIL FROM command failed Detail: Client not authenticated to send mail. [AM0PR01CA0001.eurprd01.prod.exchangelabs.com 2026-12-23T07:00:00.000Z]
+ SMTP code: 530 Additional SMTP info: 5.7.57
+CLIENT -> SERVER: QUIT
+SERVER -> CLIENT: 221 2.0.0 Bye
