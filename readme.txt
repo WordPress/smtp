@@ -24,7 +24,8 @@ SMTP is a minimal, community-maintained plugin that sends the emails of your sit
 * **Email log:** every email sent with `wp_mail()` is logged with its recipient, subject, status and error. The message body and attachments are never stored. Entries are deleted after 30 days by default. Change it in the Settings tab, with `SMTP_LOG_RETENTION_DAYS` or `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.
 * **Alerts:** get a Slack, WhatsApp, Twilio SMS, Discord, Telegram or Microsoft Teams message, or a webhook request, when an email fails to send, so a broken mailer does not go unnoticed. The Slack webhook URL, the WhatsApp access token, the Twilio secret, the Discord webhook URL, the Telegram bot token, the generic webhook URL and the Teams webhook URL can be defined with constants. Developers can add more channels.
 * **Test email:** send a test message to yourself and see the connection log and a hint on what to check if something goes wrong, or test the connection without sending an email. Credentials are redacted.
-* **WP-CLI:** configure the plugin, send a test email and check the status from the command line.
+* **DNS check:** see on the Test tab whether the SPF, DKIM and DMARC records of your From domain are published.
+* **WP-CLI:** configure the plugin, send a test email, and check the status and the DNS records from the command line.
 * **Extensible:** developers can add more providers. See the technical documentation on [GitHub](https://github.com/wordpress/smtp).
 
 The plugin does nothing until a host is configured, so activating it never breaks your site's email.
@@ -179,6 +180,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Brevo and SendLayer: an email with only CC or BCC recipients is no longer refused. The From address is used as the To recipient.
 * Brevo: an error message from the API is now cleaned of HTML and cut to 200 characters, like SendLayer errors.
 * Microsoft 365: error hints for login errors, and a settings notice when Generic SMTP uses a Microsoft 365 host.
+* Test tab and `wp smtp doctor`: check whether the SPF, DKIM and DMARC records of the From domain are published, with a hint when one is missing. The command is experimental.
 * Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array.
 * Test connection button in the Test tab, and `wp smtp test --no-send`: check a connection without sending an email. SMTP connections show each step and which one fails. Google and Microsoft connections check that an access token is issued.
 * WP-CLI: test another connection with `wp smtp test --connection=<id>`.

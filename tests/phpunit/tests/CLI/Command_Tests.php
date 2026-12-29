@@ -14,6 +14,7 @@ use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Test_Utils\Fake_DNS_Check;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 use WordPress\SMTP\Test_Utils\Traits\With_SMTP_Server;
 
@@ -277,6 +278,84 @@ class Command_Tests extends WP_UnitTestCase {
 		}
 
 		$this->assertSame( array( 'SMTP ERROR: AUTH command failed: 530 5.7.0 Must issue a STARTTLS command first.' ), WP_CLI::$logs );
+	}
+
+	private function get_doctor( array $records ): Command {
+		$settings = new Settings( new Provider_Registry(), $this->credentials );
+
+		return new Command( $settings, new Test_Email( $settings, new Delivery_Tracker( $settings ) ), null, null, new Fake_DNS_Check( $records ) );
+	}
+
+	private function get_good_records(): array {
+		return array(
+			'TXT example.org'                 => array( 'v=spf1 ~all' ),
+			'TXT mail._domainkey.example.org' => array( 'p=MIGf' ),
+			'TXT _dmarc.example.org'          => array( 'v=DMARC1; p=none' ),
+		);
+	}
+
+	public function test_doctor_succeeds_when_every_record_is_found() {
+		$this->get_doctor( $this->get_good_records() )->doctor( array(), array( 'dkim-selector' => 'mail' ) );
+
+		$this->assertCount( 1, WP_CLI::$successes );
+		$this->assertSame( array( 'found', 'found', 'found' ), array_column( WP_CLI::$logs[1][1], 'status' ) );
+		$this->assertSame( array( 'check', 'status', 'record' ), WP_CLI::$logs[1][2] );
+		$this->assertCount( 2, WP_CLI::$logs );
+	}
+
+	public function test_doctor_explains_what_the_table_can_not_show() {
+		$records = array(
+			'TXT example.org'        => array( 'v=spf1 ~all' ),
+			'TXT _dmarc.example.org' => array( 'v=DMARC1; p=none' ),
+		);
+
+		try {
+			$this->get_doctor( $records )->doctor( array(), array( 'from' => 'shop@mail.example.org' ) );
+			$this->fail( 'The command should exit with an error.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( 'missing or not valid', $e->getMessage() );
+		}
+
+		$notes = implode( "\n", array_filter( WP_CLI::$logs, 'is_string' ) );
+		$this->assertStringContainsString( 'SPF: mail.example.org has no SPF record. The record of example.org does not cover it', $notes );
+		$this->assertStringContainsString( 'DKIM: ', $notes );
+		$this->assertStringContainsString( 'DMARC: The DMARC record of example.org also covers this domain.', $notes );
+	}
+
+	public function test_doctor_warns_when_dkim_is_not_checked() {
+		$this->get_doctor( $this->get_good_records() )->doctor( array(), array() );
+
+		$this->assertCount( 1, WP_CLI::$warnings );
+		$this->assertSame( array(), WP_CLI::$successes );
+	}
+
+	public function test_doctor_fails_when_a_record_is_missing() {
+		$this->expectException( RuntimeException::class );
+		$this->expectExceptionMessage( 'missing or not valid' );
+
+		$this->get_doctor( array() )->doctor( array(), array() );
+	}
+
+	public function test_doctor_checks_the_domain_of_the_from_argument() {
+		$this->expectException( RuntimeException::class );
+		$this->expectExceptionMessage( 'not a valid From address' );
+
+		$this->get_doctor( $this->get_good_records() )->doctor( array(), array( 'from' => 'example.org' ) );
+	}
+
+	public function test_doctor_prints_only_the_items_as_json() {
+		$this->get_doctor( $this->get_good_records() )->doctor(
+			array(),
+			array(
+				'dkim-selector' => 'mail',
+				'format'        => 'json',
+			)
+		);
+
+		$this->assertCount( 1, WP_CLI::$logs );
+		$this->assertSame( 'json', WP_CLI::$logs[0][0] );
+		$this->assertSame( array( 'check', 'name', 'status', 'message', 'record', 'hint' ), WP_CLI::$logs[0][2] );
+		$this->assertSame( array(), WP_CLI::$successes );
 	}
 
 	private function configure_server( int $port, array $settings = array() ) {

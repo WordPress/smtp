@@ -60,13 +60,15 @@ smtp/
 │   │   └── Teams_Channel.php          # Microsoft Teams Workflows webhook channel, Adaptive Card
 │   ├── Connection_Test.php   # Tests a connection without an email, and redacts connection logs
 │   ├── Recording_SMTP.php    # PHPMailer SMTP client that remembers the result of each step
+│   ├── DNS_Check.php         # SPF, DKIM and DMARC lookups, shared by the Test tab and wp smtp doctor
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
-│   │   ├── Command.php       # wp smtp status, wp smtp test
+│   │   ├── Command.php       # wp smtp status, wp smtp test, wp smtp doctor
 │   │   └── Settings_Command.php # wp smtp settings set
 │   └── Admin/                # Tools > SMTP screen
 │       ├── Admin_Page.php    # Tabs (the Email log tab comes first once configured), Settings API registration, field rendering
 │       ├── Connections_Tab.php # Settings tab connections: switch, add, edit and delete connections
+│       ├── DNS_Check_Form.php  # DNS check of the Test tab: form, admin-post handler and results
 │       ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
 │       ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
 │       ├── Log_List_Table.php
@@ -159,6 +161,13 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - Commands validate their input and fail, since `Settings::sanitize()` silently replaces invalid values.
 - **Never accept a secret as an argument, and never print one.**
 - `--debug` is a global WP-CLI flag, so commands cannot use it as their own.
+
+### DNS check
+
+- `DNS_Check` is the only class that looks up SPF, DKIM and DMARC. `Admin\DNS_Check_Form` and `wp smtp doctor` only show its results.
+- DNS lookups only: no HTTP requests, no blocklists, and no list of email services in the plugin.
+- A lookup that fails is `unknown`, never `missing`.
+- Tests use `Fake_DNS_Check`, which never touches the network.
 
 ### Email log
 

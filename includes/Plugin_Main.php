@@ -10,6 +10,7 @@ namespace WordPress\SMTP;
 use WordPress\SMTP\Admin\Admin_Page;
 use WordPress\SMTP\Admin\Alerts_Tab;
 use WordPress\SMTP\Admin\Connections_Tab;
+use WordPress\SMTP\Admin\DNS_Check_Form;
 use WordPress\SMTP\Admin\Failure_Notice;
 use WordPress\SMTP\Admin\Log_Actions;
 use WordPress\SMTP\Admin\Network_Log_Page;
@@ -107,7 +108,10 @@ class Plugin_Main {
 			$connections_tab = new Connections_Tab( $connections, $registry, $credentials );
 			$connections_tab->add_hooks();
 
-			$admin = new Admin_Page( $settings, $registry, $repository, $this->main_file, $tracker, $alerts_tab, $connections_tab, $log_settings );
+			$dns_check_form = new DNS_Check_Form( $connections, new DNS_Check() );
+			$dns_check_form->add_hooks();
+
+			$admin = new Admin_Page( $settings, $registry, $repository, $this->main_file, $tracker, $alerts_tab, $connections_tab, $log_settings, $dns_check_form );
 			$admin->add_hooks();
 
 			$test_email = new Test_Email( $settings, $tracker, $connections, new Connection_Test( $settings, $registry, $connections ) );
