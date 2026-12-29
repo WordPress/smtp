@@ -50,9 +50,22 @@ jobs:
         with:
           composer-options: '--prefer-dist --no-dev'
 
+      - name: Setup Node.js (.nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      # assets/build is part of the release, so it must exist before the copy.
+      - name: Build the email log app
+        run: npm run build
+
       # Copy the files that ship, honoring .distignore, like the deploy action does.
       # The folder is named "smtp" so the plugin is installed under its real slug.
-      # .distignore already excludes "build", so the copy doesn't include itself.
+      # .distignore already excludes the root "build" directory, so the copy doesn't include itself.
       - name: Build the plugin as released
         run: |
           mkdir -p build/smtp

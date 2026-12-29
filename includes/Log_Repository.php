@@ -284,6 +284,51 @@ class Log_Repository {
 	}
 
 	/**
+	 * Counts the entries per status, ignoring the status filter of the query.
+	 *
+	 * The status tabs of the log still show how many entries the other filters match once a
+	 * status is selected, so the status itself is not part of the query.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $args Query arguments, see get_items(). `status` is ignored.
+	 * @return array{all: int, sent: int, failed: int} Number of entries per status.
+	 */
+	public function get_status_counts( array $args = array() ): array {
+		global $wpdb;
+
+		unset( $args['status'] );
+
+		list( $where, $values ) = $this->get_where( $args );
+		$table                  = $this->get_table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter.
+		$query = $values ? $wpdb->prepare( "SELECT status, COUNT(*) AS total FROM {$table}{$where} GROUP BY status", $values ) : "SELECT status, COUNT(*) AS total FROM {$table} GROUP BY status";
+
+		$rows   = $wpdb->get_results( $query, ARRAY_A );
+		$counts = array(
+			'all'    => 0,
+			'sent'   => 0,
+			'failed' => 0,
+		);
+
+		if ( ! is_array( $rows ) ) {
+			return $counts;
+		}
+
+		foreach ( $rows as $row ) {
+			$total          = (int) $row['total'];
+			$counts['all'] += $total;
+
+			if ( isset( $counts[ $row['status'] ] ) ) {
+				$counts[ $row['status'] ] = $total;
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
 	 * Returns the WHERE clause of a query, with the values for its placeholders.
 	 *
 	 * The search matches the text anywhere in the recipient, the subject and the error, so a
@@ -510,11 +555,12 @@ class Log_Repository {
 	 * Deletes entries by ID.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Returns false when the query failed.
 	 *
 	 * @param int[] $ids Entry IDs.
-	 * @return int Number of deleted entries.
+	 * @return int|false Number of deleted entries, or false when the query failed.
 	 */
-	public function delete( array $ids ): int {
+	public function delete( array $ids ) {
 		global $wpdb;
 
 		$ids = array_values( array_filter( array_map( 'absint', $ids ) ) );
@@ -526,7 +572,9 @@ class Log_Repository {
 		$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
 
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per ID.
-		return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) );
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) );
+
+		return is_int( $deleted ) ? $deleted : false;
 	}
 
 	/**

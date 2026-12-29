@@ -185,9 +185,10 @@ class Privacy {
 
 		return array(
 			'items_removed'  => $removed > 0,
-			'items_retained' => false,
+			'items_retained' => false === $removed,
 			'messages'       => array(),
-			'done'           => count( $entries ) < self::PER_PAGE,
+			// A failed query would fail again on every page, so the eraser stops.
+			'done'           => false === $removed || count( $entries ) < self::PER_PAGE,
 		);
 	}
 
