@@ -12,6 +12,7 @@ use WordPress\SMTP\Admin\Alerts_Tab;
 use WordPress\SMTP\Admin\Connections_Tab;
 use WordPress\SMTP\Admin\Failure_Notice;
 use WordPress\SMTP\Admin\Log_Actions;
+use WordPress\SMTP\Admin\Network_Log_Page;
 use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Dispatcher;
@@ -109,7 +110,7 @@ class Plugin_Main {
 			$admin = new Admin_Page( $settings, $registry, $repository, $this->main_file, $tracker, $alerts_tab, $connections_tab, $log_settings );
 			$admin->add_hooks();
 
-			$test_email = new Test_Email( $settings, $tracker, $connections );
+			$test_email = new Test_Email( $settings, $tracker, $connections, new Connection_Test( $settings, $registry, $connections ) );
 			$test_email->add_hooks();
 
 			$log_actions = new Log_Actions( $repository );
@@ -117,10 +118,14 @@ class Plugin_Main {
 
 			$failure_notice = new Failure_Notice( $repository );
 			$failure_notice->add_hooks();
+
+			if ( is_multisite() ) {
+				( new Network_Log_Page( $repository, $registry ) )->add_hooks();
+			}
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			$this->register_cli_commands( $settings, $registry, $tracker, $log_settings );
+			$this->register_cli_commands( $settings, $registry, $tracker, $log_settings, $connections );
 		}
 	}
 
@@ -128,16 +133,19 @@ class Plugin_Main {
 	 * Registers the WP-CLI commands.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the `$connections` parameter.
 	 *
 	 * @param Settings          $settings Settings.
 	 * @param Provider_Registry $registry Provider registry.
 	 * @param Delivery_Tracker  $tracker  Delivery tracker.
 	 * @param Log_Settings|null $log_settings Optional. Log settings. Default the stored settings.
+	 * @param Connections|null  $connections  Optional. Connections. Default null, which only tests the default connection.
 	 */
-	public function register_cli_commands( Settings $settings, Provider_Registry $registry, Delivery_Tracker $tracker, ?Log_Settings $log_settings = null ) {
-		$log_settings = $log_settings ?? new Log_Settings();
+	public function register_cli_commands( Settings $settings, Provider_Registry $registry, Delivery_Tracker $tracker, ?Log_Settings $log_settings = null, ?Connections $connections = null ) {
+		$log_settings    = $log_settings ?? new Log_Settings();
+		$connection_test = new Connection_Test( $settings, $registry, $connections );
 
-		\WP_CLI::add_command( 'smtp', new Command( $settings, new Test_Email( $settings, $tracker ), $log_settings ) );
+		\WP_CLI::add_command( 'smtp', new Command( $settings, new Test_Email( $settings, $tracker, $connections, $connection_test ), $log_settings, $connection_test ) );
 		\WP_CLI::add_command( 'smtp settings', new Settings_Command( $settings, $registry, null, $log_settings ) );
 	}
 

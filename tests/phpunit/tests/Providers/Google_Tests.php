@@ -271,6 +271,22 @@ class Google_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Gmail refused the email (HTTP 403): Request had insufficient authentication scopes.', $mailer->ErrorInfo );
 	}
 
+	public function test_a_long_error_page_is_not_cut_inside_a_character() {
+		// 200 bytes would end in the middle of an "é".
+		$this->responses[ Google::SEND_URL ] = array(
+			array(
+				'response' => array( 'code' => 502 ),
+				'body'     => '<p>a' . str_repeat( 'é', 300 ) . '</p>',
+			),
+		);
+
+		list( $sent, $mailer ) = $this->send();
+
+		$this->assertFalse( $sent );
+		$this->assertStringContainsString( 'Gmail refused the email (HTTP 502): a' . str_repeat( 'é', 199 ), $mailer->ErrorInfo );
+		$this->assertSame( 1, preg_match( '//u', $mailer->ErrorInfo ), 'The error is not valid UTF-8.' );
+	}
+
 	public function test_an_unauthorized_answer_drops_the_cached_token() {
 		$this->responses[ Google::SEND_URL ] = array(
 			self::response( 401, array( 'error' => array( 'message' => 'Invalid Credentials' ) ) ),
@@ -337,5 +353,19 @@ class Google_Tests extends WP_UnitTestCase {
 		$this->assertTrue( $phpmailer->send() );
 		$this->assertSame( 'mail', $phpmailer->Mailer, 'The Google provider must not switch PHPMailer to SMTP.' );
 		$this->assertCount( 1, $this->get_requests( Google::SEND_URL ) );
+	}
+
+	public function test_check_asks_for_a_new_token_even_when_one_is_cached() {
+		$this->assertTrue( $this->google->check( self::values(), 15 ) );
+		$this->assertTrue( $this->google->check( self::values(), 15 ) );
+
+		$this->assertCount( 2, $this->get_requests( Google::TOKEN_URL ) );
+		$this->assertCount( 0, $this->get_requests( Google::SEND_URL ) );
+	}
+
+	public function test_check_fails_when_the_token_is_refused() {
+		$this->responses[ Google::TOKEN_URL ] = array( self::response( 400, array( 'error' => 'invalid_grant' ) ) );
+
+		$this->assertWPError( $this->google->check( self::values(), 15 ) );
 	}
 }

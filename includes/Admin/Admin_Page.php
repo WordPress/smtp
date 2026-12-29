@@ -7,6 +7,7 @@
 
 namespace WordPress\SMTP\Admin;
 
+use WordPress\SMTP\Connection_Test;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Error_Hints;
@@ -507,6 +508,8 @@ class Admin_Page {
 			</div>
 			<?php
 		}
+
+		Connections_Tab::render_microsoft_notice( $this->settings );
 		?>
 		<form action="options.php" method="post">
 			<?php
@@ -624,7 +627,9 @@ class Admin_Page {
 			<?php
 		}
 
-		if ( $result ) {
+		if ( isset( $result['status'] ) ) {
+			$this->render_connection_result( $result );
+		} elseif ( $result ) {
 			?>
 			<div class="notice <?php echo $result['success'] ? 'notice-success' : 'notice-error'; ?> inline">
 				<p>
@@ -649,8 +654,9 @@ class Admin_Page {
 				</div>
 			<?php endif; ?>
 			<?php if ( ! empty( $result['from'] ) ) : ?>
-				<h2><?php esc_html_e( 'Sender', 'smtp' ); ?></h2>
-				<table class="widefat striped" role="presentation" style="max-width: 40em;">
+				<h2 id="smtp-test-sender"><?php esc_html_e( 'Sender', 'smtp' ); ?></h2>
+				<?php // A data table: each row header names the value next to it. ?>
+				<table class="widefat striped" aria-labelledby="smtp-test-sender" style="max-width: 40em;">
 					<tbody>
 						<tr>
 							<th scope="row"><?php esc_html_e( 'From', 'smtp' ); ?></th>
@@ -709,8 +715,86 @@ class Admin_Page {
 					</td>
 				</tr>
 			</table>
-			<?php submit_button( __( 'Send test email', 'smtp' ), 'secondary' ); ?>
+			<p class="submit">
+				<?php submit_button( __( 'Send test email', 'smtp' ), 'secondary', 'submit', false ); ?>
+				<?php
+				// The address is not used, so it does not have to be valid.
+				submit_button(
+					__( 'Test connection', 'smtp' ),
+					'secondary',
+					'test_connection',
+					false,
+					array(
+						'formnovalidate'   => 'formnovalidate',
+						'aria-describedby' => 'smtp-test-connection-description',
+					)
+				);
+				?>
+			</p>
+			<p class="description" id="smtp-test-connection-description"><?php esc_html_e( 'Test connection only connects and logs in. It does not send an email. It uses only the settings of this plugin, so changes that other code makes on phpmailer_init are not tested.', 'smtp' ); ?></p>
 		</form>
+		<?php
+	}
+
+	/**
+	 * Renders the result of a connection test.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $result Result of Connection_Test::run().
+	 */
+	private function render_connection_result( array $result ) {
+		$passed  = Connection_Test::PASSED === $result['status'];
+		$hint    = $passed ? '' : Error_Hints::get( $result['debug'] );
+		$labels  = Connection_Test::get_step_labels();
+		$classes = array(
+			Connection_Test::PASSED      => 'notice-success',
+			Connection_Test::FAILED      => 'notice-error',
+			Connection_Test::UNSUPPORTED => 'notice-warning',
+		);
+		?>
+		<div class="notice <?php echo esc_attr( $classes[ $result['status'] ] ); ?> inline">
+			<p>
+				<?php
+				if ( $passed ) {
+					echo esc_html( Connection_Test::get_passed_message( $result ) );
+				} elseif ( Connection_Test::FAILED === $result['status'] ) {
+					/* translators: %s: error message */
+					echo esc_html( sprintf( __( 'The connection test failed: %s', 'smtp' ), $result['error'] ) );
+				} else {
+					echo esc_html( $result['error'] );
+				}
+				?>
+			</p>
+			<?php if ( '' !== $hint ) : ?>
+				<p><?php echo esc_html( $hint ); ?></p>
+			<?php endif; ?>
+		</div>
+		<?php if ( $result['steps'] ) : ?>
+			<h2><?php esc_html_e( 'Connection steps', 'smtp' ); ?></h2>
+			<table class="widefat striped" style="max-width: 60em;">
+				<thead>
+					<tr>
+						<th scope="col"><?php esc_html_e( 'Step', 'smtp' ); ?></th>
+						<th scope="col"><?php esc_html_e( 'Result', 'smtp' ); ?></th>
+						<th scope="col"><?php esc_html_e( 'Server reply', 'smtp' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php foreach ( $result['steps'] as $step => $data ) : ?>
+						<tr>
+							<th scope="row"><?php echo esc_html( $labels[ $step ] ); ?></th>
+							<td><?php echo $data['passed'] ? esc_html__( 'Passed', 'smtp' ) : esc_html__( 'Failed', 'smtp' ); ?></td>
+							<td style="white-space: pre-line; overflow-wrap: anywhere;"><?php echo esc_html( $data['reply'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+		<?php if ( '' !== $result['debug'] ) : ?>
+			<h2><?php esc_html_e( 'Connection log', 'smtp' ); ?></h2>
+			<pre style="max-width: 100%; overflow: auto; padding: 1em; background: #fff; border: 1px solid #c3c4c7;"><?php echo esc_html( $result['debug'] ); ?></pre>
+		<?php endif; ?>
 		<?php
 	}
 }

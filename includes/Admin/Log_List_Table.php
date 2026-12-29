@@ -32,7 +32,7 @@ class Log_List_Table extends \WP_List_Table {
 	 * @since 1.2.0
 	 * @var Log_Repository
 	 */
-	private $repository;
+	protected $repository;
 
 	/**
 	 * Provider registry.
