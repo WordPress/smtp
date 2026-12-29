@@ -46,12 +46,33 @@ class Error_Hints {
 	 * @return array Rules, each with an `id`, a `regex` and a `hint`.
 	 */
 	private static function get_rules(): array {
+		// The greeting of a Microsoft 365 server.
+		$microsoft = '(?i:SERVER -> CLIENT: 220[- ]\S+\.(?:outlook|office365)\.com\s)';
+
 		$rules = array(
 			// Servers answer AUTH with 530 or 538 when encryption is off, so check this before the login replies.
 			array(
 				'id'    => 'encryption-required',
 				'regex' => '/command failed: (?:538\b|[^\n]*(?:STARTTLS|Encryption required))/i',
 				'hint'  => __( 'The server only accepts a login over an encrypted connection. Set Encryption to TLS for port 587, or to SSL for port 465.', 'smtp' ),
+			),
+			// Microsoft blocks passwords here whatever the SMTP AUTH setting of the mailbox is.
+			array(
+				'id'    => 'microsoft-basic-auth-blocked',
+				'regex' => '/command failed: 550[- ]5\.7\.30\b/',
+				'hint'  => __( 'Microsoft 365 no longer accepts a username and password over SMTP for this account. Switch the connection to the Microsoft 365 / Outlook provider, which signs in with OAuth.', 'smtp' ),
+			),
+			// Any Exchange server can answer 535 5.7.3 and 530 5.7.57, so those also need a greeting from Microsoft 365.
+			// The server answers 530 5.7.57 to an email sent without a login, so Authentication comes first.
+			array(
+				'id'    => 'microsoft-login-required',
+				'regex' => '/^(?=[\s\S]*?' . $microsoft . ')[\s\S]*?command failed: 530[- ]5\.7\.57\b/',
+				'hint'  => __( 'Microsoft 365 did not accept the email without a login. Turn on Authentication and enter your username and password, or switch the connection to the Microsoft 365 / Outlook provider, which signs in with OAuth.', 'smtp' ),
+			),
+			array(
+				'id'    => 'microsoft-login-rejected',
+				'regex' => '/command failed: 535[- ]5\.7\.139\b|^(?=[\s\S]*?' . $microsoft . ')[\s\S]*?command failed: 535[- ]5\.7\.3\b/',
+				'hint'  => __( 'Microsoft 365 did not accept the login. Switch the connection to the Microsoft 365 / Outlook provider, which signs in with OAuth, or turn on Authenticated SMTP for the mailbox in the Microsoft 365 admin center. If it is already on, check that the username and password are correct.', 'smtp' ),
 			),
 			array(
 				'id'    => 'login-required',
