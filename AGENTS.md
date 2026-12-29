@@ -11,7 +11,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - On multisite, a read-only network log (Settings > SMTP Log in the network admin, `manage_network_options`) lists the log of every site. It reads each site's table with one `UNION ALL` query (`Log_Repository::get_network_*`): each site returns only its newest entries to sort, and its own count (the counts still walk the index of every log). The text columns are converted to `utf8mb4`, so sites whose tables use different collations can be combined. It reads the sites that have a table with one `SHOW TABLES`, keeps the active sites of the current network, and `Network_Log_List_Table` shows the first 100 of them by ID (`Log_Repository::NETWORK_SITE_LIMIT`), with a notice when there are more. A `?site=` ID only narrows that list, so it can not reach another network or an archived, deleted or spam site. `Network_Log_List_Table` overrides every delete control of `Log_List_Table`: the delete handler only knows the current site.
-- A test email tab that shows the connection log with credentials redacted.
+- A test email tab that shows the connection log with credentials redacted, and tests a connection without sending an email.
 - An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS, Discord, Telegram, a generic webhook and Microsoft Teams) when an email fails, extensible through the `smtp_alert_channels` filter.
 
 Existing users of the legacy SMTP plugin keep their settings through an automatic import (see "Legacy plugin migration").
@@ -58,6 +58,8 @@ smtp/
 │   │   ├── Telegram_Channel.php       # Message from a bot through the Telegram Bot API
 │   │   ├── Webhook_Channel.php        # Versioned JSON payload posted to any https URL
 │   │   └── Teams_Channel.php          # Microsoft Teams Workflows webhook channel, Adaptive Card
+│   ├── Connection_Test.php   # Tests a connection without an email, and redacts connection logs
+│   ├── Recording_SMTP.php    # PHPMailer SMTP client that remembers the result of each step
 │   ├── Site_Health.php       # Site Health status tests, SMTP section of the Info tab, REST route of the server test
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
@@ -99,6 +101,7 @@ A provider is an array registered through the `smtp_providers` filter:
 - `configure` (callable): receives the `PHPMailer` instance and the resolved field values.
 - `rate_limits` (array, optional): default sending limits. See "Sending limits".
 - `send` (callable, optional): for HTTP API providers. Receives the `PHPMailer` instance, ready to send, and the resolved field values, delivers the email (with `wp_remote_request()`, using `$phpmailer->Timeout`) and returns `true` or a `WP_Error`. A provider needs `configure`, `send` or both.
+- `check` (callable, optional): for providers with `send`. Receives the resolved field values and a timeout in seconds, checks the credentials without sending an email or using a cached token, and returns `true` or a `WP_Error`.
 
 `Provider_Registry::get_all()` discards invalid providers. Providers without `send` only configure PHPMailer; they must not send mail themselves.
 
@@ -112,7 +115,14 @@ When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mai
 - `wp_smtp_mail()` adds a one-shot `smtp_connection_for_email` callback at `PHP_INT_MAX` around `wp_mail()`. `wp_smtp_get_connections()` describes the connections without credentials. Both live in `smtp.php`.
 - The log table has a `connection_id` column (schema version 2). It is empty for the default connection, so entries logged before connections existed stay correct, and for emails that were not delivered by a connection.
 - `Admin\Connections_Tab` adds the connection links and forms to the Settings tab (add, edit, delete; the ID comes from the name) (admin-post handlers with nonce and capability checks), and `Admin\Field_Renderer` renders a field for the default and the extra connections.
-- `wp smtp` commands only handle the default connection.
+- `wp smtp` commands only handle the default connection, except `wp smtp test`, which accepts `--connection=<id>`.
+
+### Connection test
+
+- `Connection_Test::run()` tests one connection for the Test tab and `wp smtp test --no-send`. It lets the provider configure its own PHPMailer and calls `smtpConnect()`, so the steps are the ones an email goes through. `Recording_SMTP` remembers the result of each step.
+- It never calls `wp_mail()`, so nothing is logged and no alert is sent. `phpmailer_init` does not run either: changes other plugins make there are not tested.
+- Providers with `send` are tested with `check`. Without it the status is `unsupported`, never `passed`.
+- `Connection_Test::redact()` removes the credentials from logs, replies and errors. `Test_Email` uses it too.
 
 ### Sending limits
 
@@ -244,7 +254,7 @@ npm run test-php -- --filter Settings_Tests::test_sanitize_is_idempotent
 
 - `tests/phpunit/tests/` — all PHPUnit test classes, one per class in `includes/` and named `<Class>_Tests` (for example `Settings_Tests`, `Admin/Admin_Page_Tests`). Files end in `_Tests.php`, which is what `phpunit.xml.dist` picks up.
 - `tests/phpunit/utils/` — shared helpers, as traits (`With_Log_Table`, `With_PHPMailer`), `Alerts\Fake_Channel`, an alert channel that records what it receives, and `Alerts\Fake_Http_Channel`, which exposes the request helpers of `Http_Channel`.
-- `tests/phpunit/utils/` — shared helpers, as traits (`With_Log_Table`, `With_PHPMailer`), and `wp-cli-stub.php`, a stand-in for WP-CLI, which is not loaded in the test stack.
+- `tests/phpunit/utils/` — shared helpers, as traits (`With_Log_Table`, `With_PHPMailer`, `With_SMTP_Server`, which starts `smtp-server.php` as a local SMTP server), and `wp-cli-stub.php`, a stand-in for WP-CLI, which is not loaded in the test stack.
 - `tests/phpunit/bootstrap.php` — loads the Composer autoloader and the WordPress test suite, and forces the plugin to be active.
 - Test classes extend `WP_UnitTestCase` and use `set_up()` / `tear_down()`.
 - The log table is created with `dbDelta()`, which the WordPress test suite turns into a temporary table. Call `create_log_table()` (from `With_Log_Table`) in `set_up()` for any test that sends mail or touches the log.
