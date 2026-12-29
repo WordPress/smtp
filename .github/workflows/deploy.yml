@@ -28,6 +28,19 @@ jobs:
         with:
           composer-options: '--prefer-dist --no-dev'
 
+      - name: Setup Node.js (.nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      # assets/build is part of the release, so it must exist before the deploy.
+      - name: Build the email log app
+        run: npm run build
+
       - name: WordPress Plugin Deploy
         id: deploy
         uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2 # 2.3.0
