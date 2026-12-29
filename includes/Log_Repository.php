@@ -9,7 +9,7 @@ namespace WordPress\SMTP;
 
 // The email log lives in its own table, so direct queries are expected here. The table name is
 // built from the trusted `$wpdb->prefix` and every dynamic value goes through `$wpdb->prepare()`.
-// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 /**
  * Stores and queries the email log.
@@ -17,6 +17,13 @@ namespace WordPress\SMTP;
  * @since 1.2.0
  */
 class Log_Repository {
+
+	/**
+	 * Number of sites with a log the network log reads.
+	 *
+	 * @since 1.4.0
+	 */
+	const NETWORK_SITE_LIMIT = 100;
 
 	/**
 	 * Current version of the log table schema.
@@ -36,9 +43,16 @@ class Log_Repository {
 	 * Name of the transient that stops several requests from creating the table at once, and
 	 * delays the next attempt after a failure.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	const UPGRADE_LOCK = 'smtp_db_upgrade_lock';
+
+	/**
+	 * Number of entries deleted per query by the purge.
+	 *
+	 * @since 1.3.0
+	 */
+	const PURGE_BATCH_SIZE = 1000;
 
 	/**
 	 * Returns the full table name.
@@ -168,7 +182,7 @@ class Log_Repository {
 	 *
 	 * Uses SHOW COLUMNS instead of SHOW TABLES, which does not list temporary tables.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 *
 	 * @return bool Whether the table exists.
 	 */
@@ -184,36 +198,63 @@ class Log_Repository {
 	}
 
 	/**
-	 * Returns a page of log entries, newest first.
+	 * Returns a page of log entries, sorted by date or status.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status   Status to filter by, or an empty string for all.
-	 * @param int    $per_page Entries per page.
-	 * @param int    $offset   Offset.
+	 * @param array $args {
+	 *     Query arguments.
+	 *
+	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
+	 *     @type string $search   Optional. Text to look for in the recipient, subject and error columns.
+	 *     @type string $orderby  Optional. Column to sort by: `created_at` or `status`. Default `created_at`.
+	 *     @type string $order    Optional. Sort direction: `asc` or `desc`. Default `desc`.
+	 *     @type int    $per_page Optional. Entries per page. Default 20.
+	 *     @type int    $offset   Optional. Offset. Default 0.
+	 * }
 	 * @return array[] Entries.
 	 */
-	public function get_items( string $status, int $per_page, int $offset ): array {
+	public function get_items( array $args = array() ): array {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$args = wp_parse_args(
+			$args,
+			array(
+				'orderby'  => 'created_at',
+				'order'    => 'desc',
+				'per_page' => 20,
+				'offset'   => 0,
+			)
+		);
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} WHERE status = %s ORDER BY id DESC LIMIT %d OFFSET %d",
-				$status,
-				$per_page,
-				$offset
-			);
-		} else {
-			$query = $wpdb->prepare(
-				"SELECT * FROM {$table} ORDER BY id DESC LIMIT %d OFFSET %d",
-				$per_page,
-				$offset
-			);
+		// An unknown column means newest first, whatever the direction says.
+		if ( ! in_array( $args['orderby'], array( 'created_at', 'status' ), true ) ) {
+			$args['orderby'] = 'created_at';
+			$args['order']   = 'desc';
 		}
 
-		$items = $wpdb->get_results( $query, ARRAY_A );
+		$direction = 'asc' === strtolower( (string) $args['order'] ) ? 'ASC' : 'DESC';
+
+		// The ID keeps pages deterministic when two entries share a timestamp or status.
+		$order_by = 'status' === $args['orderby']
+			? "status {$direction}, created_at DESC, id DESC"
+			: "created_at {$direction}, id {$direction}";
+
+		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $args );
+
+		$values[] = (int) $args['per_page'];
+		$values[] = (int) $args['offset'];
+
+		$items = $wpdb->get_results(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per filter value, plus limit and offset.
+			$wpdb->prepare(
+				"SELECT * FROM {$table}{$where} ORDER BY {$order_by} LIMIT %d OFFSET %d",
+				$values
+			),
+			ARRAY_A
+		);
 
 		return is_array( $items ) ? $items : array();
 	}
@@ -222,22 +263,201 @@ class Log_Repository {
 	 * Counts log entries.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Takes a single array of query arguments.
 	 *
-	 * @param string $status Status to filter by, or an empty string for all.
+	 * @param array $args Optional. `status` and `search`, see get_items().
 	 * @return int Number of entries.
 	 */
-	public function count( string $status = '' ): int {
+	public function count( array $args = array() ): int {
 		global $wpdb;
 
-		$table = $this->get_table_name();
+		$table                  = $this->get_table_name();
+		list( $where, $values ) = $this->get_where( $args );
 
-		if ( '' !== $status ) {
-			$query = $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE status = %s", $status );
-		} else {
-			$query = "SELECT COUNT(*) FROM {$table}";
+		$query = "SELECT COUNT(*) FROM {$table}{$where}";
+
+		if ( array() !== $values ) {
+			$query = $wpdb->prepare( $query, $values );
 		}
 
 		return (int) $wpdb->get_var( $query );
+	}
+
+	/**
+	 * Returns the WHERE clause of a query, with the values for its placeholders.
+	 *
+	 * The search matches the text anywhere in the recipient, the subject and the error, so a
+	 * partial address or subject is enough. `esc_like()` keeps `%` and `_` typed by the user
+	 * literal instead of turning them into wildcards.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $args Query arguments, see get_items().
+	 * @return array{0: string, 1: string[]} Clause with its leading `WHERE` (empty when nothing is filtered), and the values.
+	 */
+	private function get_where( array $args ): array {
+		global $wpdb;
+
+		$status = (string) ( $args['status'] ?? '' );
+		$search = (string) ( $args['search'] ?? '' );
+
+		$conditions = array();
+		$values     = array();
+
+		if ( '' !== $status ) {
+			$conditions[] = 'status = %s';
+			$values[]     = $status;
+		}
+
+		if ( '' !== $search ) {
+			$like         = '%' . $wpdb->esc_like( $search ) . '%';
+			$conditions[] = '(recipient LIKE %s OR subject LIKE %s OR error LIKE %s)';
+			$values[]     = $like;
+			$values[]     = $like;
+			$values[]     = $like;
+		}
+
+		if ( array() === $conditions ) {
+			return array( '', array() );
+		}
+
+		return array( ' WHERE ' . implode( ' AND ', $conditions ), $values );
+	}
+
+	/**
+	 * Returns the log tables of the sites of the network that have one.
+	 *
+	 * Only active sites of the current network are read. The list is not limited to
+	 * NETWORK_SITE_LIMIT, so sites without a log do not use up the limit of the caller.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string[] Table names keyed by site ID, in site ID order.
+	 */
+	public function get_network_tables(): array {
+		global $wpdb;
+
+		// One query for every site. The names are compared in lower case, as some servers store them that way.
+		$found = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->base_prefix ) . '%' . $wpdb->esc_like( 'smtp_logs' ) ) );
+		$found = array_flip( array_map( 'strtolower', $found ) );
+
+		// The table of site 1 has no number in its name.
+		$pattern  = '/^' . preg_quote( strtolower( $wpdb->base_prefix ), '/' ) . '(?:(\d+)_)?smtp_logs$/';
+		$site_ids = array();
+		foreach ( array_keys( $found ) as $name ) {
+			if ( preg_match( $pattern, (string) $name, $matches ) ) {
+				$site_ids[] = isset( $matches[1] ) ? (int) $matches[1] : 1;
+			}
+		}
+
+		// get_sites() reads an empty `site__in` as every site.
+		if ( array() === $site_ids ) {
+			return array();
+		}
+
+		/**
+		 * Site IDs, because of the `ids` fields argument.
+		 *
+		 * @var int[] $ids
+		 */
+		$ids = get_sites(
+			array(
+				'fields'     => 'ids',
+				'site__in'   => $site_ids,
+				'number'     => 0,
+				'orderby'    => 'id',
+				'network_id' => get_current_network_id(),
+				'archived'   => 0,
+				'deleted'    => 0,
+				'spam'       => 0,
+			)
+		);
+
+		$tables = array();
+		foreach ( $ids as $id ) {
+			$table = $wpdb->get_blog_prefix( $id ) . 'smtp_logs';
+
+			if ( isset( $found[ strtolower( $table ) ] ) ) {
+				$tables[ (int) $id ] = $table;
+			}
+		}
+
+		return $tables;
+	}
+
+	/**
+	 * Returns a page of log entries of several sites, newest first.
+	 *
+	 * Each site returns only its newest `$offset + $per_page` entries, so its `created_at` index
+	 * is used and the result that is sorted again stays small. It grows with the page number: page 50
+	 * of 100 sites sorts 100,000 rows.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string[] $tables   Table names keyed by site ID, from get_network_tables().
+	 * @param string   $status   Status to filter by, or an empty string for all.
+	 * @param int      $per_page Entries per page.
+	 * @param int      $offset   Offset.
+	 * @return array[] Entries, each with a `blog_id`.
+	 */
+	public function get_network_items( array $tables, string $status, int $per_page, int $offset ): array {
+		global $wpdb;
+
+		if ( array() === $tables ) {
+			return array();
+		}
+
+		$limit   = absint( $per_page ) + absint( $offset );
+		$selects = array();
+		foreach ( $tables as $site_id => $table ) {
+			// The text columns are converted, because tables of different sites can use different
+			// collations and MySQL refuses to combine those in one result.
+			$select = $wpdb->prepare( "SELECT %d AS blog_id, id, created_at, CONVERT( recipient USING utf8mb4 ) AS recipient, CONVERT( subject USING utf8mb4 ) AS subject, CONVERT( status USING utf8mb4 ) AS status, CONVERT( error USING utf8mb4 ) AS error, CONVERT( provider USING utf8mb4 ) AS provider FROM {$table}", $site_id );
+
+			if ( '' !== $status ) {
+				$select .= $wpdb->prepare( ' WHERE status = %s', $status );
+			}
+
+			// The version 1 table has no `connection_id` column, so it is not selected.
+			$selects[] = '(' . $select . ' ORDER BY created_at DESC, id DESC LIMIT ' . $limit . ')';
+		}
+
+		$query = 'SELECT * FROM (' . implode( ' UNION ALL ', $selects ) . ') AS network_logs ORDER BY created_at DESC, blog_id DESC, id DESC LIMIT ' . absint( $per_page ) . ' OFFSET ' . absint( $offset );
+		$items = $wpdb->get_results( $query, ARRAY_A );
+
+		return is_array( $items ) ? $items : array();
+	}
+
+	/**
+	 * Counts the log entries of several sites.
+	 *
+	 * Each site returns one row with its own count, and those are added.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string[] $tables Table names keyed by site ID, from get_network_tables().
+	 * @param string   $status Status to filter by, or an empty string for all.
+	 * @return int Number of entries.
+	 */
+	public function count_network( array $tables, string $status = '' ): int {
+		global $wpdb;
+
+		if ( array() === $tables ) {
+			return 0;
+		}
+
+		$selects = array();
+		foreach ( $tables as $table ) {
+			$select = "SELECT COUNT(*) AS total FROM {$table}";
+
+			if ( '' !== $status ) {
+				$select .= $wpdb->prepare( ' WHERE status = %s', $status );
+			}
+
+			$selects[] = $select;
+		}
+
+		return (int) $wpdb->get_var( 'SELECT SUM(total) FROM (' . implode( ' UNION ALL ', $selects ) . ') AS network_counts' );
 	}
 
 	/**
@@ -327,17 +547,64 @@ class Log_Repository {
 	/**
 	 * Deletes entries older than the given number of days.
 	 *
+	 * Entries are deleted in batches: on a large log one query could lock the table for a long time,
+	 * or time out and delete nothing. Each batch is kept even if a later one fails.
+	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Deletes in batches and returns the number of deleted entries.
 	 *
 	 * @param int $days Number of days to keep.
+	 * @return int|false Number of deleted entries, or false when a query failed.
 	 */
 	public function purge( int $days ) {
 		global $wpdb;
 
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
-		$table  = $this->get_table_name();
 
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s", $cutoff ) );
+		return $this->delete_in_batches( $wpdb->prepare( 'created_at < %s', $cutoff ), 'created_at, id' );
+	}
+
+	/**
+	 * Deletes every entry.
+	 *
+	 * Uses the same batches as the purge, instead of a `TRUNCATE` or one unbounded `DELETE`.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @return int|false Number of deleted entries, or false when a query failed.
+	 */
+	public function clear() {
+		return $this->delete_in_batches( '1=1', 'id' );
+	}
+
+	/**
+	 * Deletes the entries that match a condition, one batch at a time.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $where Prepared SQL condition.
+	 * @param string $order Columns to order by. A fixed order keeps the batches safe under statement based replication.
+	 * @return int|false Number of deleted entries, or false when a query failed.
+	 */
+	private function delete_in_batches( string $where, string $order ) {
+		global $wpdb;
+
+		$table   = $this->get_table_name();
+		$deleted = 0;
+
+		do {
+			// The condition is prepared by the caller and the order is a fixed string.
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$count = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE {$where} ORDER BY {$order} LIMIT %d", self::PURGE_BATCH_SIZE ) );
+
+			if ( false === $count ) {
+				return false;
+			}
+
+			$deleted += $count;
+		} while ( self::PURGE_BATCH_SIZE === $count );
+
+		return $deleted;
 	}
 
 	/**

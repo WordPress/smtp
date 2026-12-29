@@ -38,10 +38,13 @@ interface Alert_Channel {
 	/**
 	 * Returns the settings fields of the channel.
 	 *
-	 * Each field accepts `label`, `type` (`text`, `url` or `password`) and `description`.
+	 * Each field accepts `label`, `type` (`text`, `url` or `password`), `description` and `constant`.
 	 * Values of `password` fields are stored as secrets and never printed back.
+	 * A defined `constant` overrides the saved value and locks the field. Its value is not passed
+	 * to `sanitize_settings()`, so `is_configured()` has to validate it.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Fields accept `constant`.
 	 *
 	 * @return array[] Fields keyed by field key.
 	 */

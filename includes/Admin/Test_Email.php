@@ -7,12 +7,14 @@
 
 namespace WordPress\SMTP\Admin;
 
+use WordPress\SMTP\Connection_Test;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
+use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 
 /**
- * Sends a test email to the current user and reports the outcome.
+ * Sends a test email, or tests the connection without sending one, and reports the outcome.
  *
  * @since 1.2.0
  */
@@ -50,18 +52,29 @@ class Test_Email {
 	private $connections;
 
 	/**
+	 * Test of a connection without an email.
+	 *
+	 * @since 1.4.0
+	 * @var Connection_Test
+	 */
+	private $connection_test;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the `$connection_test` parameter.
 	 *
-	 * @param Settings         $settings    Settings of the default connection.
-	 * @param Delivery_Tracker $tracker     Delivery tracker.
-	 * @param Connections|null $connections Optional. Connections. Default null, which only tests the default connection.
+	 * @param Settings             $settings        Settings of the default connection.
+	 * @param Delivery_Tracker     $tracker         Delivery tracker.
+	 * @param Connections|null     $connections     Optional. Connections. Default null, which only tests the default connection.
+	 * @param Connection_Test|null $connection_test Optional. Test of a connection without an email. Default one for the same connections.
 	 */
-	public function __construct( Settings $settings, Delivery_Tracker $tracker, ?Connections $connections = null ) {
-		$this->settings    = $settings;
-		$this->tracker     = $tracker;
-		$this->connections = $connections;
+	public function __construct( Settings $settings, Delivery_Tracker $tracker, ?Connections $connections = null, ?Connection_Test $connection_test = null ) {
+		$this->settings        = $settings;
+		$this->tracker         = $tracker;
+		$this->connections     = $connections;
+		$this->connection_test = $connection_test ?? new Connection_Test( $settings, new Provider_Registry(), $connections );
 	}
 
 	/**
@@ -79,7 +92,8 @@ class Test_Email {
 	 * @since 1.2.0
 	 *
 	 * @param int $user_id User ID.
-	 * @return array|null Result with `success`, `to`, `error`, `debug` and `provider`, or null when there is none.
+	 * @return array|null Result of send(), or of Connection_Test::run() with `to` when only the connection
+	 *                    was tested. Null when there is none.
 	 */
 	public static function pull_result( int $user_id ): ?array {
 		$key    = self::ACTION . '_' . $user_id;
@@ -95,9 +109,10 @@ class Test_Email {
 	}
 
 	/**
-	 * Handles the test email request.
+	 * Handles the test email request, and the connection test of the same form.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Tests the connection without an email when `test_connection` is sent.
 	 */
 	public function handle() {
 		check_admin_referer( self::ACTION );
@@ -114,6 +129,11 @@ class Test_Email {
 		$to         = '' === $requested ? $user->user_email : $requested;
 		$connection = isset( $_POST['connection'] ) ? sanitize_text_field( wp_unslash( $_POST['connection'] ) ) : '';
 
+		if ( isset( $_POST['test_connection'] ) ) {
+			// The address is only kept to fill in the form again.
+			$this->finish( $user->ID, $this->connection_test->run( $connection ) + array( 'to' => $to ) );
+		}
+
 		$this->finish( $user->ID, $this->send( $to, $connection ) );
 	}
 
@@ -124,9 +144,16 @@ class Test_Email {
 	 *
 	 * @param string $to         Recipient address.
 	 * @param string $connection Optional. ID of the connection to test. Default empty, the connection the email would normally use.
-	 * @return array Result with `success`, `to`, `error`, `debug`, `provider` and `connection_id`. The credentials are removed from `debug`.
+	 * @return array Result with `success`, `to`, `error`, `debug`, `provider`, `connection_id`, `from`, `reply_to`
+	 *               and `return_path`. The credentials are removed from `debug`.
 	 */
 	public function send( string $to, string $connection = '' ): array {
+		$sender = array(
+			'from'        => '',
+			'reply_to'    => '',
+			'return_path' => '',
+		);
+
 		if ( ! is_email( $to ) ) {
 			return array(
 				'success'       => false,
@@ -135,7 +162,7 @@ class Test_Email {
 				'debug'         => '',
 				'provider'      => '',
 				'connection_id' => '' === $connection ? Connections::DEFAULT_ID : $connection,
-			);
+			) + $sender;
 		}
 
 		// Pick the connection like a plugin would, with the filter.
@@ -154,7 +181,13 @@ class Test_Email {
 
 		// PHPMailer property names are not snake_case.
 		// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-		$capture_debug = static function ( $phpmailer ) use ( &$debug ) {
+		$capture_debug = static function ( $phpmailer ) use ( &$debug, &$sender ) {
+			$sender = array(
+				'from'        => (string) $phpmailer->From,
+				'reply_to'    => implode( ', ', array_column( $phpmailer->getReplyToAddresses(), 0 ) ),
+				'return_path' => (string) $phpmailer->Sender,
+			);
+
 			$phpmailer->SMTPDebug   = 2;
 			$phpmailer->Debugoutput = static function ( $message ) use ( &$debug ) {
 				$debug[] = trim( (string) $message );
@@ -199,7 +232,7 @@ class Test_Email {
 			'debug'         => $this->redact( implode( "\n", $debug ), $connection_id ),
 			'provider'      => $provider,
 			'connection_id' => $connection_id,
-		);
+		) + $sender;
 	}
 
 	/**
@@ -208,7 +241,7 @@ class Test_Email {
 	 * @since 1.2.0
 	 *
 	 * @param int   $user_id User ID.
-	 * @param array $result  Result with `success`, `to`, `error`, `debug` and `provider`.
+	 * @param array $result  Result of send() or Connection_Test::run().
 	 */
 	private function finish( int $user_id, array $result ) {
 		set_transient( self::ACTION . '_' . $user_id, $result, 5 * MINUTE_IN_SECONDS );
@@ -229,32 +262,7 @@ class Test_Email {
 	private function redact( string $text, string $connection_id = Connections::DEFAULT_ID ): string {
 		// The fields and the values must come from the same connection: another provider has other field keys.
 		$settings = ( $this->connections ? $this->connections->get_settings( $connection_id ) : null ) ?? $this->settings;
-		$fields   = $settings->get_fields();
-		$values   = $settings->get_provider_values();
-		$username = isset( $values['username'] ) ? (string) $values['username'] : '';
-		$secrets  = array();
 
-		// Every password field is a secret, not only the one named `password`: providers added
-		// through the smtp_providers filter may call it `api_key` or `token`.
-		foreach ( $values as $key => $value ) {
-			$value = (string) $value;
-			if ( '' === $value || ! isset( $fields[ $key ] ) || 'password' !== $fields[ $key ]['type'] ) {
-				continue;
-			}
-
-			$secrets[] = $value;
-			$secrets[] = base64_encode( $value ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Needed to match the SMTP AUTH exchange.
-			$secrets[] = base64_encode( "\0" . $username . "\0" . $value ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Needed to match the SMTP AUTH exchange.
-		}
-
-		// Longest first, so a secret that contains another one is replaced as a whole.
-		usort(
-			$secrets,
-			static function ( $a, $b ) {
-				return strlen( $b ) - strlen( $a );
-			}
-		);
-
-		return str_replace( $secrets, '[redacted]', $text );
+		return Connection_Test::redact( $text, $settings );
 	}
 }

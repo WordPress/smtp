@@ -7,11 +7,13 @@
 
 namespace WordPress\SMTP\Admin;
 
+use WordPress\SMTP\Connection_Test;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Error_Hints;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 
@@ -86,9 +88,18 @@ class Admin_Page {
 	private $connections_tab;
 
 	/**
+	 * Log settings.
+	 *
+	 * @since 1.3.0
+	 * @var Log_Settings
+	 */
+	private $log_settings;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Added the `$log_settings` parameter.
 	 *
 	 * @param Settings             $settings        Settings of the default connection.
 	 * @param Provider_Registry    $registry        Provider registry.
@@ -97,8 +108,9 @@ class Admin_Page {
 	 * @param Delivery_Tracker     $tracker         Delivery tracker.
 	 * @param Alerts_Tab|null      $alerts_tab      Optional. Alerts tab. Default null, which hides the tab.
 	 * @param Connections_Tab|null $connections_tab Optional. Connections of the Settings tab. Default null, which hides them.
+	 * @param Log_Settings|null    $log_settings    Optional. Log settings. Default the stored settings.
 	 */
-	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null, ?Connections_Tab $connections_tab = null ) {
+	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null, ?Connections_Tab $connections_tab = null, ?Log_Settings $log_settings = null ) {
 		$this->settings        = $settings;
 		$this->registry        = $registry;
 		$this->repository      = $repository;
@@ -106,6 +118,7 @@ class Admin_Page {
 		$this->tracker         = $tracker;
 		$this->alerts_tab      = $alerts_tab;
 		$this->connections_tab = $connections_tab;
+		$this->log_settings    = $log_settings ?? new Log_Settings();
 	}
 
 	/**
@@ -164,9 +177,10 @@ class Admin_Page {
 	}
 
 	/**
-	 * Registers the setting and its fields.
+	 * Registers the settings and their fields.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the Email log section.
 	 */
 	public function register_settings() {
 		register_setting(
@@ -179,58 +193,99 @@ class Admin_Page {
 			)
 		);
 
-		add_settings_section( 'smtp_main', '', '__return_empty_string', self::PAGE_SLUG );
-		add_settings_section( 'smtp_limits', __( 'Sending limits', 'smtp' ), array( $this, 'render_limits_section' ), self::PAGE_SLUG );
+		register_setting(
+			self::PAGE_SLUG,
+			Log_Settings::OPTION,
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array( $this->log_settings, 'sanitize' ),
+				'default'           => array(),
+			)
+		);
+
+		$sections = Field_Renderer::get_sections();
+
+		foreach ( $sections as $section => $title ) {
+			add_settings_section(
+				'smtp_' . $section,
+				$title,
+				'limits' === $section ? array( $this, 'render_limits_section' ) : '__return_empty_string',
+				self::PAGE_SLUG
+			);
+		}
 
 		add_settings_field(
 			'provider',
 			__( 'Provider', 'smtp' ),
 			array( $this, 'render_provider_field' ),
 			self::PAGE_SLUG,
-			'smtp_main',
+			'smtp_connection',
 			array( 'label_for' => 'smtp-provider' )
 		);
 
 		// The fields of every provider, so changing the provider shows its fields without saving.
-		foreach ( Field_Renderer::get_provider_field_rows( $this->settings, $this->registry ) as $row ) {
+		$rows = Field_Renderer::get_provider_field_rows( $this->settings, $this->registry );
+		foreach ( Field_Renderer::get_general_fields( $this->settings ) as $key => $field ) {
+			$rows[] = array(
+				'key'   => $key,
+				'field' => $field,
+				'id'    => 'smtp-' . $key,
+			);
+		}
+
+		foreach ( $rows as $row ) {
+			$field = $row['field'];
+			if ( ! Field_Renderer::has_row( $field ) ) {
+				continue;
+			}
+
+			$args = array(
+				'key'   => $row['key'],
+				'field' => $field,
+			);
+
+			if ( isset( $row['provider'] ) ) {
+				$args['id']       = $row['id'];
+				$args['provider'] = $row['provider'];
+				$args['inactive'] = $row['inactive'];
+				// Shown by assets/js/provider-fields.js when its provider is selected.
+				$args['class'] = $row['inactive'] ? 'hidden' : '';
+			}
+
+			if ( Field_Renderer::uses_row_label( $field ) ) {
+				$args['label_for'] = $row['id'];
+			}
+
+			// A field of an unknown section would not be rendered at all.
+			$section = isset( $sections[ $field['section'] ] ) ? $field['section'] : 'connection';
+
 			add_settings_field(
 				// The key, unless another provider already uses it.
 				'smtp-' . $row['key'] === $row['id'] ? $row['key'] : $row['id'],
-				$row['field']['label'],
-				array( $this, 'render_field' ),
-				self::PAGE_SLUG,
-				'smtp_main',
-				array(
-					'key'       => $row['key'],
-					'field'     => $row['field'],
-					'label_for' => $row['id'],
-					'id'        => $row['id'],
-					'provider'  => $row['provider'],
-					'inactive'  => $row['inactive'],
-					// Shown by assets/js/provider-fields.js when its provider is selected.
-					'class'     => $row['inactive'] ? 'hidden' : '',
-				)
-			);
-		}
-
-		foreach ( Field_Renderer::get_general_fields( $this->settings ) as $key => $field ) {
-			add_settings_field(
-				$key,
 				$field['label'],
 				array( $this, 'render_field' ),
 				self::PAGE_SLUG,
-				0 === strpos( $key, 'rate_limit_' ) ? 'smtp_limits' : 'smtp_main',
-				array(
-					'key'       => $key,
-					'field'     => $field,
-					'label_for' => 'smtp-' . $key,
-				)
+				'smtp_' . $section,
+				$args
 			);
 		}
+
+		// Not one of Field_Renderer::get_sections(), which every connection has: the log is shared by the whole site.
+		add_settings_section( 'smtp_log', __( 'Email log', 'smtp' ), '__return_empty_string', self::PAGE_SLUG );
+
+		add_settings_field(
+			'log_retention_days',
+			__( 'Log retention', 'smtp' ),
+			array( $this, 'render_retention_field' ),
+			self::PAGE_SLUG,
+			'smtp_log',
+			array( 'label_for' => 'smtp-log-retention-days' )
+		);
 	}
 
 	/**
-	 * Adds the script that shows the sending limits when they are customized.
+	 * Adds the scripts that show the sending limits when they are customized, and disable the
+	 * fields that can not take effect.
 	 *
 	 * @since 1.3.0
 	 *
@@ -243,12 +298,15 @@ class Admin_Page {
 
 		wp_enqueue_script( 'smtp-limits', plugins_url( 'assets/js/limits.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
 		wp_enqueue_script( 'smtp-provider-fields', plugins_url( 'assets/js/provider-fields.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
+		// After provider-fields.js, which enables the fields of the selected provider on load.
+		wp_enqueue_script( 'smtp-fields', plugins_url( 'assets/js/fields.js', $this->main_file ), array( 'smtp-provider-fields' ), WP_SMTP_VERSION, true );
+		wp_enqueue_script( 'smtp-saved-secrets', plugins_url( 'assets/js/saved-secrets.js', $this->main_file ), array(), WP_SMTP_VERSION, true );
 	}
 
 	/**
 	 * Renders the checkbox that reveals the fields of the sending limits section.
 	 *
-	 * @since 1.2.0
+	 * @since 1.3.0
 	 */
 	public function render_limits_section() {
 		Field_Renderer::render_limits_toggle( $this->settings );
@@ -276,11 +334,12 @@ class Admin_Page {
 		<div class="wrap">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
 
-			<nav class="nav-tab-wrapper">
+			<nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e( 'Secondary menu', 'smtp' ); ?>">
 				<?php foreach ( $tabs as $slug => $label ) : ?>
 					<a
 						href="<?php echo esc_url( self::get_url( $slug ) ); ?>"
 						class="nav-tab<?php echo $slug === $current ? ' nav-tab-active' : ''; ?>"
+						<?php echo $slug === $current ? 'aria-current="page"' : ''; ?>
 					>
 						<?php echo esc_html( $label ); ?>
 					</a>
@@ -337,16 +396,7 @@ class Admin_Page {
 	 * @since 1.2.0
 	 */
 	public function render_provider_field() {
-		$current = $this->settings->get_provider_slug();
-		?>
-		<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]">
-			<?php foreach ( $this->registry->get_all() as $slug => $provider ) : ?>
-				<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
-					<?php echo esc_html( $provider['label'] ); ?>
-				</option>
-			<?php endforeach; ?>
-		</select>
-		<?php
+		Field_Renderer::render_provider_select( $this->settings->get_provider_slug(), $this->registry );
 	}
 
 	/**
@@ -368,6 +418,58 @@ class Admin_Page {
 	}
 
 	/**
+	 * Renders the field that sets how long log entries are kept.
+	 *
+	 * @since 1.4.0
+	 */
+	public function render_retention_field() {
+		$locked     = $this->log_settings->is_locked();
+		$configured = $this->log_settings->get_configured_days();
+		$effective  = $this->log_settings->get_retention_days();
+		?>
+		<input
+			type="number"
+			id="smtp-log-retention-days"
+			name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[retention_days]"
+			value="<?php echo esc_attr( (string) $configured ); ?>"
+			min="0"
+			max="99999"
+			class="small-text"
+			aria-describedby="smtp-log-retention-days-description"
+			<?php disabled( $locked ); ?>
+		/>
+		<?php esc_html_e( 'days', 'smtp' ); ?>
+		<p class="description" style="max-width: 600px;" id="smtp-log-retention-days-description">
+			<?php
+			if ( $locked ) {
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: PHP constant name */
+						__( 'Defined by the %s constant.', 'smtp' ),
+						'<code>' . esc_html( Log_Settings::RETENTION_CONSTANT ) . '</code>'
+					),
+					array( 'code' => array() )
+				);
+				echo ' ';
+			}
+
+			esc_html_e( 'Older entries are deleted automatically once a day. Use 0 to keep them forever.', 'smtp' );
+
+			if ( $effective !== $configured ) {
+				echo ' ';
+				echo esc_html(
+					$effective > 0
+						/* translators: %d: number of days */
+						? sprintf( _n( 'Another plugin keeps entries for %d day instead.', 'Another plugin keeps entries for %d days instead.', $effective, 'smtp' ), $effective )
+						: __( 'Another plugin keeps entries forever instead.', 'smtp' )
+				);
+			}
+			?>
+		</p>
+		<?php
+	}
+
+	/**
 	 * Renders the Settings tab.
 	 *
 	 * @since 1.2.0
@@ -381,7 +483,18 @@ class Admin_Page {
 
 		// The default connection is the one of the Settings API form below. The others have their own form.
 		if ( $this->connections_tab && Connections::DEFAULT_ID !== $requested ) {
-			$this->connections_tab->render_form( Connections_Tab::NEW_CONNECTION === $requested ? Connections_Tab::NEW_SETTINGS_ID : $requested );
+			$is_new = Connections_Tab::NEW_CONNECTION === $requested;
+
+			// Same check as Connections::resolve(), which falls back to the default connection.
+			if ( ! $is_new && ! $this->connections_tab->get_connections()->get_settings( $requested )->is_configured() && '' === $this->tracker->get_wp_mail_owner() ) {
+				?>
+				<div class="notice notice-warning inline">
+					<p><?php esc_html_e( 'This connection is not fully configured, so its emails go through the default connection. Fill in the required fields to use it.', 'smtp' ); ?></p>
+				</div>
+				<?php
+			}
+
+			$this->connections_tab->render_form( $is_new ? Connections_Tab::NEW_SETTINGS_ID : $requested );
 
 			return;
 		}
@@ -396,6 +509,8 @@ class Admin_Page {
 			</div>
 			<?php
 		}
+
+		Connections_Tab::render_microsoft_notice( $this->settings );
 		?>
 		<form action="options.php" method="post">
 			<?php
@@ -426,19 +541,57 @@ class Admin_Page {
 	 * Renders the Email log tab.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the search form, and moved the retention to the Settings tab.
 	 */
 	private function render_log_tab() {
 		require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
 
-		$table = new Log_List_Table( $this->repository, $this->registry, $this->connections_tab ? $this->connections_tab->get_connections() : null );
+		$table  = new Log_List_Table( $this->repository, $this->registry, $this->connections_tab ? $this->connections_tab->get_connections() : null );
+		$status = $table->get_current_status();
+
 		$table->prepare_items();
+
+		$notice = Log_Actions::get_notice();
+		if ( $notice ) {
+			printf( '<div class="notice notice-%1$s inline is-dismissible"><p>%2$s</p></div>', esc_attr( $notice['type'] ), esc_html( $notice['message'] ) );
+		}
 		?>
 		<p>
 			<?php esc_html_e( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
+			<?php $this->render_retention_summary(); ?>
 		</p>
+		<?php $table->views(); ?>
+		<form method="get" action="<?php echo esc_url( admin_url( 'tools.php' ) ); ?>">
+			<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_SLUG ); ?>" />
+			<input type="hidden" name="tab" value="log" />
+			<?php if ( '' !== $status ) : ?>
+				<input type="hidden" name="status" value="<?php echo esc_attr( $status ); ?>" />
+			<?php endif; ?>
+			<?php $table->search_box( __( 'Search emails', 'smtp' ), 'smtp-log' ); ?>
+		</form>
+		<form method="post" action="<?php echo esc_url( Log_Actions::get_log_url() ); ?>">
+			<?php $table->display(); ?>
+		</form>
 		<?php
-		$table->views();
-		$table->display();
+	}
+
+	/**
+	 * Renders how long log entries are kept, with a link to the setting.
+	 *
+	 * @since 1.4.0
+	 */
+	private function render_retention_summary() {
+		$days = $this->log_settings->get_retention_days();
+
+		echo esc_html(
+			$days > 0
+				/* translators: %d: number of days */
+				? sprintf( _n( 'Entries are kept for %d day.', 'Entries are kept for %d days.', $days, 'smtp' ), $days )
+				: __( 'Entries are kept forever.', 'smtp' )
+		);
+		?>
+		<a href="<?php echo esc_url( self::get_url( 'settings' ) . '#smtp-log-retention-days' ); ?>"><?php esc_html_e( 'Change log retention', 'smtp' ); ?></a>
+		<?php
 	}
 
 	/**
@@ -486,7 +639,9 @@ class Admin_Page {
 			<?php
 		}
 
-		if ( $result ) {
+		if ( isset( $result['status'] ) ) {
+			$this->render_connection_result( $result );
+		} elseif ( $result ) {
 			?>
 			<div class="notice <?php echo $result['success'] ? 'notice-success' : 'notice-error'; ?> inline">
 				<p>
@@ -509,6 +664,26 @@ class Admin_Page {
 				<div class="notice notice-warning inline">
 					<p><?php esc_html_e( 'The test email was delivered by another plugin, so it does not test the settings of this plugin.', 'smtp' ); ?></p>
 				</div>
+			<?php endif; ?>
+			<?php if ( ! empty( $result['from'] ) ) : ?>
+				<h2 id="smtp-test-sender"><?php esc_html_e( 'Sender', 'smtp' ); ?></h2>
+				<?php // A data table: each row header names the value next to it. ?>
+				<table class="widefat striped" aria-labelledby="smtp-test-sender" style="max-width: 40em;">
+					<tbody>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'From', 'smtp' ); ?></th>
+							<td><?php echo esc_html( $result['from'] ); ?></td>
+						</tr>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'Reply-To', 'smtp' ); ?></th>
+							<td><?php echo '' !== $result['reply_to'] ? esc_html( $result['reply_to'] ) : esc_html__( 'None', 'smtp' ); ?></td>
+						</tr>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'Return-Path', 'smtp' ); ?></th>
+							<td><?php echo '' !== $result['return_path'] ? esc_html( $result['return_path'] ) : esc_html__( 'Same as From', 'smtp' ); ?></td>
+						</tr>
+					</tbody>
+				</table>
 			<?php endif; ?>
 			<?php if ( '' !== $result['debug'] ) : ?>
 				<h2><?php esc_html_e( 'Connection log', 'smtp' ); ?></h2>
@@ -546,13 +721,92 @@ class Admin_Page {
 							name="to"
 							value="<?php echo esc_attr( $result ? $result['to'] : $user->user_email ); ?>"
 							required
+							aria-describedby="smtp-test-to-description"
 						/>
-						<p class="description"><?php esc_html_e( 'The address that will receive the test email.', 'smtp' ); ?></p>
+						<p class="description" id="smtp-test-to-description"><?php esc_html_e( 'The address that will receive the test email.', 'smtp' ); ?></p>
 					</td>
 				</tr>
 			</table>
-			<?php submit_button( __( 'Send test email', 'smtp' ), 'secondary' ); ?>
+			<p class="submit">
+				<?php submit_button( __( 'Send test email', 'smtp' ), 'secondary', 'submit', false ); ?>
+				<?php
+				// The address is not used, so it does not have to be valid.
+				submit_button(
+					__( 'Test connection', 'smtp' ),
+					'secondary',
+					'test_connection',
+					false,
+					array(
+						'formnovalidate'   => 'formnovalidate',
+						'aria-describedby' => 'smtp-test-connection-description',
+					)
+				);
+				?>
+			</p>
+			<p class="description" id="smtp-test-connection-description"><?php esc_html_e( 'Test connection only connects and logs in. It does not send an email. It uses only the settings of this plugin, so changes that other code makes on phpmailer_init are not tested.', 'smtp' ); ?></p>
 		</form>
+		<?php
+	}
+
+	/**
+	 * Renders the result of a connection test.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $result Result of Connection_Test::run().
+	 */
+	private function render_connection_result( array $result ) {
+		$passed  = Connection_Test::PASSED === $result['status'];
+		$hint    = $passed ? '' : Error_Hints::get( $result['debug'] );
+		$labels  = Connection_Test::get_step_labels();
+		$classes = array(
+			Connection_Test::PASSED      => 'notice-success',
+			Connection_Test::FAILED      => 'notice-error',
+			Connection_Test::UNSUPPORTED => 'notice-warning',
+		);
+		?>
+		<div class="notice <?php echo esc_attr( $classes[ $result['status'] ] ); ?> inline">
+			<p>
+				<?php
+				if ( $passed ) {
+					echo esc_html( Connection_Test::get_passed_message( $result ) );
+				} elseif ( Connection_Test::FAILED === $result['status'] ) {
+					/* translators: %s: error message */
+					echo esc_html( sprintf( __( 'The connection test failed: %s', 'smtp' ), $result['error'] ) );
+				} else {
+					echo esc_html( $result['error'] );
+				}
+				?>
+			</p>
+			<?php if ( '' !== $hint ) : ?>
+				<p><?php echo esc_html( $hint ); ?></p>
+			<?php endif; ?>
+		</div>
+		<?php if ( $result['steps'] ) : ?>
+			<h2><?php esc_html_e( 'Connection steps', 'smtp' ); ?></h2>
+			<table class="widefat striped" style="max-width: 60em;">
+				<thead>
+					<tr>
+						<th scope="col"><?php esc_html_e( 'Step', 'smtp' ); ?></th>
+						<th scope="col"><?php esc_html_e( 'Result', 'smtp' ); ?></th>
+						<th scope="col"><?php esc_html_e( 'Server reply', 'smtp' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php foreach ( $result['steps'] as $step => $data ) : ?>
+						<tr>
+							<th scope="row"><?php echo esc_html( $labels[ $step ] ); ?></th>
+							<td><?php echo $data['passed'] ? esc_html__( 'Passed', 'smtp' ) : esc_html__( 'Failed', 'smtp' ); ?></td>
+							<td style="white-space: pre-line; overflow-wrap: anywhere;"><?php echo esc_html( $data['reply'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+		<?php if ( '' !== $result['debug'] ) : ?>
+			<h2><?php esc_html_e( 'Connection log', 'smtp' ); ?></h2>
+			<pre style="max-width: 100%; overflow: auto; padding: 1em; background: #fff; border: 1px solid #c3c4c7;"><?php echo esc_html( $result['debug'] ); ?></pre>
+		<?php endif; ?>
 		<?php
 	}
 }

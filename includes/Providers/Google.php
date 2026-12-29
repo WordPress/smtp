@@ -49,7 +49,8 @@ class Google {
 	 */
 	public function get_provider(): array {
 		return array(
-			'label'       => __( 'Google (Gmail API)', 'smtp' ),
+			'label'       => __( 'Google', 'smtp' ),
+			'description' => __( 'Send through a Gmail or Google Workspace account. Uses the Gmail API, so you need a Google Cloud project.', 'smtp' ),
 			'required'    => array( 'google_client_id', 'google_client_secret', 'google_refresh_token' ),
 			'fields'      => array(
 				'google_client_id'     => array(
@@ -71,6 +72,7 @@ class Google {
 				),
 			),
 			'send'        => array( $this, 'send' ),
+			'check'       => array( $this, 'check' ),
 			// Gmail does not publish per-second limits, only daily quotas that depend on the account.
 			'rate_limits' => array(),
 		);
@@ -133,18 +135,36 @@ class Google {
 	}
 
 	/**
+	 * Checks that Google still issues an access token.
+	 *
+	 * Skips the cached token, which keeps working for a while after the access was removed.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $values  Resolved field values.
+	 * @param int   $timeout Request timeout in seconds.
+	 * @return true|\WP_Error True when it does.
+	 */
+	public function check( array $values, int $timeout ) {
+		$token = $this->get_access_token( $values, $timeout, true );
+
+		return is_wp_error( $token ) ? $token : true;
+	}
+
+	/**
 	 * Returns a valid access token, from the cache or from the token endpoint.
 	 *
 	 * @since 1.3.0
 	 *
 	 * @param array $values  Resolved field values.
 	 * @param int   $timeout Request timeout in seconds.
+	 * @param bool  $force   Optional. Whether to skip the cached token. Default false.
 	 * @return string|\WP_Error Access token, or an error when Google did not issue one.
 	 */
-	private function get_access_token( array $values, int $timeout ) {
+	private function get_access_token( array $values, int $timeout, bool $force = false ) {
 		$transient = $this->get_token_transient( $values );
 
-		$cached = get_transient( $transient );
+		$cached = $force ? false : get_transient( $transient );
 		if ( is_string( $cached ) && '' !== $cached ) {
 			return $cached;
 		}
@@ -258,7 +278,7 @@ class Google {
 
 		$raw = trim( wp_strip_all_tags( $raw ) );
 
-		return '' === $raw ? __( 'No error message was returned.', 'smtp' ) : substr( $raw, 0, 200 );
+		return '' === $raw ? __( 'No error message was returned.', 'smtp' ) : mb_substr( $raw, 0, 200 );
 	}
 
 	/**

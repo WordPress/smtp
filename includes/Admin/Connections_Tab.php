@@ -276,6 +276,36 @@ class Connections_Tab {
 	}
 
 	/**
+	 * Warns when a connection sends through Microsoft 365 with the Generic SMTP provider.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param Settings $settings Settings of the connection.
+	 */
+	public static function render_microsoft_notice( Settings $settings ) {
+		// The host can have a prefix and a port, which PHPMailer accepts.
+		if ( 'smtp' !== $settings->get_provider_slug() || ! preg_match( '#^(?:(?:ssl|tls)://)?smtp(?:-legacy)?\.office365\.com(?::\d+)?$#i', trim( (string) $settings->get( 'host' ) ) ) ) {
+			return;
+		}
+		?>
+		<div class="notice notice-warning inline">
+			<p>
+				<?php
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: link to the Provider field, with the text "Microsoft 365 / Outlook provider" */
+						__( 'Microsoft is ending password logins over SMTP for this host, so emails can stop sending. Switch to the %s, which signs in with OAuth.', 'smtp' ),
+						'<a href="#smtp-provider">' . esc_html__( 'Microsoft 365 / Outlook provider', 'smtp' ) . '</a>'
+					),
+					array( 'a' => array( 'href' => array() ) )
+				);
+				?>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
 	 * Renders the form to add or edit a connection.
 	 *
 	 * @since 1.3.0
@@ -286,6 +316,8 @@ class Connections_Tab {
 		$is_new   = self::NEW_SETTINGS_ID === $id;
 		$settings = new Settings( $this->registry, $this->credentials, $id );
 		$current  = $settings->get_provider_slug();
+
+		self::render_microsoft_notice( $settings );
 		?>
 		<h2>
 			<?php
@@ -302,6 +334,7 @@ class Connections_Tab {
 			<?php else : ?>
 				<input type="hidden" name="connection_id" value="<?php echo esc_attr( $id ); ?>" />
 			<?php endif; ?>
+			<h3><?php echo esc_html( Field_Renderer::get_sections()['connection'] ); ?></h3>
 			<table class="form-table" role="presentation">
 				<tr>
 					<th scope="row"><label for="smtp-connection-label"><?php esc_html_e( 'Name', 'smtp' ); ?></label></th>
@@ -313,8 +346,9 @@ class Connections_Tab {
 							name="connection_label"
 							value="<?php echo esc_attr( $is_new ? '' : $this->connections->get_label( $id ) ); ?>"
 							required
+							aria-describedby="smtp-connection-label-description"
 						/>
-						<p class="description">
+						<p class="description" style="max-width: 600px;" id="smtp-connection-label-description">
 							<?php
 							echo $is_new
 								? esc_html__( 'The ID used in code to pick this connection is generated from the name, for example "sponsors".', 'smtp' )
@@ -329,55 +363,72 @@ class Connections_Tab {
 				<tr>
 					<th scope="row"><label for="smtp-provider"><?php esc_html_e( 'Provider', 'smtp' ); ?></label></th>
 					<td>
-						<select id="smtp-provider" name="<?php echo esc_attr( Settings::OPTION ); ?>[provider]">
-							<?php foreach ( $this->registry->get_all() as $slug => $provider ) : ?>
-								<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $current, $slug ); ?>>
-									<?php echo esc_html( $provider['label'] ); ?>
-								</option>
-							<?php endforeach; ?>
-						</select>
+						<?php Field_Renderer::render_provider_select( $current, $this->registry ); ?>
 					</td>
 				</tr>
 				<?php
+				$sections = Field_Renderer::get_sections();
+				$current  = 'connection';
+
 				// The fields of every provider, so changing the provider shows its fields without saving.
-				foreach ( Field_Renderer::get_provider_field_rows( $settings, $this->registry ) as $row ) {
+				$rows = Field_Renderer::get_provider_field_rows( $settings, $this->registry );
+				foreach ( Field_Renderer::get_general_fields( $settings ) as $key => $field ) {
+					$rows[] = array(
+						'key'   => $key,
+						'field' => $field,
+						'id'    => 'smtp-' . $key,
+					);
+				}
+
+				foreach ( $rows as $row ) {
+					$key   = $row['key'];
+					$field = $row['field'];
+					if ( ! Field_Renderer::has_row( $field ) ) {
+						continue;
+					}
+
+					$section = isset( $sections[ $field['section'] ] ) ? $field['section'] : 'connection';
+
+					// Same sections as the Settings tab, each one in its own table.
+					if ( $section !== $current ) {
+						$current = $section;
+						?>
+						</table>
+						<h3><?php echo esc_html( $sections[ $section ] ); ?></h3>
+						<?php
+						if ( 'limits' === $section ) {
+							Field_Renderer::render_limits_toggle( $settings );
+						}
+						?>
+						<table class="form-table" role="presentation">
+						<?php
+					}
+
+					$inactive = ! empty( $row['inactive'] );
 					?>
-					<tr<?php echo $row['inactive'] ? ' class="hidden"' : ''; ?>>
-						<th scope="row"><label for="<?php echo esc_attr( $row['id'] ); ?>"><?php echo esc_html( $row['field']['label'] ); ?></label></th>
+					<tr<?php echo $inactive ? ' class="hidden"' : ''; ?>>
+						<th scope="row">
+							<?php if ( Field_Renderer::uses_row_label( $field ) ) : ?>
+								<label for="<?php echo esc_attr( $row['id'] ); ?>"><?php echo esc_html( $field['label'] ); ?></label>
+							<?php else : ?>
+								<?php echo esc_html( $field['label'] ); ?>
+							<?php endif; ?>
+						</th>
 						<td>
 							<?php
 							Field_Renderer::render(
-								$row['key'],
-								$row['field'],
+								$key,
+								$field,
 								$settings,
-								Settings::OPTION . '[' . $row['key'] . ']',
-								array(
+								Settings::OPTION . '[' . $key . ']',
+								isset( $row['provider'] ) ? array(
 									'id'       => $row['id'],
 									'provider' => $row['provider'],
-									'inactive' => $row['inactive'],
-								)
+									'inactive' => $inactive,
+								) : array()
 							);
 							?>
 						</td>
-					</tr>
-					<?php
-				}
-
-				$limits_toggled = false;
-				foreach ( Field_Renderer::get_general_fields( $settings ) as $key => $field ) {
-					if ( ! $limits_toggled && 0 === strpos( $key, 'rate_limit_' ) ) {
-						$limits_toggled = true;
-						?>
-						<tr>
-							<th scope="row"><?php esc_html_e( 'Sending limits', 'smtp' ); ?></th>
-							<td><?php Field_Renderer::render_limits_toggle( $settings ); ?></td>
-						</tr>
-						<?php
-					}
-					?>
-					<tr>
-						<th scope="row"><label for="<?php echo esc_attr( 'smtp-' . $key ); ?>"><?php echo esc_html( $field['label'] ); ?></label></th>
-						<td><?php Field_Renderer::render( $key, $field, $settings, Settings::OPTION . '[' . $key . ']' ); ?></td>
 					</tr>
 					<?php
 				}

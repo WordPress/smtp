@@ -12,6 +12,7 @@ use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Repository;
 use WordPress\SMTP\Plugin_Main;
+use WordPress\SMTP\Providers\Microsoft;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
@@ -23,6 +24,7 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		parent::set_up();
 
 		wp_clear_scheduled_hook( Plugin_Main::PURGE_HOOK );
+		wp_clear_scheduled_hook( Microsoft::REFRESH_HOOK );
 	}
 
 	public function test_plugin_registers_mail_hooks() {
@@ -81,6 +83,17 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		return null;
 	}
 
+	public function test_plugin_upgrades_the_settings_on_init() {
+		global $wp_filter;
+
+		$found = false;
+		foreach ( isset( $wp_filter['init'][0] ) ? $wp_filter['init'][0] : array() as $callback ) {
+			$found = $found || ( is_array( $callback['function'] ) && $callback['function'][0] instanceof Settings && 'maybe_upgrade' === $callback['function'][1] );
+		}
+
+		$this->assertTrue( $found );
+	}
+
 	public function test_plugin_creates_the_log_table_on_init_and_no_longer_on_admin_init() {
 		global $wp_filter;
 
@@ -133,6 +146,39 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'daily', wp_get_schedule( Plugin_Main::PURGE_HOOK ) );
 	}
 
+	public function test_schedule_purge_schedules_the_daily_renewal_of_the_microsoft_tokens() {
+		$plugin_main = new Plugin_Main( WP_SMTP_MAIN_FILE );
+
+		$plugin_main->schedule_purge();
+
+		$this->assertNotFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
+		$this->assertSame( 'daily', wp_get_schedule( Microsoft::REFRESH_HOOK ) );
+	}
+
+	public function test_plugin_renews_the_microsoft_tokens_on_the_cron_event() {
+		$callbacks = $GLOBALS['wp_filter'][ Microsoft::REFRESH_HOOK ]->callbacks[10] ?? array();
+		$methods   = array();
+		foreach ( $callbacks as $callback ) {
+			if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof Microsoft ) {
+				$methods[] = $callback['function'][1];
+			}
+		}
+
+		$this->assertSame( array( 'refresh_tokens' ), $methods );
+	}
+
+	public function test_a_failed_renewal_of_a_microsoft_token_sends_an_alert() {
+		$callbacks = $GLOBALS['wp_filter'][ Microsoft::REFRESH_FAILED_HOOK ]->callbacks[10] ?? array();
+		$methods   = array();
+		foreach ( $callbacks as $callback ) {
+			if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof Alert_Dispatcher ) {
+				$methods[] = $callback['function'][1];
+			}
+		}
+
+		$this->assertSame( array( 'handle_failure' ), $methods );
+	}
+
 	public function test_schedule_purge_does_not_duplicate_the_event() {
 		$plugin_main = new Plugin_Main( WP_SMTP_MAIN_FILE );
 
@@ -147,7 +193,38 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		Plugin_Main::activate();
 
 		$this->assertNotFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
+		$this->assertNotFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
 		$this->assertSame( Log_Repository::DB_VERSION, get_option( 'smtp_db_version' ) );
+	}
+
+	public function test_deactivate_removes_the_pending_alerts() {
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) );
+
+		Plugin_Main::deactivate();
+
+		$this->assertFalse( wp_next_scheduled( Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) ) );
+	}
+
+	public function test_activate_on_a_new_site_keeps_the_return_path_default() {
+		delete_option( Settings::OPTION );
+		delete_option( Settings::VERSION_OPTION );
+		delete_option( Log_Repository::DB_VERSION_OPTION );
+
+		Plugin_Main::activate();
+
+		$this->assertSame( Settings::VERSION, get_option( Settings::VERSION_OPTION ) );
+		$this->assertTrue( ( new Settings( new Provider_Registry(), new Credentials() ) )->get( 'return_path' ) );
+	}
+
+	public function test_the_settings_upgrade_runs_before_the_log_table_upgrade() {
+		$names = array();
+		foreach ( $GLOBALS['wp_filter']['init'][0] as $callback ) {
+			if ( is_array( $callback['function'] ) && 'maybe_upgrade' === $callback['function'][1] ) {
+				$names[] = get_class( $callback['function'][0] );
+			}
+		}
+
+		$this->assertSame( array( Settings::class, Log_Repository::class ), array_slice( $names, 0, 2 ) );
 	}
 
 	public function test_deactivate_clears_the_scheduled_purge() {
@@ -155,5 +232,6 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		Plugin_Main::deactivate();
 
 		$this->assertFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
+		$this->assertFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
 	}
 }

@@ -55,7 +55,7 @@ class Test_Email_Tests extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		unset( $_REQUEST['_wpnonce'], $_POST['to'] );
+		unset( $_REQUEST['_wpnonce'], $_POST['to'], $_POST['test_connection'] );
 
 		parent::tear_down();
 	}
@@ -284,6 +284,26 @@ class Test_Email_Tests extends WP_UnitTestCase {
 		$this->assertTrue( $result['success'] );
 		$this->assertSame( 'someone@example.com', $result['to'] );
 		$this->assertSame( 'someone@example.com', tests_retrieve_phpmailer_instance()->get_recipient( 'to' )->address );
+	}
+
+	public function test_send_returns_the_resulting_sender() {
+		update_option(
+			Settings::OPTION,
+			array(
+				'provider'         => 'smtp',
+				'host'             => 'smtp.example.com',
+				'auth'             => false,
+				'from_email'       => 'team@example.com',
+				'force_from_email' => true,
+				'reply_to'         => 'help@example.com',
+			)
+		);
+
+		$result = $this->test_email->send( 'someone@example.com' );
+
+		$this->assertSame( 'team@example.com', $result['from'] );
+		$this->assertSame( 'help@example.com', $result['reply_to'] );
+		$this->assertSame( 'team@example.com', $result['return_path'] );
 	}
 
 	public function test_send_rejects_an_invalid_address_without_sending() {
@@ -562,5 +582,77 @@ class Test_Email_Tests extends WP_UnitTestCase {
 		( new Credentials() )->set( 'api_key', 'abc-def-ghi' );
 
 		$this->assertSame( 'key [redacted], token [redacted]', $this->redact( 'key abc-def-ghi, token abc' ) );
+	}
+
+	public function test_redact_removes_an_xoauth2_token_sent_with_the_command() {
+		$token = base64_encode( "user=jane@example.com\x01auth=Bearer ya29.access-token\x01\x01" ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+
+		$this->assertSame( 'CLIENT -> SERVER: AUTH XOAUTH2 [redacted]', $this->redact( 'CLIENT -> SERVER: AUTH XOAUTH2 ' . $token ) );
+	}
+
+	public function test_redact_removes_the_lines_sent_during_the_auth_exchange() {
+		$log = implode(
+			"\n",
+			array(
+				'CLIENT -> SERVER: AUTH XOAUTH2',
+				'SERVER -> CLIENT: 334',
+				'CLIENT -> SERVER: dXNlcj1qYW5lQGV4YW1wbGUuY29tAWF1dGg9QmVhcmVyIGxvbmctdG9rZW4BAQ==',
+				'SERVER -> CLIENT: 235 2.7.0 Accepted',
+				'CLIENT -> SERVER: MAIL FROM:<jane@example.com>',
+			)
+		);
+
+		$this->assertSame(
+			implode(
+				"\n",
+				array(
+					'CLIENT -> SERVER: AUTH XOAUTH2',
+					'SERVER -> CLIENT: 334',
+					'CLIENT -> SERVER: [redacted]',
+					'SERVER -> CLIENT: 235 2.7.0 Accepted',
+					'CLIENT -> SERVER: MAIL FROM:<jane@example.com>',
+				)
+			),
+			$this->redact( $log )
+		);
+	}
+
+	public function test_handle_tests_the_connection_without_sending() {
+		$user_id                  = $this->request_as( 'administrator' );
+		$_POST['to']              = 'not-an-email';
+		$_POST['test_connection'] = 'Test connection';
+
+		$location = $this->run_handler();
+
+		$this->assertStringContainsString( 'tab=test', $location );
+		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_recipient( 'to' ) );
+
+		$result = Test_Email::pull_result( $user_id );
+		$this->assertSame( 'failed', $result['status'] );
+		$this->assertSame( 'This connection is not configured yet.', $result['error'] );
+		$this->assertSame( 'not-an-email', $result['to'] );
+	}
+
+	public function test_handle_does_not_test_the_connection_without_the_capability() {
+		$user_id                  = $this->request_as( 'subscriber' );
+		$_POST['test_connection'] = 'Test connection';
+
+		try {
+			$this->test_email->handle();
+		} catch ( WPDieException $e ) {
+			$this->assertNull( Test_Email::pull_result( $user_id ) );
+			return;
+		}
+
+		$this->fail( 'The request should have been rejected.' );
+	}
+
+	public function test_handle_does_not_test_the_connection_without_a_nonce() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_POST['test_connection'] = 'Test connection';
+
+		$this->expectException( WPDieException::class );
+
+		$this->test_email->handle();
 	}
 }

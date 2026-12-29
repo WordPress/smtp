@@ -44,12 +44,21 @@ class Fake_Channel implements Alert_Channel {
 	private $id;
 
 	/**
+	 * Constants that can define the fields, keyed by field key.
+	 *
+	 * @var string[]
+	 */
+	private $constants;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param string $id Channel ID.
+	 * @param string   $id        Channel ID.
+	 * @param string[] $constants Constant names keyed by field key.
 	 */
-	public function __construct( string $id = 'fake' ) {
-		$this->id = $id;
+	public function __construct( string $id = 'fake', array $constants = array() ) {
+		$this->id        = $id;
+		$this->constants = $constants;
 	}
 
 	/**
@@ -76,7 +85,7 @@ class Fake_Channel implements Alert_Channel {
 	 * @return array[] Fields.
 	 */
 	public function get_fields(): array {
-		return array(
+		$fields = array(
 			'room'  => array(
 				'label' => 'Room',
 				'type'  => 'text',
@@ -86,6 +95,12 @@ class Fake_Channel implements Alert_Channel {
 				'type'  => 'password',
 			),
 		);
+
+		foreach ( $this->constants as $key => $constant ) {
+			$fields[ $key ]['constant'] = $constant;
+		}
+
+		return $fields;
 	}
 
 	/**

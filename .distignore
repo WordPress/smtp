@@ -21,6 +21,7 @@ phpunit-multisite.xml
 .phpunit.result.cache.multisite
 readme.md
 SECURITY.md
+CONTRIBUTING.md
 tests
 .worktrees
 .DS_Store

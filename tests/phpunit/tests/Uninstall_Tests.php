@@ -10,8 +10,10 @@ use WordPress\SMTP\Alerts\Alert_Dispatcher;
 use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Log_Repository;
+use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Migration;
 use WordPress\SMTP\Plugin_Main;
+use WordPress\SMTP\Providers\Microsoft;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 
@@ -33,7 +35,8 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		update_option( Settings::OPTION, array( 'host' => 'smtp.example.com' ) );
 		( new Credentials() )->set( 'password', 'secret' );
 		( new Credentials() )->set( Alert_Settings::get_secret_key( 'slack', 'webhook_url' ), 'https://hooks.slack.com/services/secret' );
-		update_option( Alert_Settings::OPTION, array( 'channel' => 'slack' ) );
+		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
+		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'slack' => array( 'enabled' => '1' ) ) ) );
 		update_option( Credentials::KEYS_OPTION, array( 'password' ) );
 		set_transient( Credentials::RETRY_TRANSIENT, 1, HOUR_IN_SECONDS );
 		update_option( Alert_Dispatcher::STATE_OPTION, array( 'slack' => array( 'last_sent' => time() ) ) );
@@ -51,8 +54,11 @@ class Uninstall_Tests extends WP_UnitTestCase {
 			)
 		);
 		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Plugin_Main::PURGE_HOOK );
+		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Microsoft::REFRESH_HOOK );
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) );
 		$user_id = self::factory()->user->create();
 		update_user_meta( $user_id, 'smtp_failures_dismissed', '2026-01-01 00:00:00' );
+		update_user_option( $user_id, 'smtp_failures_dismissed', '2026-01-01 00:00:00' );
 
 		$queries = array();
 		add_filter(
@@ -71,6 +77,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		$this->assertFalse( get_option( Credentials::KEYS_OPTION ) );
 		$this->assertFalse( get_transient( Credentials::RETRY_TRANSIENT ) );
 		$this->assertFalse( get_option( Log_Repository::DB_VERSION_OPTION ) );
+		$this->assertFalse( get_option( Log_Settings::OPTION ) );
 		$this->assertFalse( get_option( Alert_Settings::OPTION ) );
 		$this->assertFalse( get_option( Alert_Dispatcher::STATE_OPTION ) );
 		$this->assertFalse( get_option( Migration::LEGACY_OPTION ) );
@@ -78,7 +85,9 @@ class Uninstall_Tests extends WP_UnitTestCase {
 		$this->assertFalse( get_option( Migration::NOTICE_OPTION ) );
 		$this->assertFalse( get_transient( Log_Repository::UPGRADE_LOCK ) );
 		$this->assertFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
-		$this->assertSame( '', get_user_meta( $user_id, 'smtp_failures_dismissed', true ) );
+		$this->assertFalse( wp_next_scheduled( Microsoft::REFRESH_HOOK ) );
+		$this->assertFalse( wp_next_scheduled( Alert_Dispatcher::CRON_HOOK, array( 'slack', array() ) ) );
+		$this->assertFalse( get_user_option( 'smtp_failures_dismissed', $user_id ) );
 
 		$this->assertNotEmpty(
 			preg_grep( '/^DROP (TEMPORARY )?TABLE IF EXISTS ' . preg_quote( $wpdb->prefix, '/' ) . 'smtp_logs$/', $queries )
@@ -92,16 +101,18 @@ class Uninstall_Tests extends WP_UnitTestCase {
 
 		$site_ids = array( get_current_blog_id(), self::factory()->blog->create() );
 		$prefixes = array();
+		$user_id  = self::factory()->user->create();
 
 		foreach ( $site_ids as $site_id ) {
 			switch_to_blog( $site_id );
 			$this->create_log_table();
 			update_option( Settings::OPTION, array( 'host' => 'smtp.example.com' ) );
 			( new Credentials() )->set( 'password', 'secret' );
-			update_option( Alert_Settings::OPTION, array( 'channel' => 'slack' ) );
+			update_option( Alert_Settings::OPTION, array( 'channels' => array( 'slack' => array( 'enabled' => '1' ) ) ) );
 			update_option( Migration::LEGACY_OPTION, array( 'host' => 'smtp.example.com' ) );
 			set_transient( Log_Repository::UPGRADE_LOCK, '1', HOUR_IN_SECONDS );
 			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Plugin_Main::PURGE_HOOK );
+			update_user_option( $user_id, 'smtp_failures_dismissed', '2026-01-01 00:00:00' );
 			$prefixes[] = $wpdb->prefix;
 			restore_current_blog();
 		}
@@ -129,6 +140,7 @@ class Uninstall_Tests extends WP_UnitTestCase {
 			$this->assertFalse( get_option( Migration::LEGACY_OPTION ) );
 			$this->assertFalse( get_transient( Log_Repository::UPGRADE_LOCK ) );
 			$this->assertFalse( wp_next_scheduled( Plugin_Main::PURGE_HOOK ) );
+			$this->assertFalse( get_user_option( 'smtp_failures_dismissed', $user_id ) );
 			restore_current_blog();
 
 			$this->assertNotEmpty(

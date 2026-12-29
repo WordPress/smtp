@@ -7,6 +7,8 @@
 
 namespace WordPress\SMTP;
 
+use WordPress\SMTP\Alerts\Alert_Settings;
+
 /**
  * Integrates the email log with the WordPress privacy tools.
  *
@@ -40,14 +42,35 @@ class Privacy {
 	private $repository;
 
 	/**
+	 * Alert settings.
+	 *
+	 * @since 1.3.0
+	 * @var Alert_Settings
+	 */
+	private $alert_settings;
+
+	/**
+	 * Log settings.
+	 *
+	 * @since 1.3.0
+	 * @var Log_Settings
+	 */
+	private $settings;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
+	 * @since 1.3.0 Added the `$alert_settings` and `$settings` parameters.
 	 *
-	 * @param Log_Repository $repository Log repository.
+	 * @param Log_Repository    $repository     Log repository.
+	 * @param Alert_Settings    $alert_settings Alert settings.
+	 * @param Log_Settings|null $settings       Optional. Log settings. Default the stored settings.
 	 */
-	public function __construct( Log_Repository $repository ) {
-		$this->repository = $repository;
+	public function __construct( Log_Repository $repository, Alert_Settings $alert_settings, ?Log_Settings $settings = null ) {
+		$this->repository     = $repository;
+		$this->alert_settings = $alert_settings;
+		$this->settings       = $settings ?? new Log_Settings();
 	}
 
 	/**
@@ -121,7 +144,7 @@ class Privacy {
 					),
 					array(
 						'name'  => __( 'To', 'smtp' ),
-						'value' => $entry['recipient'],
+						'value' => self::get_own_recipient( $entry['recipient'], (string) $email ),
 					),
 					array(
 						'name'  => __( 'Subject', 'smtp' ),
@@ -189,8 +212,7 @@ class Privacy {
 	 * @return string Policy text.
 	 */
 	public function get_policy_text(): string {
-		/** This filter is documented in includes/Logger.php */
-		$days = (int) apply_filters( 'smtp_log_retention_days', Logger::DEFAULT_RETENTION_DAYS );
+		$days = $this->settings->get_retention_days();
 
 		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the subject, whether the email was sent, and the error message when it was not. The message content and attachments are not stored.', 'smtp' );
 
@@ -206,7 +228,47 @@ class Privacy {
 
 		$text .= "\n\n" . __( 'The log is only visible to administrators. Log entries sent to an email address are included when that person requests an export of their personal data, and deleted when they request its erasure.', 'smtp' );
 
+		$services = array();
+		foreach ( $this->alert_settings->get_active_channels() as $channel ) {
+			$services[] = $channel->get_label();
+		}
+
+		if ( array() !== $services ) {
+			$text .= "\n\n" . sprintf(
+				/* translators: %s: list of services, for example Slack */
+				_n( 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to this external service: %s.', 'When an email fails to send, an alert with the error message, the recipient addresses and the subject is sent to these external services: %s.', count( $services ), 'smtp' ),
+				implode( wp_get_list_item_separator(), $services )
+			);
+			$text .= "\n\n" . __( 'The alert can also include the site name, the site URL and a link to the email log.', 'smtp' );
+		}
+
 		return $text;
+	}
+
+	/**
+	 * Returns the recipients of a log entry that are the given address, without the others.
+	 *
+	 * Matches like Log_Repository::get_items_by_recipient(): the whole address, or the address in angle brackets.
+	 *
+	 * @since 1.3.0
+	 *
+	 * @param string $recipient Recipient column of the entry.
+	 * @param string $email     Email address.
+	 * @return string Matching recipients, comma separated.
+	 */
+	private static function get_own_recipient( string $recipient, string $email ): string {
+		$email = strtolower( trim( $email ) );
+		$own   = array();
+
+		foreach ( explode( ',', $recipient ) as $part ) {
+			$part  = trim( $part );
+			$lower = strtolower( $part );
+			if ( $lower === $email || false !== strpos( $lower, '<' . $email . '>' ) ) {
+				$own[] = $part;
+			}
+		}
+
+		return implode( ', ', $own );
 	}
 
 	/**
