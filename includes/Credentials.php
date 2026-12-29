@@ -188,4 +188,64 @@ class Credentials {
 
 		return is_array( $secrets ) ? $secrets : array();
 	}
+
+	/**
+	 * Returns the secrets and the encoded forms an API may echo, longest first.
+	 *
+	 * @since 1.3.0
+	 * @since 1.4.0 Moved from Transport_PHPMailer, so the connection test uses it too.
+	 *
+	 * @param string[] $secrets Secret values.
+	 * @param array    $values  Resolved field values, to match Basic auth tokens like `user:secret`.
+	 * @return string[] Values to replace in error messages.
+	 */
+	public static function get_redacted_values( array $secrets, array $values ): array {
+		$redacted = array();
+
+		foreach ( $secrets as $secret ) {
+			$secret = (string) $secret;
+			if ( '' === $secret ) {
+				continue;
+			}
+
+			$redacted[] = $secret;
+			$redacted[] = base64_encode( $secret ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Matches a key the API echoes encoded.
+			$redacted[] = rawurlencode( $secret );
+			$redacted[] = urlencode( $secret ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.urlencode_urlencode -- Form bodies encode spaces as +.
+			$redacted[] = substr( (string) wp_json_encode( $secret ), 1, -1 );
+			foreach ( array( JSON_UNESCAPED_SLASHES, JSON_UNESCAPED_UNICODE, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) as $flags ) {
+				$redacted[] = substr( (string) wp_json_encode( $secret, $flags ), 1, -1 );
+			}
+
+			// Basic auth encodes the user and the secret together. The user may be empty.
+			$redacted[] = base64_encode( ':' . $secret ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Matches an echoed Basic auth header.
+			foreach ( $values as $value ) {
+				if ( is_scalar( $value ) ) {
+					$redacted[] = base64_encode( $value . ':' . $secret ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Matches an echoed Basic auth header.
+				}
+			}
+		}
+
+		// `substr()` returns false for an empty string on PHP 7, and an empty value would match everywhere.
+		$redacted = array_values(
+			array_unique(
+				array_filter(
+					$redacted,
+					static function ( $value ) {
+						return is_string( $value ) && '' !== $value;
+					}
+				)
+			)
+		);
+
+		// Longest first, so a secret that contains another one is replaced as a whole.
+		usort(
+			$redacted,
+			static function ( $a, $b ) {
+				return strlen( $b ) - strlen( $a );
+			}
+		);
+
+		return $redacted;
+	}
 }

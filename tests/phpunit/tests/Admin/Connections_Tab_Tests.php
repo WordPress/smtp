@@ -95,6 +95,48 @@ class Connections_Tab_Tests extends WP_UnitTestCase {
 		return ob_get_clean();
 	}
 
+	/**
+	 * @dataProvider data_microsoft_notice
+	 */
+	public function test_the_form_warns_about_microsoft_365_over_smtp( string $provider, string $host, bool $expected ) {
+		$this->connections->save(
+			'office',
+			'Office',
+			array(
+				'provider' => $provider,
+				'host'     => $host,
+			)
+		);
+		$_GET['connection'] = 'office';
+
+		$html = $this->render();
+
+		if ( $expected ) {
+			$this->assertStringContainsString( 'ending password logins', $html );
+		} else {
+			$this->assertStringNotContainsString( 'ending password logins', $html );
+		}
+	}
+
+	public function data_microsoft_notice(): array {
+		return array(
+			'Microsoft 365'        => array( 'smtp', 'smtp.office365.com', true ),
+			'legacy host'          => array( 'smtp', 'smtp-legacy.office365.com', true ),
+			'uppercase'            => array( 'smtp', 'SMTP.Office365.com', true ),
+			'prefix and port'      => array( 'smtp', 'tls://smtp.office365.com:587', true ),
+			'other host'           => array( 'smtp', 'smtp.example.com', false ),
+			'host that looks like' => array( 'smtp', 'smtp.office365.com.example.com', false ),
+			'Microsoft provider'   => array( 'microsoft', 'smtp.office365.com', false ),
+		);
+	}
+
+	public function test_the_form_to_add_a_connection_does_not_warn_about_microsoft_365() {
+		update_option( Settings::OPTION, array( 'host' => 'smtp.office365.com' ) );
+		$_GET['connection'] = 'new';
+
+		$this->assertStringNotContainsString( 'ending password logins', $this->render() );
+	}
+
 	public function test_add_hooks_registers_the_admin_post_actions() {
 		$this->tab->add_hooks();
 

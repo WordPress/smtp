@@ -52,7 +52,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		unset( $_GET['tab'], $_GET['status'], $GLOBALS['title'] );
+		unset( $_GET['tab'], $_GET['status'], $_GET['s'], $_REQUEST['s'], $GLOBALS['title'] );
 
 		parent::tear_down();
 	}
@@ -112,7 +112,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 
 		$sections = $GLOBALS['wp_settings_sections'][ Admin_Page::PAGE_SLUG ];
 
-		$this->assertSame( array( 'smtp_connection', 'smtp_sender', 'smtp_replies', 'smtp_limits' ), array_keys( $sections ) );
+		$this->assertSame( array( 'smtp_connection', 'smtp_sender', 'smtp_replies', 'smtp_limits', 'smtp_log' ), array_keys( $sections ) );
 		$this->assertSame( 'Connection', $sections['smtp_connection']['title'] );
 		$this->assertSame( 'Sender', $sections['smtp_sender']['title'] );
 		$this->assertSame( 'Replies and bounces', $sections['smtp_replies']['title'] );
@@ -539,32 +539,88 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'never stored', $html );
 	}
 
-	public function test_the_log_tab_has_a_retention_form() {
+	public function test_the_log_tab_shows_the_search_form() {
+		$this->log_entry_from( 'smtp' );
+
 		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'id="smtp-log-search-input"', $html );
+		$this->assertStringContainsString( 'name="s"', $html );
+		$this->assertStringContainsString( 'name="page" value="smtp"', $html );
+		$this->assertStringContainsString( 'name="tab" value="log"', $html );
+		$this->assertStringNotContainsString( 'name="status"', $html );
+	}
+
+	public function test_the_search_form_keeps_the_status_filter() {
+		$this->log_entry_from( 'smtp' );
+		$_GET['status'] = 'sent';
+
+		$this->assertStringContainsString( 'name="status" value="sent"', $this->render( 'log' ) );
+	}
+
+	public function test_the_search_form_ignores_an_unknown_status_filter() {
+		$this->log_entry_from( 'smtp' );
+		$_GET['status'] = 'bogus';
+
+		$this->assertStringNotContainsString( 'name="status"', $this->render( 'log' ) );
+	}
+
+	public function test_the_search_field_shows_the_current_search_escaped() {
+		$this->log_entry_from( 'smtp' );
+		$search        = '" onfocus="alert(1)';
+		$_GET['s']     = $search;
+		$_REQUEST['s'] = $search;
+
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'value="&quot; onfocus=&quot;alert(1)"', $html );
+		$this->assertStringNotContainsString( 'onfocus="alert(1)"', $html );
+	}
+
+	public function test_the_search_field_keeps_a_bracketed_address() {
+		$this->log_entry_from( 'smtp' );
+		$search        = 'Bob <bob@example.net>';
+		$_GET['s']     = $search;
+		$_REQUEST['s'] = $search;
+
+		$this->assertStringContainsString( 'value="Bob &lt;bob@example.net&gt;"', $this->render( 'log' ) );
+	}
+
+	public function test_the_other_tabs_have_no_search_form() {
+		$this->assertStringNotContainsString( 'smtp-log-search-input', $this->render( 'settings' ) );
+	}
+
+	public function test_the_settings_tab_has_the_retention_field() {
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
 
 		$this->assertStringContainsString( 'name="smtp_log_settings[retention_days]"', $html );
+		$this->assertStringContainsString( '<label for="smtp-log-retention-days">Log retention</label>', $html );
 		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="30"/s', $html );
-		$this->assertStringContainsString( "name='option_page' value='smtp_log'", $html );
-		$this->assertStringNotContainsString( 'Defined by the', $html );
+		$this->assertStringNotContainsString( 'Defined by the <code>SMTP_LOG_RETENTION_DAYS', $html );
 	}
 
-	public function test_the_log_tab_shows_the_saved_retention() {
+	public function test_the_settings_tab_shows_the_saved_retention() {
+		$this->admin_page->register_settings();
 		update_option( Log_Settings::OPTION, array( 'retention_days' => 0 ) );
 
-		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="0"/s', $this->render( 'log' ) );
+		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="0"/s', $this->render( 'settings' ) );
 	}
 
-	public function test_the_log_tab_locks_the_retention_defined_by_a_constant() {
+	public function test_the_settings_tab_locks_the_retention_defined_by_a_constant() {
 		define( 'SMTP_TESTS_ADMIN_RETENTION_LOCKED', 7 );
 		$this->admin_page = $this->create_admin_page_with_log_settings( new Log_Settings( 'SMTP_TESTS_ADMIN_RETENTION_LOCKED' ) );
+		$this->admin_page->register_settings();
 
-		$html = $this->render( 'log' );
+		$html = $this->render( 'settings' );
 
 		$this->assertMatchesRegularExpression( '/id="smtp-log-retention-days"[^>]*value="7"[^>]*disabled/s', $html );
 		$this->assertStringContainsString( '<code>SMTP_LOG_RETENTION_DAYS</code>', $html );
 	}
 
-	public function test_the_log_tab_mentions_a_filter_that_overrides_the_retention() {
+	public function test_the_settings_tab_mentions_a_filter_that_overrides_the_retention() {
+		$this->admin_page->register_settings();
 		add_filter(
 			'smtp_log_retention_days',
 			static function () {
@@ -572,7 +628,27 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 			}
 		);
 
-		$this->assertStringContainsString( 'Another plugin keeps entries for 5 days instead.', $this->render( 'log' ) );
+		$this->assertStringContainsString( 'Another plugin keeps entries for 5 days instead.', $this->render( 'settings' ) );
+	}
+
+	public function test_the_log_tab_shows_the_retention_and_links_to_the_setting() {
+		$html = $this->render( 'log' );
+
+		$this->assertStringContainsString( 'Entries are kept for 30 days.', $html );
+		$this->assertStringContainsString( 'tab=settings#smtp-log-retention-days', $html );
+		$this->assertStringNotContainsString( 'smtp_log_settings[retention_days]', $html );
+	}
+
+	public function test_the_log_tab_shows_the_effective_retention() {
+		add_filter( 'smtp_log_retention_days', '__return_zero' );
+
+		$this->assertStringContainsString( 'Entries are kept forever.', $this->render( 'log' ) );
+	}
+
+	public function test_the_log_settings_are_saved_with_the_main_settings_form() {
+		$this->admin_page->register_settings();
+
+		$this->assertContains( Log_Settings::OPTION, $GLOBALS['new_allowed_options'][ Admin_Page::PAGE_SLUG ] );
 	}
 
 	public function test_registers_the_log_settings_option() {
@@ -605,6 +681,18 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		( new Credentials() )->set( 'password', 'secret' );
 
 		$this->assertStringNotContainsString( 'is not fully configured', $this->render( 'settings' ) );
+	}
+
+	public function test_the_settings_tab_warns_about_microsoft_365_over_smtp() {
+		$this->admin_page->register_settings();
+		$this->assertStringNotContainsString( 'ending password logins', $this->render( 'settings' ) );
+
+		update_option( Settings::OPTION, array( 'host' => 'smtp.office365.com' ) );
+		$html = $this->render( 'settings' );
+
+		$this->assertStringContainsString( 'ending password logins', $html );
+		$this->assertStringContainsString( 'href="#smtp-provider"', $html );
+		$this->assertStringContainsString( 'id="smtp-provider"', $html );
 	}
 
 	public function test_render_page_shows_the_test_tab() {
@@ -785,6 +873,28 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Same as From', $html );
 	}
 
+	public function test_the_sender_of_the_test_tab_is_a_data_table() {
+		set_transient(
+			'smtp_send_test_' . get_current_user_id(),
+			array(
+				'success'     => true,
+				'to'          => 'to@example.org',
+				'error'       => '',
+				'debug'       => '',
+				'provider'    => 'smtp',
+				'from'        => 'team@example.com',
+				'reply_to'    => '',
+				'return_path' => '',
+			),
+			60
+		);
+
+		$html = $this->render( 'test' );
+
+		$this->assertMatchesRegularExpression( '/<h2 id="smtp-test-sender">Sender<\/h2>\s*<table class="widefat striped" aria-labelledby="smtp-test-sender"/', $html );
+		$this->assertStringContainsString( '<th scope="row">From</th>', $html );
+	}
+
 	public function test_the_test_tab_handles_a_result_without_the_sender() {
 		set_transient(
 			'smtp_send_test_' . get_current_user_id(),
@@ -960,5 +1070,100 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$connections->save( 'sponsors', 'Sponsors team', array( 'host' => 'smtp.example.com' ) );
 
 		$this->assertStringContainsString( '>Connection<', $this->render( 'log' ) );
+	}
+
+	private function save_connection_result( array $result ) {
+		set_transient(
+			'smtp_send_test_' . get_current_user_id(),
+			$result + array(
+				'status'        => 'failed',
+				'connection_id' => 'default',
+				'error'         => '',
+				'steps'         => array(),
+				'debug'         => '',
+				'to'            => 'last@example.com',
+			),
+			60
+		);
+	}
+
+	public function test_the_test_tab_has_a_button_to_test_the_connection() {
+		$html = $this->render( 'test' );
+
+		$this->assertMatchesRegularExpression( '/<input[^>]*name="test_connection"[^>]*formnovalidate/', $html );
+	}
+
+	public function test_the_test_tab_shows_the_steps_of_a_connection_test_escaped() {
+		$this->save_connection_result(
+			array(
+				'error' => 'SMTP Error: <b>no</b>',
+				'debug' => 'SMTP ERROR: AUTH command failed: 535 5.7.8 Bad <i>login</i>',
+				'steps' => array(
+					'connect' => array(
+						'passed' => true,
+						'reply'  => '220 ready',
+					),
+					'auth'    => array(
+						'passed' => false,
+						'reply'  => '535 <script>alert(1)</script>',
+					),
+				),
+			)
+		);
+
+		$html = $this->render( 'test' );
+
+		$this->assertStringContainsString( 'The connection test failed: SMTP Error: &lt;b&gt;no&lt;/b&gt;', $html );
+		$this->assertStringContainsString( 'The server rejected the login.', $html );
+		$this->assertStringContainsString( 'Log in (AUTH)', $html );
+		$this->assertStringContainsString( '535 &lt;script&gt;', $html );
+		$this->assertStringNotContainsString( '<script>alert', $html );
+		$this->assertStringNotContainsString( '<i>login', $html );
+		$this->assertStringContainsString( 'value="last@example.com"', $html );
+	}
+
+	public function test_the_test_tab_shows_a_connection_that_works() {
+		$this->save_connection_result( array( 'status' => 'passed' ) );
+
+		$html = $this->render( 'test' );
+
+		$this->assertStringContainsString( 'The provider accepted the credentials. No email was sent.', $html );
+		$this->assertStringNotContainsString( 'Connection steps', $html );
+	}
+
+	public function test_the_test_tab_says_when_no_login_was_tested() {
+		$this->save_connection_result(
+			array(
+				'status' => 'passed',
+				'error'  => '',
+				'steps'  => array(
+					'connect' => array(
+						'passed' => true,
+						'reply'  => '220 ready',
+					),
+				),
+			)
+		);
+
+		$this->assertStringContainsString( 'no login was tested', $this->render( 'test' ) );
+	}
+
+	public function test_the_test_tab_says_that_the_connection_test_uses_only_the_plugin_settings() {
+		$this->assertStringContainsString( 'uses only the settings of this plugin', $this->render( 'test' ) );
+	}
+
+	public function test_the_test_tab_warns_about_a_provider_that_can_not_be_tested() {
+		$this->save_connection_result(
+			array(
+				'status' => 'unsupported',
+				'error'  => 'Needs a test email.',
+			)
+		);
+
+		$html = $this->render( 'test' );
+
+		$this->assertStringContainsString( 'notice-warning', $html );
+		$this->assertStringContainsString( 'Needs a test email.', $html );
+		$this->assertStringNotContainsString( 'The connection test failed', $html );
 	}
 }
