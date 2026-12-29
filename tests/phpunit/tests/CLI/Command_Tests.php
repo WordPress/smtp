@@ -14,6 +14,7 @@ use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Settings;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
+use WordPress\SMTP\Test_Utils\Fake_Secrets_API;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
 use WordPress\SMTP\Test_Utils\Traits\With_SMTP_Server;
 
@@ -138,6 +139,20 @@ class Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'set', $rows['password']['value'] );
 		$this->assertSame( 'database', $rows['password']['source'] );
 		$this->assertStringNotContainsString( 's3cret-value', wp_json_encode( WP_CLI::$logs ) );
+	}
+
+	public function test_status_reports_the_secret_storage() {
+		$api            = new Fake_Secrets_API();
+		$api->available = false;
+		$settings       = new Settings( new Provider_Registry(), new Credentials( $api ) );
+		$this->command  = new Command( $settings, new Test_Email( $settings, new Delivery_Tracker( $settings ) ) );
+
+		$this->assertSame( 'option', $this->get_status_rows()['secret_storage']['value'] );
+
+		WP_CLI::reset();
+		$api->available = true;
+
+		$this->assertSame( 'secrets', $this->get_status_rows()['secret_storage']['value'] );
 	}
 
 	public function test_status_passes_the_format_on() {
