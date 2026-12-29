@@ -165,7 +165,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 ### Site Health
 
 - `Site_Health` adds four direct tests (default connection not configured, failed emails in the last 24 hours, another plugin controls outgoing email, Generic SMTP with a Microsoft 365 server) and one asynchronous test per configured SMTP connection, which only opens the port of the server. It is registered outside `is_admin()`, since Site Health also runs the tests on a cron event.
-- The host, port, encryption and authentication are read from a PHPMailer instance configured by the provider, because some providers set the host in code. Providers with `send` have no server to test.
+- The host, port, encryption and authentication are read from a PHPMailer instance configured by the provider, because some providers set the host in code. A `configure` callback therefore also runs without an email, so it must not send, count or print anything. Providers with `send` have no server to test.
 - The REST route `smtp/v1/site-health/connection` needs `view_site_health_checks` and takes a connection ID. **Never let it take a host**: it would allow scanning other servers.
 - The Info section picks its values one by one. **Never add usernames, passwords, tokens or webhook URLs to it.**
 

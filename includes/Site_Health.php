@@ -248,7 +248,7 @@ class Site_Health {
 			'smtp_configured',
 			'recommended',
 			__( 'SMTP is not configured', 'smtp' ),
-			__( 'The SMTP plugin is active, but its default connection is not complete. Email is sent with the default WordPress mailer, and many servers reject it or mark it as spam.', 'smtp' ),
+			__( 'The SMTP plugin is active, but its default connection is not complete. Without another connection or mailer plugin, email is sent with the default WordPress mailer, and many servers reject it or mark it as spam.', 'smtp' ),
 			Admin_Page::get_url(),
 			__( 'Configure SMTP', 'smtp' )
 		);
