@@ -181,6 +181,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * WordPress 6.6 is now required.
 * Brevo and SendLayer: an email with only CC or BCC recipients is no longer refused. The From address is used as the To recipient.
 * Brevo: an error message from the API is now cleaned of HTML and cut to 200 characters, like SendLayer errors.
+* Microsoft 365: error hints for login errors, and a settings notice when Generic SMTP uses a Microsoft 365 host.
 * Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array. The `GET smtp/v1/logs` endpoint takes `search`, `orderby` and `order`.
 
 = 1.3.0 =
