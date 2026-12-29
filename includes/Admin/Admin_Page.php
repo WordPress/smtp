@@ -94,10 +94,19 @@ class Admin_Page {
 	private $log_settings;
 
 	/**
+	 * DNS check of the Test tab, or null when it is not available.
+	 *
+	 * @since 1.4.0
+	 * @var DNS_Check_Form|null
+	 */
+	private $dns_check_form;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added the `$log_settings` parameter.
+	 * @since 1.4.0 Added the `$dns_check_form` parameter.
 	 *
 	 * @param Settings             $settings        Settings of the default connection.
 	 * @param Provider_Registry    $registry        Provider registry.
@@ -107,8 +116,9 @@ class Admin_Page {
 	 * @param Alerts_Tab|null      $alerts_tab      Optional. Alerts tab. Default null, which hides the tab.
 	 * @param Connections_Tab|null $connections_tab Optional. Connections of the Settings tab. Default null, which hides them.
 	 * @param Log_Settings|null    $log_settings    Optional. Log settings. Default the stored settings.
+	 * @param DNS_Check_Form|null  $dns_check_form  Optional. DNS check of the Test tab. Default null, which hides it.
 	 */
-	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null, ?Connections_Tab $connections_tab = null, ?Log_Settings $log_settings = null ) {
+	public function __construct( Settings $settings, Provider_Registry $registry, Log_Repository $repository, string $main_file, Delivery_Tracker $tracker, ?Alerts_Tab $alerts_tab = null, ?Connections_Tab $connections_tab = null, ?Log_Settings $log_settings = null, ?DNS_Check_Form $dns_check_form = null ) {
 		$this->settings        = $settings;
 		$this->registry        = $registry;
 		$this->repository      = $repository;
@@ -117,6 +127,7 @@ class Admin_Page {
 		$this->alerts_tab      = $alerts_tab;
 		$this->connections_tab = $connections_tab;
 		$this->log_settings    = $log_settings ?? new Log_Settings();
+		$this->dns_check_form  = $dns_check_form;
 	}
 
 	/**
@@ -715,5 +726,8 @@ class Admin_Page {
 			<?php submit_button( __( 'Send test email', 'smtp' ), 'secondary' ); ?>
 		</form>
 		<?php
+		if ( $this->dns_check_form ) {
+			$this->dns_check_form->render();
+		}
 	}
 }
