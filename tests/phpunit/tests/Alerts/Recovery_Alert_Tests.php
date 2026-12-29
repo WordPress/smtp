@@ -186,7 +186,7 @@ class Recovery_Alert_Tests extends WP_UnitTestCase {
 		$this->fail_email();
 
 		$this->send_email();
-		$this->assertSame( array( 'default' ), $this->dispatcher->get_state( 'fake' )['broken'] );
+		$this->assertSame( array( 'default' ), array_keys( $this->dispatcher->get_state( 'fake' )['broken'] ) );
 
 		$this->connection = 'default';
 		$this->send_email();
@@ -285,16 +285,74 @@ class Recovery_Alert_Tests extends WP_UnitTestCase {
 	public function test_the_recovery_alert_is_delivered_in_the_background() {
 		remove_filter( 'smtp_alert_background', '__return_false' );
 		$this->fail_email();
+		$this->run_pending_alerts();
 		$this->send_email();
-		$this->assertSame( array(), $this->fake->sent );
+		$this->assertSame( array( Alert::TYPE_FAILURE ), $this->types( $this->fake ) );
 
-		foreach ( _get_cron_array() as $hooks ) {
+		$this->run_pending_alerts();
+		$this->assertSame( array( Alert::TYPE_FAILURE, Alert::TYPE_RECOVERY ), $this->types( $this->fake ) );
+	}
+
+	private function run_pending_alerts() {
+		foreach ( _get_cron_array() as $timestamp => $hooks ) {
 			foreach ( $hooks[ Alert_Dispatcher::CRON_HOOK ] ?? array() as $event ) {
+				wp_unschedule_event( $timestamp, Alert_Dispatcher::CRON_HOOK, $event['args'] );
 				do_action_ref_array( Alert_Dispatcher::CRON_HOOK, $event['args'] );
 			}
 		}
+	}
+
+	public function test_an_early_recovery_is_not_sent_when_the_pending_failure_alert_is_not_delivered() {
+		remove_filter( 'smtp_alert_background', '__return_false' );
+		$this->fail_email();
+		$this->send_email();
+
+		$this->fake->result = new WP_Error( 'down', 'Slack is down' );
+		$this->run_pending_alerts();
+		$this->fake->result = true;
+		$this->run_pending_alerts();
+		$this->send_email();
+		$this->run_pending_alerts();
+
+		$this->assertSame( array( Alert::TYPE_FAILURE ), $this->types( $this->fake ) );
+	}
+
+	public function test_an_early_recovery_is_sent_once_after_the_pending_failure_alert() {
+		remove_filter( 'smtp_alert_background', '__return_false' );
+		$this->fail_email();
+		$this->send_email();
+		$this->send_email();
+		$this->run_pending_alerts();
+		$this->run_pending_alerts();
+		$this->send_email();
+		$this->run_pending_alerts();
 
 		$this->assertSame( array( Alert::TYPE_FAILURE, Alert::TYPE_RECOVERY ), $this->types( $this->fake ) );
+	}
+
+	public function test_an_early_recovery_is_forgotten_when_the_connection_breaks_again() {
+		remove_filter( 'smtp_alert_background', '__return_false' );
+		$this->fail_email();
+		$this->send_email();
+		$this->fail_email();
+		$this->run_pending_alerts();
+		$this->run_pending_alerts();
+		$this->assertSame( array( Alert::TYPE_FAILURE ), $this->types( $this->fake ) );
+
+		$this->send_email();
+		$this->run_pending_alerts();
+		$this->assertSame( array( Alert::TYPE_FAILURE, Alert::TYPE_RECOVERY ), $this->types( $this->fake ) );
+	}
+
+	public function test_a_later_alert_that_is_not_delivered_keeps_the_recovery_of_the_first_one() {
+		$this->fail_email();
+		$this->end_throttle();
+		$this->fake->result = new WP_Error( 'down', 'Slack is down' );
+		$this->fail_email();
+		$this->fake->result = true;
+		$this->send_email();
+
+		$this->assertSame( array( Alert::TYPE_FAILURE, Alert::TYPE_FAILURE, Alert::TYPE_RECOVERY ), $this->types( $this->fake ) );
 	}
 
 	public function test_a_dispatcher_without_a_tracker_reports_no_recovery() {

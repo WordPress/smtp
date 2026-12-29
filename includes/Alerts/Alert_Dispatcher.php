@@ -170,21 +170,48 @@ class Alert_Dispatcher {
 		wp_cache_delete( self::STATE_OPTION, 'options' );
 		$waiting = $this->get_channels_waiting_for( $connection );
 
+		$delivered = array();
 		foreach ( $waiting as $id ) {
-			$this->set_broken( $id, $connection, false );
+			$state = $this->get_state( $id );
+
+			if ( $state['broken'][ $connection ]['delivered'] ) {
+				unset( $state['broken'][ $connection ] );
+				$delivered[] = $id;
+			} else {
+				// The failure alert is still on its way: deliver() decides once it knows the result.
+				$state['broken'][ $connection ]['recovered'] = time();
+			}
+
+			$this->save_state( $id, $state );
 		}
 
-		$alert = $this->get_recovery_alert( $connection );
+		$this->report_recovery( $delivered, $connection, time() );
+	}
 
-		/** This filter is documented in includes/Alerts/Alert_Dispatcher.php */
-		if ( ! apply_filters( 'smtp_alert_enabled', true, $alert ) ) {
+	/**
+	 * Schedules the alerts that tell that a connection works again.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string[] $ids        IDs of the channels that delivered the failure alert.
+	 * @param string   $connection Connection ID.
+	 * @param int      $time       Unix timestamp of the email that was sent.
+	 */
+	private function report_recovery( array $ids, string $connection, int $time ) {
+		if ( array() === $ids ) {
 			return;
 		}
 
+		/** This filter is documented in includes/Alerts/Alert_Dispatcher.php */
+		if ( ! apply_filters( 'smtp_alert_enabled', true, $this->get_recovery_alert( $connection, $time ) ) ) {
+			return;
+		}
+
+		$was_dispatching   = self::$dispatching;
 		self::$dispatching = true;
 
 		try {
-			foreach ( array_intersect_key( $this->settings->get_active_channels(), array_flip( $waiting ) ) as $id => $channel ) {
+			foreach ( array_intersect_key( $this->settings->get_active_channels(), array_flip( $ids ) ) as $id => $channel ) {
 				if ( $channel instanceof Recovery_Channel ) {
 					$this->schedule(
 						$id,
@@ -192,13 +219,13 @@ class Alert_Dispatcher {
 							'id'         => wp_generate_uuid4(),
 							'type'       => Alert::TYPE_RECOVERY,
 							'connection' => $connection,
-							'time'       => $alert->get_time(),
+							'time'       => $time,
 						)
 					);
 				}
 			}
 		} finally {
-			self::$dispatching = false;
+			self::$dispatching = $was_dispatching;
 		}
 	}
 
@@ -285,17 +312,32 @@ class Alert_Dispatcher {
 		if ( is_wp_error( $result ) ) {
 			$state['last_error']      = sanitize_text_field( $result->get_error_message() );
 			$state['last_error_time'] = time();
-
-			// The channel never told that the connection is broken, so it has nothing to take back.
-			if ( ! $recovery ) {
-				$state['broken'] = array_values( array_diff( $state['broken'], array( $data['connection'] ) ) );
-			}
 		} else {
 			$state['last_error']      = '';
 			$state['last_error_time'] = 0;
 		}
 
+		$connection = (string) $data['connection'];
+		$recovered  = 0;
+
+		if ( ! $recovery && isset( $state['broken'][ $connection ] ) ) {
+			$recovered = $state['broken'][ $connection ]['recovered'];
+
+			if ( ! is_wp_error( $result ) ) {
+				$state['broken'][ $connection ]['delivered'] = true;
+			}
+
+			// Settled when it works again, or when the channel never told that it is broken and has nothing to take back.
+			if ( $recovered || ! $state['broken'][ $connection ]['delivered'] ) {
+				unset( $state['broken'][ $connection ] );
+			}
+		}
+
 		$this->save_state( $channel_id, $state );
+
+		if ( $recovered && ! is_wp_error( $result ) ) {
+			$this->report_recovery( array( $channel_id ), $connection, $recovered );
+		}
 	}
 
 	/**
@@ -326,8 +368,9 @@ class Alert_Dispatcher {
 	 * @since 1.2.0
 	 *
 	 * @param string $id Channel ID.
-	 * @return array State with `last_sent`, `suppressed`, `last_error`, `last_error_time` and `broken`, the IDs of
-	 *               the connections the channel reported as broken and that did not send an email since.
+	 * @return array State with `last_sent`, `suppressed`, `last_error`, `last_error_time` and `broken`: the
+	 *               connections with a failure alert that no recovery alert followed yet, by ID. `delivered` tells whether
+	 *               the channel accepted the failure alert, `recovered` when an email was sent before that, or 0.
 	 */
 	public function get_state( string $id ): array {
 		$states = get_option( self::STATE_OPTION, array() );
@@ -371,6 +414,12 @@ class Alert_Dispatcher {
 
 		if ( $throttle > 0 && $state['last_sent'] > 0 && $now - $state['last_sent'] < $throttle ) {
 			++$state['suppressed'];
+
+			// It broke again before the failure alert was delivered, so the email sent in between no longer counts.
+			if ( isset( $state['broken'][ $broken ] ) ) {
+				$state['broken'][ $broken ]['recovered'] = 0;
+			}
+
 			$this->save_state( $id, $state );
 
 			return;
@@ -393,11 +442,15 @@ class Alert_Dispatcher {
 		// another. This is best effort, without a lock two failures at the same moment can both send.
 		$state['last_sent']  = $now;
 		$state['suppressed'] = 0;
-		$this->save_state( $id, $state );
 
 		if ( '' !== $broken && $channel instanceof Recovery_Channel ) {
-			$this->set_broken( $id, $broken, true );
+			$state['broken'][ $broken ] = array(
+				'delivered' => $state['broken'][ $broken ]['delivered'] ?? false,
+				'recovered' => 0,
+			);
 		}
+
+		$this->save_state( $id, $state );
 
 		$this->schedule( $id, $data );
 	}
@@ -446,7 +499,7 @@ class Alert_Dispatcher {
 	}
 
 	/**
-	 * Returns the channels that reported a connection as broken.
+	 * Returns the channels with a failure alert about a connection, delivered or still on its way.
 	 *
 	 * @since 1.4.0
 	 *
@@ -461,30 +514,10 @@ class Alert_Dispatcher {
 			array_filter(
 				$ids,
 				function ( string $id ) use ( $connection ): bool {
-					return in_array( $connection, $this->get_state( $id )['broken'], true );
+					return isset( $this->get_state( $id )['broken'][ $connection ] );
 				}
 			)
 		);
-	}
-
-	/**
-	 * Remembers, or forgets, that a channel reported a connection as broken.
-	 *
-	 * @since 1.4.0
-	 *
-	 * @param string $id         Channel ID.
-	 * @param string $connection Connection ID.
-	 * @param bool   $broken     Whether the connection is broken.
-	 */
-	private function set_broken( string $id, string $connection, bool $broken ) {
-		$state           = $this->get_state( $id );
-		$state['broken'] = array_values( array_diff( $state['broken'], array( $connection ) ) );
-
-		if ( $broken ) {
-			$state['broken'][] = $connection;
-		}
-
-		$this->save_state( $id, $state );
 	}
 
 	/**
