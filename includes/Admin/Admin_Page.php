@@ -7,6 +7,7 @@
 
 namespace WordPress\SMTP\Admin;
 
+use WordPress\SMTP\Connection_Test;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Error_Hints;
@@ -94,13 +95,6 @@ class Admin_Page {
 	private $log_settings;
 
 	/**
-	 * Option group of the log settings form.
-	 *
-	 * @since 1.3.0
-	 */
-	const LOG_OPTION_GROUP = 'smtp_log';
-
-	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
@@ -182,9 +176,10 @@ class Admin_Page {
 	}
 
 	/**
-	 * Registers the setting and its fields.
+	 * Registers the settings and their fields.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the Email log section.
 	 */
 	public function register_settings() {
 		register_setting(
@@ -198,7 +193,7 @@ class Admin_Page {
 		);
 
 		register_setting(
-			self::LOG_OPTION_GROUP,
+			self::PAGE_SLUG,
 			Log_Settings::OPTION,
 			array(
 				'type'              => 'array',
@@ -273,6 +268,18 @@ class Admin_Page {
 				$args
 			);
 		}
+
+		// Not one of Field_Renderer::get_sections(), which every connection has: the log is shared by the whole site.
+		add_settings_section( 'smtp_log', __( 'Email log', 'smtp' ), '__return_empty_string', self::PAGE_SLUG );
+
+		add_settings_field(
+			'log_retention_days',
+			__( 'Log retention', 'smtp' ),
+			array( $this, 'render_retention_field' ),
+			self::PAGE_SLUG,
+			'smtp_log',
+			array( 'label_for' => 'smtp-log-retention-days' )
+		);
 	}
 
 	/**
@@ -410,6 +417,58 @@ class Admin_Page {
 	}
 
 	/**
+	 * Renders the field that sets how long log entries are kept.
+	 *
+	 * @since 1.4.0
+	 */
+	public function render_retention_field() {
+		$locked     = $this->log_settings->is_locked();
+		$configured = $this->log_settings->get_configured_days();
+		$effective  = $this->log_settings->get_retention_days();
+		?>
+		<input
+			type="number"
+			id="smtp-log-retention-days"
+			name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[retention_days]"
+			value="<?php echo esc_attr( (string) $configured ); ?>"
+			min="0"
+			max="99999"
+			class="small-text"
+			aria-describedby="smtp-log-retention-days-description"
+			<?php disabled( $locked ); ?>
+		/>
+		<?php esc_html_e( 'days', 'smtp' ); ?>
+		<p class="description" style="max-width: 600px;" id="smtp-log-retention-days-description">
+			<?php
+			if ( $locked ) {
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: PHP constant name */
+						__( 'Defined by the %s constant.', 'smtp' ),
+						'<code>' . esc_html( Log_Settings::RETENTION_CONSTANT ) . '</code>'
+					),
+					array( 'code' => array() )
+				);
+				echo ' ';
+			}
+
+			esc_html_e( 'Older entries are deleted automatically once a day. Use 0 to keep them forever.', 'smtp' );
+
+			if ( $effective !== $configured ) {
+				echo ' ';
+				echo esc_html(
+					$effective > 0
+						/* translators: %d: number of days */
+						? sprintf( _n( 'Another plugin keeps entries for %d day instead.', 'Another plugin keeps entries for %d days instead.', $effective, 'smtp' ), $effective )
+						: __( 'Another plugin keeps entries forever instead.', 'smtp' )
+				);
+			}
+			?>
+		</p>
+		<?php
+	}
+
+	/**
 	 * Renders the Settings tab.
 	 *
 	 * @since 1.2.0
@@ -449,6 +508,8 @@ class Admin_Page {
 			</div>
 			<?php
 		}
+
+		Connections_Tab::render_microsoft_notice( $this->settings );
 		?>
 		<form action="options.php" method="post">
 			<?php
@@ -468,11 +529,14 @@ class Admin_Page {
 	 * Renders the Email log tab.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Added the search form, and moved the retention to the Settings tab.
 	 */
 	private function render_log_tab() {
 		require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
 
-		$table = new Log_List_Table( $this->repository, $this->registry, $this->connections_tab ? $this->connections_tab->get_connections() : null );
+		$table  = new Log_List_Table( $this->repository, $this->registry, $this->connections_tab ? $this->connections_tab->get_connections() : null );
+		$status = $table->get_current_status();
+
 		$table->prepare_items();
 
 		$notice = Log_Actions::get_notice();
@@ -482,76 +546,39 @@ class Admin_Page {
 		?>
 		<p>
 			<?php esc_html_e( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
+			<?php $this->render_retention_summary(); ?>
 		</p>
-		<?php
-		$this->render_retention_form();
-		$table->views();
-		?>
-		<form method="post" action="<?php echo esc_url( self::get_url( 'log' ) ); ?>">
+		<?php $table->views(); ?>
+		<form method="get" action="<?php echo esc_url( admin_url( 'tools.php' ) ); ?>">
+			<input type="hidden" name="page" value="<?php echo esc_attr( self::PAGE_SLUG ); ?>" />
+			<input type="hidden" name="tab" value="log" />
+			<?php if ( '' !== $status ) : ?>
+				<input type="hidden" name="status" value="<?php echo esc_attr( $status ); ?>" />
+			<?php endif; ?>
+			<?php $table->search_box( __( 'Search emails', 'smtp' ), 'smtp-log' ); ?>
+		</form>
+		<form method="post" action="<?php echo esc_url( Log_Actions::get_log_url() ); ?>">
 			<?php $table->display(); ?>
 		</form>
 		<?php
 	}
 
 	/**
-	 * Renders the form that sets how long log entries are kept.
+	 * Renders how long log entries are kept, with a link to the setting.
 	 *
-	 * @since 1.3.0
+	 * @since 1.4.0
 	 */
-	private function render_retention_form() {
-		$locked     = $this->log_settings->is_locked();
-		$configured = $this->log_settings->get_configured_days();
-		$effective  = $this->log_settings->get_retention_days();
+	private function render_retention_summary() {
+		$days = $this->log_settings->get_retention_days();
+
+		echo esc_html(
+			$days > 0
+				/* translators: %d: number of days */
+				? sprintf( _n( 'Entries are kept for %d day.', 'Entries are kept for %d days.', $days, 'smtp' ), $days )
+				: __( 'Entries are kept forever.', 'smtp' )
+		);
 		?>
-		<form action="options.php" method="post">
-			<?php settings_fields( self::LOG_OPTION_GROUP ); ?>
-			<input type="hidden" name="_wp_http_referer" value="<?php echo esc_url( self::get_url( 'log' ) ); ?>" />
-			<p>
-				<label for="smtp-log-retention-days"><?php esc_html_e( 'Keep log entries for', 'smtp' ); ?></label>
-				<input
-					type="number"
-					id="smtp-log-retention-days"
-					name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[retention_days]"
-					value="<?php echo esc_attr( (string) $configured ); ?>"
-					min="0"
-					max="99999"
-					class="small-text"
-					aria-describedby="smtp-log-retention-days-description"
-					<?php disabled( $locked ); ?>
-				/>
-				<?php esc_html_e( 'days', 'smtp' ); ?>
-				<?php if ( ! $locked ) : ?>
-					<?php submit_button( __( 'Save', 'smtp' ), 'secondary', 'submit', false ); ?>
-				<?php endif; ?>
-			</p>
-			<p class="description" id="smtp-log-retention-days-description">
-				<?php
-				if ( $locked ) {
-					echo wp_kses(
-						sprintf(
-							/* translators: %s: PHP constant name */
-							__( 'Defined by the %s constant.', 'smtp' ),
-							'<code>' . esc_html( Log_Settings::RETENTION_CONSTANT ) . '</code>'
-						),
-						array( 'code' => array() )
-					);
-					echo ' ';
-				}
-
-				esc_html_e( 'Older entries are deleted automatically once a day. Use 0 to keep them forever.', 'smtp' );
-
-				if ( $effective !== $configured ) {
-					echo ' ';
-					echo esc_html(
-						$effective > 0
-							/* translators: %d: number of days */
-							? sprintf( _n( 'Another plugin keeps entries for %d day instead.', 'Another plugin keeps entries for %d days instead.', $effective, 'smtp' ), $effective )
-							: __( 'Another plugin keeps entries forever instead.', 'smtp' )
-					);
-				}
-				?>
-			</p>
-		</form>
+		<a href="<?php echo esc_url( self::get_url( 'settings' ) . '#smtp-log-retention-days' ); ?>"><?php esc_html_e( 'Change log retention', 'smtp' ); ?></a>
 		<?php
 	}
 
@@ -600,7 +627,9 @@ class Admin_Page {
 			<?php
 		}
 
-		if ( $result ) {
+		if ( isset( $result['status'] ) ) {
+			$this->render_connection_result( $result );
+		} elseif ( $result ) {
 			?>
 			<div class="notice <?php echo $result['success'] ? 'notice-success' : 'notice-error'; ?> inline">
 				<p>
@@ -625,8 +654,9 @@ class Admin_Page {
 				</div>
 			<?php endif; ?>
 			<?php if ( ! empty( $result['from'] ) ) : ?>
-				<h2><?php esc_html_e( 'Sender', 'smtp' ); ?></h2>
-				<table class="widefat striped" role="presentation" style="max-width: 40em;">
+				<h2 id="smtp-test-sender"><?php esc_html_e( 'Sender', 'smtp' ); ?></h2>
+				<?php // A data table: each row header names the value next to it. ?>
+				<table class="widefat striped" aria-labelledby="smtp-test-sender" style="max-width: 40em;">
 					<tbody>
 						<tr>
 							<th scope="row"><?php esc_html_e( 'From', 'smtp' ); ?></th>
@@ -685,8 +715,86 @@ class Admin_Page {
 					</td>
 				</tr>
 			</table>
-			<?php submit_button( __( 'Send test email', 'smtp' ), 'secondary' ); ?>
+			<p class="submit">
+				<?php submit_button( __( 'Send test email', 'smtp' ), 'secondary', 'submit', false ); ?>
+				<?php
+				// The address is not used, so it does not have to be valid.
+				submit_button(
+					__( 'Test connection', 'smtp' ),
+					'secondary',
+					'test_connection',
+					false,
+					array(
+						'formnovalidate'   => 'formnovalidate',
+						'aria-describedby' => 'smtp-test-connection-description',
+					)
+				);
+				?>
+			</p>
+			<p class="description" id="smtp-test-connection-description"><?php esc_html_e( 'Test connection only connects and logs in. It does not send an email. It uses only the settings of this plugin, so changes that other code makes on phpmailer_init are not tested.', 'smtp' ); ?></p>
 		</form>
+		<?php
+	}
+
+	/**
+	 * Renders the result of a connection test.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $result Result of Connection_Test::run().
+	 */
+	private function render_connection_result( array $result ) {
+		$passed  = Connection_Test::PASSED === $result['status'];
+		$hint    = $passed ? '' : Error_Hints::get( $result['debug'] );
+		$labels  = Connection_Test::get_step_labels();
+		$classes = array(
+			Connection_Test::PASSED      => 'notice-success',
+			Connection_Test::FAILED      => 'notice-error',
+			Connection_Test::UNSUPPORTED => 'notice-warning',
+		);
+		?>
+		<div class="notice <?php echo esc_attr( $classes[ $result['status'] ] ); ?> inline">
+			<p>
+				<?php
+				if ( $passed ) {
+					echo esc_html( Connection_Test::get_passed_message( $result ) );
+				} elseif ( Connection_Test::FAILED === $result['status'] ) {
+					/* translators: %s: error message */
+					echo esc_html( sprintf( __( 'The connection test failed: %s', 'smtp' ), $result['error'] ) );
+				} else {
+					echo esc_html( $result['error'] );
+				}
+				?>
+			</p>
+			<?php if ( '' !== $hint ) : ?>
+				<p><?php echo esc_html( $hint ); ?></p>
+			<?php endif; ?>
+		</div>
+		<?php if ( $result['steps'] ) : ?>
+			<h2><?php esc_html_e( 'Connection steps', 'smtp' ); ?></h2>
+			<table class="widefat striped" style="max-width: 60em;">
+				<thead>
+					<tr>
+						<th scope="col"><?php esc_html_e( 'Step', 'smtp' ); ?></th>
+						<th scope="col"><?php esc_html_e( 'Result', 'smtp' ); ?></th>
+						<th scope="col"><?php esc_html_e( 'Server reply', 'smtp' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php foreach ( $result['steps'] as $step => $data ) : ?>
+						<tr>
+							<th scope="row"><?php echo esc_html( $labels[ $step ] ); ?></th>
+							<td><?php echo $data['passed'] ? esc_html__( 'Passed', 'smtp' ) : esc_html__( 'Failed', 'smtp' ); ?></td>
+							<td style="white-space: pre-line; overflow-wrap: anywhere;"><?php echo esc_html( $data['reply'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+		<?php if ( '' !== $result['debug'] ) : ?>
+			<h2><?php esc_html_e( 'Connection log', 'smtp' ); ?></h2>
+			<pre style="max-width: 100%; overflow: auto; padding: 1em; background: #fff; border: 1px solid #c3c4c7;"><?php echo esc_html( $result['debug'] ); ?></pre>
+		<?php endif; ?>
 		<?php
 	}
 }
