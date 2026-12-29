@@ -274,6 +274,7 @@ wp smtp settings set host=smtp.example.com port=587 encryption=tls username=me@e
 printf '%s' "$SMTP_PASSWORD" | wp smtp settings set password=-
 wp smtp test someone@example.com
 wp smtp status --format=json
+wp smtp doctor --dkim-selector=mail
 ```
 
 To switch authentication off later and delete the saved password:
@@ -287,6 +288,7 @@ wp smtp settings set auth=no --remove-secret=password
 | `wp smtp settings set [<setting>...] [--remove-secret=<keys>]` | Changes the given settings and keeps the others. Nothing is saved when a value is invalid. |
 | `wp smtp test [<to>] [--connection-log]` | Sends a test email, to the admin email by default. Exits with a non-zero code on failure, with a hint on what to check when the problem is recognized. |
 | `wp smtp status [--format=<format>]` | Shows the active provider, each setting and whether it comes from a constant, the database or the default. |
+| `wp smtp doctor [--from=<email>] [--dkim-selector=<selector>] [--format=<format>]` | Experimental. Checks the SPF, DKIM and DMARC records of the From domain, with DNS lookups only. Exits with a non-zero code when a record is missing or not valid. |
 
 Like saving the admin form, `settings set` saves every field, so afterwards `status` reports `database` for all of them. The exceptions are fields set by a constant, which show `constant`, and passwords that were never set, which show `default`.
 
