@@ -172,11 +172,16 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 = 1.4.0 =
 
-* Email log: the table is built with DataViews. The columns, status filter, search, sorting by date or status, pagination and empty state still work.
+* Multisite: super admins see the email log of every site in one place, under Settings > SMTP Log in the network admin. The plugin must be active in the network admin: network activated, or activated on the main site. The first 100 active sites with a log (by ID) are listed, and a notice tells when there are more.
+* Email log: the table is built with DataViews.
+* Email log: search the log by recipient, subject or error.
+* Email log: sort entries by date or status.
 * Email log: the tab now warns when another plugin delivers your email, like the Settings and Test tabs.
 * The number of days email log entries are kept is now set in the Settings tab. The Email log tab shows the current value.
 * WordPress 6.6 is now required.
-* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array, and the `Log_List_Table` class is removed. The `GET smtp/v1/logs` endpoint takes `search`, `orderby` and `order`.
+* Brevo and SendLayer: an email with only CC or BCC recipients is no longer refused. The From address is used as the To recipient.
+* Brevo: an error message from the API is now cleaned of HTML and cut to 200 characters, like SendLayer errors.
+* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array. The `GET smtp/v1/logs` endpoint takes `search`, `orderby` and `order`.
 
 = 1.3.0 =
 
