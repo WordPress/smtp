@@ -1,0 +1,17 @@
+SERVER -> CLIENT: 220 AM0PR01CA0001.outlook.office365.com Microsoft ESMTP MAIL Service ready at Wed, 23 Dec 2026 07:00:00 +0000
+CLIENT -> SERVER: EHLO site.example.com
+SERVER -> CLIENT: 250-AM0PR01CA0001.outlook.office365.com Hello [192.0.2.1]
+250-SIZE 157286400
+250-AUTH LOGIN XOAUTH2
+250 SMTPUTF8
+CLIENT -> SERVER: AUTH LOGIN
+SERVER -> CLIENT: 334 VXNlcm5hbWU6
+CLIENT -> SERVER: [credentials hidden]
+SERVER -> CLIENT: 334 UGFzc3dvcmQ6
+CLIENT -> SERVER: [credentials hidden]
+SERVER -> CLIENT: 550 5.7.30 Basic authentication is not supported for Client Submission. [AM0PR01CA0001.eurprd01.prod.exchangelabs.com 2026-12-23T07:00:00.000Z]
+SMTP ERROR: Password command failed: 550 5.7.30 Basic authentication is not supported for Client Submission. [AM0PR01CA0001.eurprd01.prod.exchangelabs.com 2026-12-23T07:00:00.000Z]
+SMTP Error: Could not authenticate. Password command failed Basic authentication is not supported for Client Submission. [AM0PR01CA0001.eurprd01.prod.exchangelabs.com 2026-12-23T07:00:00.000Z]
+CLIENT -> SERVER: QUIT
+SERVER -> CLIENT: 221 2.0.0 Bye
+SMTP Error: Could not authenticate. Password command failed Basic authentication is not supported for Client Submission. [AM0PR01CA0001.eurprd01.prod.exchangelabs.com 2026-12-23T07:00:00.000Z]
