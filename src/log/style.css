@@ -34,6 +34,13 @@
 	gap: 0.5em;
 }
 
+.smtp-log-wrap {
+	display: block;
+	min-width: 12em;
+	white-space: normal;
+	overflow-wrap: break-word;
+}
+
 .smtp-log-delete-buttons {
 	display: flex;
 	justify-content: flex-end;

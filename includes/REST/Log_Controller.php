@@ -132,6 +132,23 @@ class Log_Controller {
 						'default'     => '',
 						'enum'        => array( '', 'sent', 'failed' ),
 					),
+					'search'   => array(
+						'description' => __( 'Limit the result to entries whose recipient, subject or error contains the text.', 'smtp' ),
+						'type'        => 'string',
+						'default'     => '',
+					),
+					'orderby'  => array(
+						'description' => __( 'Column to sort the entries by.', 'smtp' ),
+						'type'        => 'string',
+						'default'     => 'created_at',
+						'enum'        => array( 'created_at', 'status' ),
+					),
+					'order'    => array(
+						'description' => __( 'Sort direction.', 'smtp' ),
+						'type'        => 'string',
+						'default'     => 'desc',
+						'enum'        => array( 'asc', 'desc' ),
+					),
 				),
 			)
 		);
@@ -159,15 +176,21 @@ class Log_Controller {
 	public function get_items( WP_REST_Request $request ): WP_REST_Response {
 		$page     = max( 1, (int) $request['page'] );
 		$per_page = min( self::MAX_PER_PAGE, max( 1, (int) $request['per_page'] ) );
-		$status   = (string) $request['status'];
+		// Not `sanitize_text_field()`: it would drop the address of `Name <email>`. Bound with prepare() in the query.
+		$search = trim( wp_check_invalid_utf8( (string) $request['search'] ) );
 
-		$args  = array( 'status' => $status );
+		$args  = array(
+			'status' => (string) $request['status'],
+			'search' => $search,
+		);
 		$total = $this->repository->count( $args );
 
 		$items = $this->repository->get_items(
 			array_merge(
 				$args,
 				array(
+					'orderby'  => (string) $request['orderby'],
+					'order'    => (string) $request['order'],
 					'per_page' => $per_page,
 					'offset'   => ( $page - 1 ) * $per_page,
 				)

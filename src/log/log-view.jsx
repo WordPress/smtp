@@ -5,7 +5,7 @@ import { __ } from '@wordpress/i18n';
 import { Tabs } from '@wordpress/ui';
 import { ClearLog, getLogActions } from './actions';
 import { getFields } from './fields';
-import { buildQuery, getStatusUrl } from './query';
+import { buildQuery, getViewFromUrl, getViewUrl } from './query';
 
 /**
  * Status tabs of the log.
@@ -73,11 +73,23 @@ export function isQueryPending( result, queryKey ) {
 /**
  * Returns the empty state message of the log.
  *
- * @param {string}   status  Status filter, empty for all.
- * @param {Object[]} filters Active DataViews filters.
+ * @param {Object}   options         State of the view.
+ * @param {string}   options.status  Status filter, empty for all.
+ * @param {Object[]} options.filters Active DataViews filters.
+ * @param {string}   options.search  Search text.
+ * @param {boolean}  options.failed  Whether the request failed.
  * @return {string} Message.
  */
-export function getEmptyMessage( status, filters ) {
+export function getEmptyMessage( { status, filters, search, failed } ) {
+	// A failed request says nothing about what the log holds.
+	if ( failed ) {
+		return __( 'The email log could not be loaded.', 'smtp' );
+	}
+
+	if ( search?.trim() ) {
+		return __( 'No emails match your search.', 'smtp' );
+	}
+
 	const hasFilters = '' !== status || ( filters?.length ?? 0 ) > 0;
 
 	return hasFilters
@@ -100,6 +112,9 @@ export default function LogView( { config } ) {
 		page: 1,
 		perPage,
 		filters: [],
+		...getViewFromUrl(
+			typeof window === 'undefined' ? '' : window.location.search
+		),
 		// DataViews renders only the ids in view.fields, so all columns are listed.
 		fields: getFields( { showConnection } ).map( ( field ) => field.id ),
 	} ) );
@@ -116,19 +131,38 @@ export default function LogView( { config } ) {
 	const [ error, setError ] = useState( '' );
 
 	const fields = getFields( { showConnection } );
-	const actions = useMemo( () => getLogActions( config ), [ config ] );
-	const queryKey = JSON.stringify( {
-		page: view.page,
-		perPage: view.perPage,
-		status,
-		filters: view.filters,
-	} );
+	const { search, sort } = view;
+	// A delete posts to the URL of the current view, so the redirect comes back to it.
+	const actionConfig = useMemo(
+		() => ( {
+			...config,
+			logUrl:
+				config.logUrl &&
+				getViewUrl( config.logUrl, { status, search, sort } ),
+		} ),
+		[ config, status, search, sort ]
+	);
+	const actions = useMemo(
+		() => getLogActions( actionConfig ),
+		[ actionConfig ]
+	);
 	const path = `${ config.restPath }?${ buildQuery( {
 		page: view.page,
 		perPage: view.perPage,
 		status,
-		filters: view.filters,
+		search,
+		sort,
 	} ) }`;
+	const queryKey = JSON.stringify( { path, filters: view.filters } );
+
+	// The address bar follows the view, so a reload shows the same list.
+	useEffect( () => {
+		window.history.replaceState(
+			window.history.state,
+			'',
+			getViewUrl( window.location.href, { status, search, sort } )
+		);
+	}, [ status, search, sort ] );
 
 	useEffect( () => {
 		let cancelled = false;
@@ -153,10 +187,16 @@ export default function LogView( { config } ) {
 					requestError?.message ||
 						__( 'The email log could not be loaded.', 'smtp' )
 				);
+				// The totals stay: with one page DataViews would leave the failed page, and the
+				// request of page 1 would then clear the error.
 				setResult( ( current ) =>
 					current.key === queryKey
 						? current
-						: { ...EMPTY_RESULT, key: queryKey }
+						: {
+								...current,
+								items: [],
+								key: queryKey,
+							}
 				);
 			} )
 			.finally( () => {
@@ -172,24 +212,18 @@ export default function LogView( { config } ) {
 
 	const onChangeView = useCallback(
 		( nextView ) => {
-			const filtersChanged =
-				JSON.stringify( nextView.filters ?? [] ) !==
-				JSON.stringify( view.filters ?? [] );
+			const changed = [ 'filters', 'search', 'sort' ].some(
+				( key ) =>
+					JSON.stringify( nextView[ key ] ) !==
+					JSON.stringify( view[ key ] )
+			);
 
-			setView( filtersChanged ? { ...nextView, page: 1 } : nextView );
+			setView( changed ? { ...nextView, page: 1 } : nextView );
 		},
-		[ view.filters ]
+		[ view ]
 	);
 
 	const selectStatus = ( nextStatus ) => {
-		if ( typeof window !== 'undefined' && window.history?.replaceState ) {
-			window.history.replaceState(
-				window.history.state,
-				'',
-				getStatusUrl( window.location.href, nextStatus )
-			);
-		}
-
 		setStatus( nextStatus );
 		setView( ( current ) => ( { ...current, page: 1 } ) );
 	};
@@ -220,9 +254,17 @@ export default function LogView( { config } ) {
 				} }
 				getItemId={ ( item ) => String( item.id ) }
 				isLoading={ isLoading || queryPending }
-				search={ false }
 				config={ { perPageSizes: [ perPage ] } }
-				empty={ <p>{ getEmptyMessage( status, view.filters ) }</p> }
+				empty={
+					<p>
+						{ getEmptyMessage( {
+							status,
+							filters: view.filters,
+							search,
+							failed: '' !== error,
+						} ) }
+					</p>
+				}
 			>
 				<Tabs.Root
 					value={ status || 'all' }
@@ -248,8 +290,11 @@ export default function LogView( { config } ) {
 							) ) }
 						</Tabs.List>
 						<div className="smtp-log-toolbar-end">
+							<DataViews.Search
+								label={ __( 'Search emails', 'smtp' ) }
+							/>
 							<DataViews.FiltersToggle />
-							<ClearLog config={ config } total={ total } />
+							<ClearLog config={ actionConfig } total={ total } />
 							<DataViews.ViewConfig />
 						</div>
 					</div>
