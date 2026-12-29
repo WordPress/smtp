@@ -163,6 +163,61 @@ class Field_Renderer_Tests extends WP_UnitTestCase {
 		$this->assert_descriptions_resolve( $html );
 	}
 
+	public function test_dependencies_point_at_the_field_of_the_same_provider() {
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['acme'] = array(
+					'label'     => 'Acme',
+					'fields'    => array(
+						'auth'     => array(
+							'label' => 'Auth',
+							'type'  => 'checkbox',
+						),
+						'username' => array(
+							'label'      => 'User',
+							'enabled_by' => 'auth',
+						),
+						'token'    => array(
+							'label'       => 'Token',
+							'disabled_by' => 'auth',
+						),
+					),
+					'configure' => '__return_null',
+				);
+
+				return $providers;
+			}
+		);
+
+		// The selected provider gets the plain IDs, a repeated key of the other one is prefixed.
+		update_option( Settings::OPTION, array( 'provider' => 'smtp' ) );
+		$html = $this->render_provider_rows();
+
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-auth"', $html['smtp username'] );
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-acme-auth"', $html['acme username'] );
+		$this->assertStringContainsString( 'data-smtp-disabled-by="smtp-acme-auth"', $html['acme token'] );
+
+		update_option( Settings::OPTION, array( 'provider' => 'acme' ) );
+		$html = $this->render_provider_rows();
+
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-auth"', $html['acme username'] );
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-smtp-auth"', $html['smtp username'] );
+		$this->assertStringContainsString( 'data-smtp-enabled-by="smtp-smtp-auth"', $html['smtp password'] );
+	}
+
+	private function render_provider_rows(): array {
+		$registry = new Provider_Registry();
+		$settings = new Settings( $registry, new Credentials() );
+		$html     = array();
+
+		foreach ( Field_Renderer::get_provider_field_rows( $settings, $registry ) as $row ) {
+			$html[ $row['provider'] . ' ' . $row['key'] ] = $this->render( $row['field'], array( 'id' => $row['id'] ), $row['key'] );
+		}
+
+		return $html;
+	}
+
 	public function test_the_limits_checkbox_is_linked_to_its_description() {
 		ob_start();
 		Field_Renderer::render_limits_toggle( new Settings( new Provider_Registry(), new Credentials() ) );

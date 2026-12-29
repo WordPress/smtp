@@ -166,7 +166,7 @@ class Failure_Notice_Tests extends WP_UnitTestCase {
 
 		$this->log( 'failed' );
 		// The new failure must be newer than the dismissal, which has a one second resolution.
-		update_user_meta( get_current_user_id(), Failure_Notice::DISMISSED_META, gmdate( 'Y-m-d H:i:s', time() - 30 ) );
+		update_user_option( get_current_user_id(), Failure_Notice::DISMISSED_META, gmdate( 'Y-m-d H:i:s', time() - 30 ) );
 
 		$this->assertStringContainsString( '1 email failed to send', $this->render() );
 	}
@@ -178,6 +178,36 @@ class Failure_Notice_Tests extends WP_UnitTestCase {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 
 		$this->assertStringContainsString( '1 email failed to send', $this->render() );
+	}
+
+	public function test_dismiss_is_per_site() {
+		$this->skipWithoutMultisite();
+
+		$this->log( 'failed', MINUTE_IN_SECONDS );
+		$user_id = get_current_user_id();
+		$site_id = self::factory()->blog->create();
+
+		switch_to_blog( $site_id );
+		$this->create_log_table();
+		$this->log( 'failed', MINUTE_IN_SECONDS );
+		restore_current_blog();
+
+		$this->dismiss();
+
+		$this->assertSame( 0, $this->notice->count_failures( $user_id ) );
+
+		switch_to_blog( $site_id );
+		$count = $this->notice->count_failures( $user_id );
+		restore_current_blog();
+
+		$this->assertSame( 1, $count );
+	}
+
+	public function test_a_dismissal_saved_by_an_older_version_still_counts() {
+		$this->log( 'failed', MINUTE_IN_SECONDS );
+		update_user_meta( get_current_user_id(), Failure_Notice::DISMISSED_META, gmdate( 'Y-m-d H:i:s' ) );
+
+		$this->assertSame( '', $this->render() );
 	}
 
 	public function test_dismiss_rejects_a_missing_nonce() {
@@ -193,7 +223,7 @@ class Failure_Notice_Tests extends WP_UnitTestCase {
 		try {
 			$this->notice->handle_dismiss();
 		} catch ( WPDieException $exception ) {
-			$this->assertSame( '', get_user_meta( get_current_user_id(), Failure_Notice::DISMISSED_META, true ) );
+			$this->assertFalse( get_user_option( Failure_Notice::DISMISSED_META ) );
 			return;
 		}
 

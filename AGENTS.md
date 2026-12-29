@@ -10,7 +10,8 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 - Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`, `SMTP_LOG_RETENTION_DAYS`, `SMTP_LOG_CONTENT`, `SMTP_LOG_ATTACHMENTS`). A constant overrides the saved value and locks the field.
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Email log with automatic retention. It stores metadata only, plus the message body and the attachments when Store email content and Store email attachments are switched on (both off by default).
-- A test email tab that shows the connection log with credentials redacted.
+- On multisite, a read-only network log (Settings > SMTP Log in the network admin, `manage_network_options`) lists the log of every site. It reads each site's table with one `UNION ALL` query (`Log_Repository::get_network_*`): each site returns only its newest entries to sort, and its own count (the counts still walk the index of every log). The text columns are converted to `utf8mb4`, so sites whose tables use different collations can be combined. It reads the sites that have a table with one `SHOW TABLES`, keeps the active sites of the current network, and `Network_Log_List_Table` shows the first 100 of them by ID (`Log_Repository::NETWORK_SITE_LIMIT`), with a notice when there are more. A `?site=` ID only narrows that list, so it can not reach another network or an archived, deleted or spam site. `Network_Log_List_Table` overrides every delete control of `Log_List_Table`: the delete handler only knows the current site.
+- A test email tab that shows the connection log with credentials redacted, and tests a connection without sending an email.
 - An Alerts tab that notifies external channels (Slack, WhatsApp, Twilio SMS, Discord, Telegram, a generic webhook and Microsoft Teams) when an email fails, extensible through the `smtp_alert_channels` filter.
 
 Existing users of the legacy SMTP plugin keep their settings through an automatic import (see "Legacy plugin migration").
@@ -31,6 +32,7 @@ smtp/
 ├── includes/                 # PSR-4 autoloaded under WordPress\SMTP\
 │   ├── Plugin_Main.php       # Wires every component, activation/deactivation, purge schedule
 │   ├── Provider_Registry.php # smtp_providers filter, provider validation, Generic SMTP provider
+│   ├── Providers/            # API and preset providers; Api_Request_Helpers is the trait that Brevo and SendLayer share
 │   ├── Rate_Limits.php       # Sending limits of a provider: declared, saved override, smtp_rate_limits filter
 │   ├── Connections.php       # Stored connections (smtp_connections), smtp_connection_for_email, resolve()
 │   ├── Settings.php          # Field resolution (constant > saved value > default) and sanitization
@@ -60,18 +62,23 @@ smtp/
 │   │   ├── Telegram_Channel.php       # Message from a bot through the Telegram Bot API
 │   │   ├── Webhook_Channel.php        # Versioned JSON payload posted to any https URL
 │   │   └── Teams_Channel.php          # Microsoft Teams Workflows webhook channel, Adaptive Card
+│   ├── Connection_Test.php   # Tests a connection without an email, and redacts connection logs
+│   ├── Recording_SMTP.php    # PHPMailer SMTP client that remembers the result of each step
 │   ├── Error_Hints.php       # Explains failed sends, from the connection log or a logged error message
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
 │   │   └── Settings_Command.php # wp smtp settings set
 │   ├── Admin/                # Tools > SMTP screen
-│       ├── Admin_Page.php    # Tabs (the Email log tab comes first once configured), Settings API registration, field rendering
-│       ├── Connections_Tab.php # Settings tab connections: switch, add, edit and delete connections
-│       ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
-│       ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
-│       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
-│       ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
-│       └── Test_Email.php    # admin-post handler for the test email
+│   │   ├── Admin_Page.php    # Tabs (the Email log tab comes first once configured), Settings API registration, field rendering
+│   │   ├── Connections_Tab.php # Settings tab connections: switch, add, edit and delete connections
+│   │   ├── Field_Renderer.php  # Renders a settings field, shared by the default and the extra connections
+│   │   ├── Alerts_Tab.php    # Alerts tab (a switch per channel, fields shown for the channels that are switched on), admin-post handler for the test alert
+│   │   ├── Log_List_Table.php # Base class of the network log table
+│   │   ├── Network_Log_List_Table.php # Log of every site, network admin
+│   │   ├── Network_Log_Page.php # Settings > SMTP Log in the network admin
+│   │   ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
+│   │   ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
+│   │   └── Test_Email.php    # admin-post handler for the test email
 │   └── REST/
 │       └── Log_Controller.php # GET smtp/v1/logs, read by the email log app
 ├── tests/
@@ -99,6 +106,7 @@ A provider is an array registered through the `smtp_providers` filter:
 - `configure` (callable): receives the `PHPMailer` instance and the resolved field values.
 - `rate_limits` (array, optional): default sending limits. See "Sending limits".
 - `send` (callable, optional): for HTTP API providers. Receives the `PHPMailer` instance, ready to send, and the resolved field values, delivers the email (with `wp_remote_request()`, using `$phpmailer->Timeout`) and returns `true` or a `WP_Error`. A provider needs `configure`, `send` or both.
+- `check` (callable, optional): for providers with `send`. Receives the resolved field values and a timeout in seconds, checks the credentials without sending an email or using a cached token, and returns `true` or a `WP_Error`.
 
 `Provider_Registry::get_all()` discards invalid providers. Providers without `send` only configure PHPMailer; they must not send mail themselves.
 
@@ -112,7 +120,14 @@ When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mai
 - `wp_smtp_mail()` adds a one-shot `smtp_connection_for_email` callback at `PHP_INT_MAX` around `wp_mail()`. `wp_smtp_get_connections()` describes the connections without credentials. Both live in `smtp.php`.
 - The log table has a `connection_id` column (schema version 2). It is empty for the default connection, so entries logged before connections existed stay correct, and for emails that were not delivered by a connection.
 - `Admin\Connections_Tab` adds the connection links and forms to the Settings tab (add, edit, delete; the ID comes from the name) (admin-post handlers with nonce and capability checks), and `Admin\Field_Renderer` renders a field for the default and the extra connections.
-- `wp smtp` commands only handle the default connection.
+- `wp smtp` commands only handle the default connection, except `wp smtp test`, which accepts `--connection=<id>`.
+
+### Connection test
+
+- `Connection_Test::run()` tests one connection for the Test tab and `wp smtp test --no-send`. It lets the provider configure its own PHPMailer and calls `smtpConnect()`, so the steps are the ones an email goes through. `Recording_SMTP` remembers the result of each step.
+- It never calls `wp_mail()`, so nothing is logged and no alert is sent. `phpmailer_init` does not run either: changes other plugins make there are not tested.
+- Providers with `send` are tested with `check`. Without it the status is `unsupported`, never `passed`.
+- `Connection_Test::redact()` removes the credentials from logs, replies and errors. `Test_Email` uses it too.
 
 ### Sending limits
 
@@ -157,14 +172,14 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - Only metadata is stored: recipient, Cc, Bcc, Reply-To, From, subject, status, error, provider, connection, content type, Message-ID and send time. **Never store headers.** The message body and the attachments are stored only when the Store email content and Store email attachments settings ask for them (see below).
 - Schema version 3 adds `content_status` (`stored`, `protected` or NULL) next to `message`, which `Logger` fills when Store email content asks for it. It also adds `cc`, `bcc`, `reply_to`, `from_address`, `content_type`, `message_id` and `duration_ms`, which `Logger` fills (`Log_Repository::DETAIL_COLUMNS`), `attachments`, which `Logger` fills when Store email attachments asks for it, and `headers` and `initiator`, which nothing fills yet (the repository does not accept them). The repository keeps `message`, `attachments` and `content_status` together: when the table lacks `message` or `content_status`, it saves none of them. Every new column is nullable and has no default, so older entries, and emails that never reached PHPMailer, stay empty. `maybe_upgrade()` saves the version only when every new column exists, because `dbDelta()` runs one `ALTER TABLE` per column and does not report a failed one; until then it retries every hour. The privacy lookup reads the address columns the table has, not the saved version, so an upgrade that is half done never skips a column that exists. `Log_Repository::insert()` falls back to the columns the table has, then to the basic columns, so a request that runs during the upgrade, or after a half done one, does not lose the entry.
 - `Delivery_Tracker::inspect()` (the last `phpmailer_init` callback) reads the Cc, Bcc, Reply-To and From addresses and the content type from PHPMailer, because `wp_mail_succeeded` and `wp_mail_failed` do not carry them, and starts a timer. `keep()` reads the Cc, Bcc and Reply-To again (PHPMailer queues addresses with an internationalized domain until it builds the email, and an email that failed earlier keeps what `inspect()` read), adds the Message-ID only when PHPMailer built a new one for this email (WordPress reuses one PHPMailer, so an email that fails before it is built would otherwise get the previous ID; it is PHPMailer's ID and not the one an API provider returns) and the milliseconds since `inspect()`. `get_mail_details()` returns them for `Logger`, and nested emails keep their own.
-- The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings and Test tabs warn when another plugin controls outgoing email.
+- The `provider` column holds the slug of the provider that delivered the email, `default` for the WordPress mailer, or `other` when another plugin delivered it (it replaced `wp_mail()`, short-circuited it with `pre_wp_mail`, or changed PHPMailer after the provider configured it). `Delivery_Tracker` decides which; the Settings, Test and Email log tabs warn when another plugin controls outgoing email.
 - Microsoft rotates refresh tokens: every exchange returns a new one and the old one expires after about 90 days. `Providers\Microsoft` stores the newest in `Credentials` under `microsoft_rotated_refresh_token_{md5 of client ID and configured token}` (not the tenant, so editing it keeps the token), so a new configured token (field or `SMTP_MICROSOFT_REFRESH_TOKEN`) starts over. The daily `smtp_microsoft_refresh_tokens` cron event renews the token of every Microsoft connection, fires `smtp_microsoft_token_refresh_failed` (which sends a failure alert) when Microsoft refuses one, and prunes stored tokens no connection uses; changes to `smtp_settings` and `smtp_connections` prune them too. `Credentials` writes re-read the option from the database, so a cached copy never puts back an old secret.
-- Entries older than the retention are deleted daily by the `smtp_purge_logs` cron event. `Log_Settings` is the only class that knows the retention: `SMTP_LOG_RETENTION_DAYS` constant (locks the field), then the value saved in the `smtp_log_settings` option from the Email log tab or `wp smtp settings set log_retention_days=N`, then 30. `0` keeps entries forever. The `smtp_log_retention_days` filter runs last. `Logger` and `Privacy` both read it from `Log_Settings`, so the privacy policy text stays in sync.
+- Entries older than the retention are deleted daily by the `smtp_purge_logs` cron event. `Log_Settings` is the only class that knows the retention: `SMTP_LOG_RETENTION_DAYS` constant (locks the field), then the value saved in the `smtp_log_settings` option from the Settings tab or `wp smtp settings set log_retention_days=N`, then 30. `0` keeps entries forever. The `smtp_log_retention_days` filter runs last. `Logger` and `Privacy` both read it from `Log_Settings`, so the privacy policy text stays in sync.
 - The View action of the log shows the row it already has (`src/log/log-details.jsx`), so a new stored field needs a DataViews field in `src/log/fields.js`. The REST list adds `hint` to failed entries with `Error_Hints::get_for_error()`. Connect failures store the same message for an unknown host and a closed port, and a rejected login stores no SMTP code.
-- Store email content (`Log_Settings`): `off` (default), `failed` or `all`. `SMTP_LOG_CONTENT` constant (locks the field), then the `content` key of `smtp_log_settings` from the Email log tab or `wp smtp settings set log_content=failed`, then `off`. A value that is not a mode means `off`. The body goes to the `message` column and `content_status` is `stored`. `Protected_Emails` finds emails with a login link (password reset, new user, multisite welcome, email change and privacy request confirmation) by the links in their body, and any link to `wp-login.php` counts. The multisite welcome emails can send a password without such a link, so it also remembers the password core passes to `update_welcome_email` and `update_welcome_user_email` and protects a body that contains it. Their body is never stored in any mode: `content_status` is `protected` ("content not stored"). The `smtp_log_store_content` filter can refuse other emails. The body is not returned by the REST API yet, and `get_items()` does not select it. Code that returns it must check `manage_options` for each item, because `smtp_log_capability` can let other roles read the log. The privacy export includes it, the eraser and the retention purge delete it with the entry, and the policy text says when it is stored.
+- Store email content (`Log_Settings`): `off` (default), `failed` or `all`. `SMTP_LOG_CONTENT` constant (locks the field), then the `content` key of `smtp_log_settings` from the Settings tab or `wp smtp settings set log_content=failed`, then `off`. A value that is not a mode means `off`. The body goes to the `message` column and `content_status` is `stored`. `Protected_Emails` finds emails with a login link (password reset, new user, multisite welcome, email change and privacy request confirmation) by the links in their body, and any link to `wp-login.php` counts. The multisite welcome emails can send a password without such a link, so it also remembers the password core passes to `update_welcome_email` and `update_welcome_user_email` and protects a body that contains it. Their body is never stored in any mode: `content_status` is `protected` ("content not stored"). The `smtp_log_store_content` filter can refuse other emails. The body is not returned by the REST API yet, and `get_items()` does not select it. Code that returns it must check `manage_options` for each item, because `smtp_log_capability` can let other roles read the log. The privacy export includes it, the eraser and the retention purge delete it with the entry, and the policy text says when it is stored.
 - Store email attachments (`Log_Settings`): the same modes, from `SMTP_LOG_ATTACHMENTS`, the `attachments` key of `smtp_log_settings` or `wp smtp settings set log_attachments=failed`. `get_attachments_mode()` never returns more than the content mode, and saving a lower content mode lowers the saved value too. Attachments are only stored for an email with `content_status` `stored`, so never for one with a login link. `Attachment_Store` copies the `attachments` and `embeds` that `wp_mail()` received (not what a `phpmailer_init` callback adds, which a resend adds again) to `uploads/smtp-attachments/`, and is the only class that knows the folder and the JSON of the column. Apache does not serve the folder (`.htaccess`), and each copy has a random name without an extension because other servers ignore that file. **Never show or return the random name (`file`).** A file that could not be copied has an empty `file`. `Log_Repository` deletes the copies with their entry (delete, clear, purge, erase), and right away when the entry could not be saved with them. Any new query that deletes entries must do the same. Uninstall removes the folder.
 - `Log_Actions` handles the delete requests of the Email log tab (row, bulk and Clear log) on `load-tools_page_smtp`. The DataViews delete action, bulk Delete and Clear log submit POST forms. Each request checks its nonce and `manage_options`, deletes with `Log_Repository::delete()` or `clear()` (batched, like the purge), and redirects with a `smtp_log_deleted` result that `Log_Actions::get_notice()` turns into a notice.
-- `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user meta, and it comes back when a newer email fails.
+- `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user option, per site on a network, and it comes back when a newer email fails.
 - `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by address (recipient, Cc, Bcc, Reply-To or From, see `Log_Repository::ADDRESS_COLUMNS`), and adds suggested text to the privacy policy guide. The export only shows the address of the requester in each field, never the other people on the email. For the administration email, and the From or Reply-To of a connection, only the recipient, Cc and Bcc are searched, as those are on most entries. Keep that text in sync with what the log stores.
 
 ### Alerts
@@ -249,7 +264,7 @@ npm run test-php -- --filter Settings_Tests::test_sanitize_is_idempotent
 
 - `tests/phpunit/tests/` — all PHPUnit test classes, one per class in `includes/` and named `<Class>_Tests` (for example `Settings_Tests`, `Admin/Admin_Page_Tests`). Files end in `_Tests.php`, which is what `phpunit.xml.dist` picks up.
 - `tests/phpunit/utils/` — shared helpers, as traits (`With_Log_Table`, `With_PHPMailer`), `Alerts\Fake_Channel`, an alert channel that records what it receives, and `Alerts\Fake_Http_Channel`, which exposes the request helpers of `Http_Channel`.
-- `tests/phpunit/utils/` — shared helpers, as traits (`With_Log_Table`, `With_PHPMailer`), and `wp-cli-stub.php`, a stand-in for WP-CLI, which is not loaded in the test stack.
+- `tests/phpunit/utils/` — shared helpers, as traits (`With_Log_Table`, `With_PHPMailer`, `With_SMTP_Server`, which starts `smtp-server.php` as a local SMTP server), and `wp-cli-stub.php`, a stand-in for WP-CLI, which is not loaded in the test stack.
 - `tests/phpunit/bootstrap.php` — loads the Composer autoloader and the WordPress test suite, and forces the plugin to be active.
 - Test classes extend `WP_UnitTestCase` and use `set_up()` / `tear_down()`.
 - The log table is created with `dbDelta()`, which the WordPress test suite turns into a temporary table. Call `create_log_table()` (from `With_Log_Table`) in `set_up()` for any test that sends mail or touches the log.
@@ -265,7 +280,7 @@ npm run test-php -- --filter Settings_Tests::test_sanitize_is_idempotent
   - `php-lint.yml` runs `composer lint` and `composer phpstan`.
   - `js-test.yml` runs the JavaScript lint, style lint and unit tests, and builds the email log app.
   - `build-plugin-zip.yml`, `plugin-check.yml` and `deploy.yml` run `npm run build`, because `assets/build/` ships with the plugin.
-- Both workflows must be green before merging. Configure them as required status checks in the branch protection rules of `trunk`.
+- All of these workflows must be green before merging. Configure them as required status checks in the branch protection rules of `trunk`.
 - Never skip, delete or weaken a test to make a change pass. Fix the code or discuss the test change in the pull request.
 
 ## Key Files

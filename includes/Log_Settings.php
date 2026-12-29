@@ -286,7 +286,7 @@ class Log_Settings {
 		 * Filters the number of days email log entries are kept.
 		 *
 		 * @since 1.2.0
-		 * @since 1.3.0 Receives the days set by the `SMTP_LOG_RETENTION_DAYS` constant or the Email log tab.
+		 * @since 1.3.0 Receives the days set by the `SMTP_LOG_RETENTION_DAYS` constant or the settings screen.
 		 *
 		 * @param int $days Number of days. Default 30. `0` or less keeps entries forever.
 		 */
@@ -316,6 +316,7 @@ class Log_Settings {
 	 * A value defined by the constant is never saved, so removing the constant brings back what was saved before.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Keeps the saved value when the field was not submitted.
 	 *
 	 * @param mixed $input Submitted value.
 	 * @return array Value to save.
@@ -323,6 +324,12 @@ class Log_Settings {
 	public function sanitize( $input ): array {
 		$saved = get_option( self::OPTION, array() );
 		$saved = is_array( $saved ) ? $saved : array();
+
+		// The option is part of the main settings form, and options.php passes null when the field is missing from it.
+		if ( null === $input ) {
+			return $saved;
+		}
+
 		$input = is_array( $input ) ? $input : array();
 
 		// A value defined by a constant keeps what was saved.
