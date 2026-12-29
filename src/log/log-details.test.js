@@ -33,15 +33,17 @@ function render( entry, showConnection = true ) {
 	);
 }
 
+const wrapped = ( value ) => `<span class="smtp-log-wrap">${ value }</span>`;
+
 describe( 'LogDetails', () => {
 	it( 'lists every field with its label and displayed value', () => {
 		const html = render( item );
 
 		[
 			[ 'Date', item.date_formatted ],
-			[ 'To', item.recipient ],
-			[ 'Subject', '&lt;b&gt;Hello&lt;/b&gt;' ],
-			[ 'Error', item.error ],
+			[ 'To', wrapped( item.recipient ) ],
+			[ 'Subject', wrapped( '&lt;b&gt;Hello&lt;/b&gt;' ) ],
+			[ 'Error', wrapped( item.error ) ],
 			[ 'Provider', item.provider_label ],
 			[ 'Connection', item.connection_label ],
 		].forEach( ( [ label, value ] ) => {
