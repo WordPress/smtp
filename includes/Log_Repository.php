@@ -207,6 +207,10 @@ class Log_Repository {
 	 *     Query arguments.
 	 *
 	 *     @type string $status   Optional. Status to filter by, or an empty string for all.
+	 *     @type string $after    Optional. GMT datetime. Entries at or after it.
+	 *     @type string $before   Optional. GMT datetime. Entries before it. Exclusive, so the
+	 *                            caller can pass the next local midnight for a whole day.
+	 *     @type string $provider Optional. Provider that delivered the email.
 	 *     @type string $search   Optional. Text to look for in the recipient, subject and error columns.
 	 *     @type string $orderby  Optional. Column to sort by: `created_at` or `status`. Default `created_at`.
 	 *     @type string $order    Optional. Sort direction: `asc` or `desc`. Default `desc`.
@@ -284,6 +288,51 @@ class Log_Repository {
 	}
 
 	/**
+	 * Counts the entries per status, ignoring the status filter of the query.
+	 *
+	 * The status tabs of the log still show how many entries the other filters match once a
+	 * status is selected, so the status itself is not part of the query.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $args Query arguments, see get_items(). `status` is ignored.
+	 * @return array{all: int, sent: int, failed: int} Number of entries per status.
+	 */
+	public function get_status_counts( array $args = array() ): array {
+		global $wpdb;
+
+		unset( $args['status'] );
+
+		list( $where, $values ) = $this->get_where( $args );
+		$table                  = $this->get_table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per filter.
+		$query = $values ? $wpdb->prepare( "SELECT status, COUNT(*) AS total FROM {$table}{$where} GROUP BY status", $values ) : "SELECT status, COUNT(*) AS total FROM {$table} GROUP BY status";
+
+		$rows   = $wpdb->get_results( $query, ARRAY_A );
+		$counts = array(
+			'all'    => 0,
+			'sent'   => 0,
+			'failed' => 0,
+		);
+
+		if ( ! is_array( $rows ) ) {
+			return $counts;
+		}
+
+		foreach ( $rows as $row ) {
+			$total          = (int) $row['total'];
+			$counts['all'] += $total;
+
+			if ( isset( $counts[ $row['status'] ] ) ) {
+				$counts[ $row['status'] ] = $total;
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
 	 * Returns the WHERE clause of a query, with the values for its placeholders.
 	 *
 	 * The search matches the text anywhere in the recipient, the subject and the error, so a
@@ -307,6 +356,22 @@ class Log_Repository {
 		if ( '' !== $status ) {
 			$conditions[] = 'status = %s';
 			$values[]     = $status;
+		}
+
+		if ( ! empty( $args['after'] ) ) {
+			$conditions[] = 'created_at >= %s';
+			$values[]     = $args['after'];
+		}
+
+		// The upper bound is exclusive, so a local day ends at its next midnight.
+		if ( ! empty( $args['before'] ) ) {
+			$conditions[] = 'created_at < %s';
+			$values[]     = $args['before'];
+		}
+
+		if ( ! empty( $args['provider'] ) ) {
+			$conditions[] = 'provider = %s';
+			$values[]     = $args['provider'];
 		}
 
 		if ( '' !== $search ) {
@@ -458,6 +523,22 @@ class Log_Repository {
 		}
 
 		return (int) $wpdb->get_var( 'SELECT SUM(total) FROM (' . implode( ' UNION ALL ', $selects ) . ') AS network_counts' );
+	}
+
+	/**
+	 * Returns the providers that appear in the log.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string[] Provider slugs, sorted alphabetically.
+	 */
+	public function get_providers(): array {
+		global $wpdb;
+
+		$table     = $this->get_table_name();
+		$providers = $wpdb->get_col( "SELECT DISTINCT provider FROM {$table} ORDER BY provider ASC" );
+
+		return is_array( $providers ) ? $providers : array();
 	}
 
 	/**

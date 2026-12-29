@@ -79,12 +79,12 @@ jobs:
             wp: WordPress/WordPress
           - php: '8.0'
             wp: latest
-          # Minimum supported WordPress version ("Requires at least: 6.3").
-          # WordPress 6.3 supports PHP up to 8.2.
+          # Minimum supported WordPress version ("Requires at least: 6.6").
+          # WordPress 6.6 supports PHP up to 8.2.
           - php: '7.4'
-            wp: WordPress/WordPress#6.3-branch
+            wp: WordPress/WordPress#6.6-branch
           - php: '8.2'
-            wp: WordPress/WordPress#6.3-branch
+            wp: WordPress/WordPress#6.6-branch
           # Collect code coverage in one job only.
           - php: '8.3'
             wp: latest
@@ -119,6 +119,10 @@ jobs:
 
       - name: npm install
         run: npm ci
+
+      # The email log tests need the built app, like the released plugin.
+      - name: Build the email log app
+        run: npm run build
 
       # Docker image pulls fail now and then; retry instead of failing the job.
       - name: Start WordPress

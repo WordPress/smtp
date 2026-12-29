@@ -3,7 +3,7 @@
 Contributors:      wordpressdotorg
 Tested up to:      7.2
 Stable tag:        1.3.0
-Requires at least: 6.3
+Requires at least: 6.6
 Requires PHP:      7.4
 License:           GPLv2 or later
 License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -173,16 +173,20 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 = 1.4.0 =
 
 * Multisite: super admins see the email log of every site in one place, under Settings > SMTP Log in the network admin. The plugin must be active in the network admin: network activated, or activated on the main site. The first 100 active sites with a log (by ID) are listed, and a notice tells when there are more.
+* Email log: the table is built with DataViews.
 * Email log: search the log by recipient, subject or error.
 * Email log: sort entries by date or status.
+* Email log: the tab now warns when another plugin delivers your email, like the Settings and Test tabs.
 * The number of days email log entries are kept is now set in the Settings tab. The Email log tab shows the current value.
+* WordPress 6.6 is now required.
 * Brevo and SendLayer: an email with only CC or BCC recipients is no longer refused. The From address is used as the To recipient.
 * Brevo: an error message from the API is now cleaned of HTML and cut to 200 characters, like SendLayer errors.
 * Microsoft 365: error hints for login errors, and a settings notice when Generic SMTP uses a Microsoft 365 host.
-* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array.
+* Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array. The `GET smtp/v1/logs` endpoint takes `search`, `orderby` and `order`.
 * Test connection button in the Test tab, and `wp smtp test --no-send`: check a connection without sending an email. SMTP connections show each step and which one fails. Google and Microsoft connections check that an access token is issued.
 * WP-CLI: test another connection with `wp smtp test --connection=<id>`.
 * Developers can add a `check` callback to a provider that sends through an API, so its connection can be tested without an email.
+* Email log: filter entries by date range and provider. Only the providers that appear in the log are offered.
 
 = 1.3.0 =
 

@@ -44,11 +44,25 @@ jobs:
         with:
           composer-options: '--prefer-dist --no-dev'
 
+      - name: Setup Node.js (.nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      # assets/build is part of the release, so it must exist before the copy.
+      - name: Build the email log app
+        run: npm run build
+
       # The zip contains one "smtp" folder, so WordPress installs it under its real slug.
       - name: Build the plugin zip
         run: |
           mkdir -p build/smtp
           rsync -a --exclude-from=.distignore ./ build/smtp/
+          test -f build/smtp/assets/build/index.js
           (cd build && zip -qr ../smtp.zip smtp)
           unzip -l smtp.zip | tail -n 1
 
