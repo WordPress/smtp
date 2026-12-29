@@ -29,6 +29,7 @@ const config = {
 	restPath: '/smtp/v1/logs',
 	perPage: 20,
 	showConnection: true,
+	canDelete: true,
 };
 
 const page = {
