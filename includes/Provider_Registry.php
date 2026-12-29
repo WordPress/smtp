@@ -30,6 +30,9 @@ namespace WordPress\SMTP;
  *   `wp_remote_request()` and `$phpmailer->Timeout` as timeout. Returns true, or a `WP_Error` on failure.
  *   It must never call `wp_mail()`. Declare API keys as `password` fields: their values are redacted
  *   from error messages.
+ * - `check` (callable): Optional, for providers with `send`. Checks the credentials without sending an email,
+ *   for the connection test. Receives the resolved field values and the timeout in seconds. Returns true, or
+ *   a `WP_Error` on failure. Without it, the provider can only be tested with a test email.
  * - `rate_limits` (array): Optional default sending limits, see {@see Rate_Limits}. For example
  *   `array( 'per_second' => 2, 'per_minute' => 60 )`.
  *
@@ -87,6 +90,7 @@ class Provider_Registry {
 			}
 			$provider['configure'] = $provider['configure'] ?? null;
 			$provider['send']      = $provider['send'] ?? null;
+			$provider['check']     = isset( $provider['check'] ) && is_callable( $provider['check'] ) ? $provider['check'] : null;
 			if ( ( null !== $provider['configure'] && ! is_callable( $provider['configure'] ) )
 				|| ( null !== $provider['send'] && ! is_callable( $provider['send'] ) )
 				|| ( null === $provider['configure'] && null === $provider['send'] ) ) {

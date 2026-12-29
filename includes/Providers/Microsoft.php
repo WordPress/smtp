@@ -178,6 +178,7 @@ class Microsoft {
 				),
 			),
 			'send'        => array( $this, 'send' ),
+			'check'       => array( $this, 'check' ),
 			// Microsoft throttles per mailbox (30 messages per minute, 10,000 per day), not per application.
 			'rate_limits' => array(),
 		);
@@ -264,6 +265,23 @@ class Microsoft {
 		$tenant = trim( (string) ( $values['microsoft_tenant'] ?? '' ) );
 
 		return '' === $tenant ? self::DEFAULT_TENANT : $tenant;
+	}
+
+	/**
+	 * Checks that Microsoft still issues an access token.
+	 *
+	 * Skips the cached token, which keeps working for a while after the access was removed.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $values  Resolved field values.
+	 * @param int   $timeout Request timeout in seconds.
+	 * @return true|\WP_Error True when it does.
+	 */
+	public function check( array $values, int $timeout ) {
+		$token = $this->get_access_token( $values, $timeout, true );
+
+		return is_wp_error( $token ) ? $token : true;
 	}
 
 	/**
