@@ -35,12 +35,23 @@ class Fake_DNS_Check extends DNS_Check {
 	 */
 	public $lookups = array();
 
+	/**
+	 * Seconds that each lookup takes.
+	 *
+	 * @var int
+	 */
+	public $seconds = 0;
+
 	public function __construct( array $records = array() ) {
 		$this->records = $records;
 	}
 
 	protected function is_available(): bool {
 		return $this->available;
+	}
+
+	protected function get_time(): float {
+		return 1000.0 + $this->seconds * count( $this->lookups );
 	}
 
 	protected function query( string $name, string $type ): ?array {

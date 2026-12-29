@@ -403,6 +403,70 @@ class DNS_Check_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'default@example.net', DNS_Check::get_from_email( $connections->get_settings( 'shop' ) ) );
 	}
 
+	public function test_the_real_lookup_asks_for_the_full_name_and_the_right_type() {
+		Fake_DNS_Function::$answer  = array();
+		Fake_DNS_Function::$warning = '';
+		Fake_DNS_Function::$calls   = array();
+
+		( new DNS_Check() )->run( 'info@example.com', 'mail' );
+
+		// The final dot keeps the search domain of the server out.
+		$this->assertContains( array( 'mail._domainkey.example.com.', DNS_TXT ), Fake_DNS_Function::$calls );
+		$this->assertContains( array( 'mail._domainkey.example.com.', DNS_CNAME ), Fake_DNS_Function::$calls );
+	}
+
+	public function test_no_new_lookup_starts_after_the_time_limit() {
+		$dns          = new Fake_DNS_Check( array( 'TXT example.com' => null ) );
+		$dns->seconds = DNS_Check::TIME_LIMIT;
+		$results      = $dns->run( 'shop@example.com', 'mail' );
+
+		$this->assertSame( array( 'TXT example.com' ), $dns->lookups );
+		$this->assertSame( array_fill( 0, 3, DNS_Check::UNKNOWN ), wp_list_pluck( $results, 'status' ) );
+	}
+
+	public function test_a_quick_failure_does_not_stop_the_other_checks() {
+		$results = $this->run_check(
+			array(
+				'TXT example.com'        => null,
+				'TXT _dmarc.example.com' => array( 'v=DMARC1; p=none' ),
+			)
+		);
+
+		$this->assertSame( DNS_Check::UNKNOWN, $results['spf']['status'] );
+		$this->assertSame( DNS_Check::FOUND, $results['dmarc']['status'] );
+	}
+
+	public function test_every_run_has_its_own_time_limit() {
+		$dns          = new Fake_DNS_Check( array( 'TXT example.com' => array( 'v=spf1 ~all' ) ) );
+		$dns->seconds = DNS_Check::TIME_LIMIT;
+
+		$dns->run( 'shop@example.com' );
+		$this->assertSame( DNS_Check::FOUND, $dns->run( 'shop@example.com' )[0]['status'] );
+	}
+
+	/**
+	 * @dataProvider data_dkim_case
+	 */
+	public function test_dkim_tags_are_case_sensitive( string $record, string $status ) {
+		$results = $this->run_check( array( 'TXT mail._domainkey.example.com' => array( $record ) ), 'mail' );
+
+		$this->assertSame( $status, $results['dkim']['status'] );
+	}
+
+	public function data_dkim_case(): array {
+		return array(
+			'version in lower case' => array( 'v=dkim1; p=MIGf', DNS_Check::MISSING ),
+			'key tag in upper case' => array( 'v=DKIM1; P=MIGf', DNS_Check::MISSING ),
+			'wildcard DMARC record' => array( 'V=DMARC1; p=none', DNS_Check::MISSING ),
+		);
+	}
+
+	public function test_the_dkim_result_names_the_host() {
+		$results = $this->run_check( array( 'TXT mail._domainkey.example.com' => array( 'p=MIGf' ) ), 'mail._domainkey.example.org' );
+
+		$this->assertStringContainsString( 'mail._domainkey.example.com', $results['dkim']['message'] );
+	}
+
 	/**
 	 * @dataProvider data_real_lookups
 	 */

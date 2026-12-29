@@ -129,7 +129,7 @@ class DNS_Check_Form_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'v=spf1 ~all', $html );
 		$this->assertStringContainsString( '<code>v=spf1 ~all</code>', $html );
 		$this->assertStringNotContainsString( 'MIGf', $html );
-		$this->assertStringNotContainsString( 'mail._domainkey.example.com', $html );
+		$this->assertStringContainsString( 'published at mail._domainkey.example.com', $html );
 		$this->assertStringContainsString( 'TXT record named _dmarc.example.com', $html );
 		$this->assertStringContainsString( 'value="mail"', $html );
 		$this->assertStringContainsString( 'Missing', $html );
@@ -165,6 +165,21 @@ class DNS_Check_Form_Tests extends WP_UnitTestCase {
 
 		$this->assertContains( 'TXT example.org', $this->dns_check->lookups );
 		$this->assertStringContainsString( 'Results for example.org', $this->render() );
+	}
+
+	public function test_an_incomplete_connection_says_that_the_default_one_is_used() {
+		$this->store_connection();
+		$this->request_as( 'administrator' );
+		$_POST['connection'] = 'shop';
+		$this->run_handler();
+		$this->assertStringNotContainsString( 'This connection is not complete', $this->render() );
+
+		Connections::store_settings( 'shop', array( 'from_email' => 'shop@example.org' ) );
+		$this->run_handler();
+
+		$output = $this->render();
+		$this->assertStringContainsString( 'This connection is not complete', $output );
+		$this->assertStringContainsString( 'Results for example.com', $output );
 	}
 
 	public function test_an_unknown_connection_checks_the_default_one() {

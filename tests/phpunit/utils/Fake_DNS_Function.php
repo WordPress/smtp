@@ -25,6 +25,13 @@ class Fake_DNS_Function {
 	 * @var string
 	 */
 	public static $warning = '';
+
+	/**
+	 * Arguments of the calls.
+	 *
+	 * @var array[]
+	 */
+	public static $calls = array();
 }
 
 require_once __DIR__ . '/dns-get-record-stub.php';

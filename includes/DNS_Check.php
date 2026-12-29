@@ -55,6 +55,24 @@ class DNS_Check {
 	const MAX_CNAME_HOPS = 5;
 
 	/**
+	 * Seconds after which no new lookup starts.
+	 *
+	 * PHP can not stop a lookup that has started. With a DNS server that does not answer, one lookup
+	 * takes 10 to 20 seconds, so the whole check still ends before most servers stop the request.
+	 *
+	 * @since 1.4.0
+	 */
+	const TIME_LIMIT = 5;
+
+	/**
+	 * Time when the check started, in seconds.
+	 *
+	 * @since 1.4.0
+	 * @var float
+	 */
+	private $started = 0.0;
+
+	/**
 	 * Checks the records for a From address.
 	 *
 	 * @since 1.4.0
@@ -95,6 +113,8 @@ class DNS_Check {
 			return new WP_Error( 'smtp_dns_unavailable', __( 'This server can not look up DNS records, because the PHP function dns_get_record() is not available.', 'smtp' ) );
 		}
 
+		$this->started = $this->get_time();
+
 		return array(
 			$this->check_spf( $domain ),
 			$this->check_dkim( $domain, $dkim_selector ),
@@ -116,6 +136,9 @@ class DNS_Check {
 
 	/**
 	 * Returns the From address a connection sends with when an email does not set its own.
+	 *
+	 * For an extra connection this is its From email setting. When another plugin sets an address with
+	 * the `wp_mail_from` filter, and the connection does not force its own, the email uses that one instead.
 	 *
 	 * @since 1.4.0
 	 *
@@ -164,6 +187,30 @@ class DNS_Check {
 	 */
 	protected function is_available(): bool {
 		return function_exists( 'dns_get_record' );
+	}
+
+	/**
+	 * Returns the current time.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return float Time in seconds.
+	 */
+	protected function get_time(): float {
+		return microtime( true );
+	}
+
+	/**
+	 * Runs one DNS query, unless the check already takes too long.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $name Host name.
+	 * @param string $type `TXT` or `CNAME`.
+	 * @return string[]|null Record values, an empty array when there are none, or null when the record could not be looked up.
+	 */
+	private function lookup( string $name, string $type ): ?array {
+		return $this->get_time() - $this->started < self::TIME_LIMIT ? $this->query( $name, $type ) : null;
 	}
 
 	/**
@@ -222,7 +269,7 @@ class DNS_Check {
 					? __( 'The domain has no SPF record, which lists the servers that may send its email.', 'smtp' )
 					/* translators: 1: subdomain, 2: parent domain */
 					: sprintf( __( '%1$s has no SPF record. The record of %2$s does not cover it, because a subdomain needs its own SPF record.', 'smtp' ), $domain, $parent ),
-				__( 'Publish the SPF record that your email service shows in its domain settings. If it does not show one, it probably uses its own domain for SPF, and you do not need this record.', 'smtp' )
+				__( 'Publish the SPF record that your email service shows in its domain settings. If it does not show one, ask whether it uses its own domain for SPF. Only then can you leave this record out.', 'smtp' )
 			);
 		}
 
@@ -261,8 +308,8 @@ class DNS_Check {
 
 		$name = $selector . '._domainkey.' . $domain;
 
-		// A wildcard TXT record can answer with a DMARC record, which has a p tag too.
-		$records = $this->get_records( $name, '/^(?!\s*v\s*=(?!\s*DKIM1\s*(;|$))).*?(^|;)\s*p\s*=/is' );
+		// Tags are case-sensitive. A wildcard TXT record can answer with a DMARC record, which has a p tag too.
+		$records = $this->get_records( $name, '/^(?!\s*[vV]\s*=(?!\s*DKIM1\s*(;|$))).*?(^|;)\s*p\s*=/s' );
 
 		if ( null === $records ) {
 			return $this->get_failed_result( 'dkim', $name );
@@ -281,8 +328,9 @@ class DNS_Check {
 
 		foreach ( $records as $record ) {
 			// An empty key means that it was revoked.
-			if ( preg_match( '/(^|;)\s*p\s*=\s*[^\s;]/i', $record ) ) {
-				return self::get_result( 'dkim', $name, self::FOUND, __( 'A DKIM key is published for this selector.', 'smtp' ) );
+			if ( preg_match( '/(^|;)\s*p\s*=\s*[^\s;]/', $record ) ) {
+				/* translators: %s: DNS name */
+				return self::get_result( 'dkim', $name, self::FOUND, sprintf( __( 'A DKIM key is published at %s.', 'smtp' ), $name ) );
 			}
 		}
 
@@ -390,10 +438,10 @@ class DNS_Check {
 	 * @return string[]|null Records, an empty array when there are none, or null when the lookup failed.
 	 */
 	private function get_records( string $name, string $pattern ): ?array {
-		$records = $this->query( $name, 'TXT' );
+		$records = $this->lookup( $name, 'TXT' );
 
 		for ( $hop = 0; array() === $records && $hop < self::MAX_CNAME_HOPS; $hop++ ) {
-			$targets = $this->query( $name, 'CNAME' );
+			$targets = $this->lookup( $name, 'CNAME' );
 			if ( null === $targets ) {
 				return null;
 			}
@@ -402,7 +450,7 @@ class DNS_Check {
 			}
 
 			$name    = rtrim( $targets[0], '.' );
-			$records = $this->query( $name, 'TXT' );
+			$records = $this->lookup( $name, 'TXT' );
 		}
 
 		if ( null === $records ) {
@@ -476,7 +524,7 @@ class DNS_Check {
 			$name,
 			self::UNKNOWN,
 			/* translators: %s: DNS name */
-			sprintf( __( 'The DNS lookup of %s failed, so this record could not be checked.', 'smtp' ), $name ),
+			sprintf( __( 'The DNS lookup of %s failed or took too long, so this record could not be checked.', 'smtp' ), $name ),
 			__( 'Try again in a few minutes.', 'smtp' )
 		);
 	}

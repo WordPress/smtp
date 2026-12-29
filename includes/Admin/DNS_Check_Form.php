@@ -88,6 +88,7 @@ class DNS_Check_Form {
 				'connection' => $connection,
 				'selector'   => $selector,
 				'from'       => $from,
+				'fallback'   => Connections::DEFAULT_ID !== $connection && $settings && ! $settings->is_configured(),
 				'error'      => is_wp_error( $results ) ? $results->get_error_message() : '',
 				'results'    => is_wp_error( $results ) ? array() : $results,
 			),
@@ -165,6 +166,14 @@ class DNS_Check_Form {
 	 * @param array $last Stored results of the last check.
 	 */
 	private function render_results( array $last ) {
+		if ( ! empty( $last['fallback'] ) ) {
+			?>
+			<div class="notice notice-warning inline">
+				<p><?php esc_html_e( 'This connection is not complete, so its email is sent through the default connection. The results are for the From address of the default connection.', 'smtp' ); ?></p>
+			</div>
+			<?php
+		}
+
 		if ( '' !== $last['error'] ) {
 			?>
 			<div class="notice notice-error inline">
