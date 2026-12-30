@@ -12,6 +12,7 @@ use WordPress\SMTP\Admin\Alerts_Tab;
 use WordPress\SMTP\Admin\Connections_Tab;
 use WordPress\SMTP\Admin\Failure_Notice;
 use WordPress\SMTP\Admin\Log_Actions;
+use WordPress\SMTP\Admin\Network_Log_Page;
 use WordPress\SMTP\Admin\Pause_Notice;
 use WordPress\SMTP\Admin\Test_Email;
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
@@ -113,7 +114,7 @@ class Plugin_Main {
 			$admin = new Admin_Page( $settings, $registry, $repository, $this->main_file, $tracker, $alerts_tab, $connections_tab, $log_settings, $pause );
 			$admin->add_hooks();
 
-			$test_email = new Test_Email( $settings, $tracker, $connections, $pause );
+			$test_email = new Test_Email( $settings, $tracker, $connections, new Connection_Test( $settings, $registry, $connections ), $pause );
 			$test_email->add_hooks();
 
 			$log_actions = new Log_Actions( $repository );
@@ -124,10 +125,14 @@ class Plugin_Main {
 
 			$pause_notice = new Pause_Notice( $pause, $tracker );
 			$pause_notice->add_hooks();
+
+			if ( is_multisite() ) {
+				( new Network_Log_Page( $repository, $registry ) )->add_hooks();
+			}
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			$this->register_cli_commands( $settings, $registry, $tracker, $log_settings, $pause );
+			$this->register_cli_commands( $settings, $registry, $tracker, $log_settings, $connections, $pause );
 		}
 	}
 
@@ -135,19 +140,21 @@ class Plugin_Main {
 	 * Registers the WP-CLI commands.
 	 *
 	 * @since 1.2.0
-	 * @since 1.4.0 Added the `$pause` parameter.
+	 * @since 1.4.0 Added the `$connections` and `$pause` parameters.
 	 *
 	 * @param Settings          $settings Settings.
 	 * @param Provider_Registry $registry Provider registry.
 	 * @param Delivery_Tracker  $tracker  Delivery tracker.
 	 * @param Log_Settings|null $log_settings Optional. Log settings. Default the stored settings.
+	 * @param Connections|null  $connections  Optional. Connections. Default null, which only tests the default connection.
 	 * @param Pause|null        $pause        Optional. Pause setting. Default the stored setting.
 	 */
-	public function register_cli_commands( Settings $settings, Provider_Registry $registry, Delivery_Tracker $tracker, ?Log_Settings $log_settings = null, ?Pause $pause = null ) {
-		$log_settings = $log_settings ?? new Log_Settings();
-		$pause        = $pause ?? new Pause();
+	public function register_cli_commands( Settings $settings, Provider_Registry $registry, Delivery_Tracker $tracker, ?Log_Settings $log_settings = null, ?Connections $connections = null, ?Pause $pause = null ) {
+		$log_settings    = $log_settings ?? new Log_Settings();
+		$pause           = $pause ?? new Pause();
+		$connection_test = new Connection_Test( $settings, $registry, $connections );
 
-		\WP_CLI::add_command( 'smtp', new Command( $settings, new Test_Email( $settings, $tracker, null, $pause ), $log_settings, $pause ) );
+		\WP_CLI::add_command( 'smtp', new Command( $settings, new Test_Email( $settings, $tracker, $connections, $connection_test, $pause ), $log_settings, $connection_test, $pause ) );
 		\WP_CLI::add_command( 'smtp settings', new Settings_Command( $settings, $registry, null, $log_settings, $pause ) );
 	}
 
