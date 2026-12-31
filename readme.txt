@@ -182,6 +182,7 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 * Developers: `Log_Repository::get_items()` and `count()` now take an `$args` array.
 * Test connection button in the Test tab, and `wp smtp test --no-send`: check a connection without sending an email. SMTP connections show each step and which one fails. Google and Microsoft connections check that an access token is issued.
 * WP-CLI: test another connection with `wp smtp test --connection=<id>`.
+* From email and Reply-To: an address that is not valid is no longer saved as a different address. The saved address is kept and an error is shown. A domain with special characters, such as an umlaut, is saved in its `xn--` form when the server has the PHP extension intl.
 * Developers can add a `check` callback to a provider that sends through an API, so its connection can be tested without an email.
 
 = 1.3.0 =
