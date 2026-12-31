@@ -7,7 +7,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 **SMTP** is a minimal, community-maintained WordPress plugin that sends the emails of a site through an SMTP server. It is designed to follow WordPress.org canonical plugin conventions (slug and text domain `smtp`, owned by `wordpressdotorg`).
 
 - Settings under _Tools > SMTP_: provider, host, port, encryption, authentication, From email and name (each can be forced), Return-Path and Reply-To.
-- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`, `SMTP_LOG_RETENTION_DAYS`, `SMTP_PAUSE_SENDING`). A constant overrides the saved value and locks the field.
+- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_AUTH`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`, `SMTP_LOG_RETENTION_DAYS`, `SMTP_PAUSE_SENDING`). A constant overrides the saved value and locks the field.
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - On multisite, a read-only network log (Settings > SMTP Log in the network admin, `manage_network_options`) lists the log of every site. It reads each site's table with one `UNION ALL` query (`Log_Repository::get_network_*`): each site returns only its newest entries to sort, and its own count (the counts still walk the index of every log). The text columns are converted to `utf8mb4`, so sites whose tables use different collations can be combined. It reads the sites that have a table with one `SHOW TABLES`, keeps the active sites of the current network, and `Network_Log_List_Table` shows the first 100 of them by ID (`Log_Repository::NETWORK_SITE_LIMIT`), with a notice when there are more. A `?site=` ID only narrows that list, so it can not reach another network or an archived, deleted or spam site. `Network_Log_List_Table` overrides every delete control of `Log_List_Table`: the delete handler only knows the current site.
@@ -61,6 +61,7 @@ smtp/
 │   │   └── Teams_Channel.php          # Microsoft Teams Workflows webhook channel, Adaptive Card
 │   ├── Connection_Test.php   # Tests a connection without an email, and redacts connection logs
 │   ├── Recording_SMTP.php    # PHPMailer SMTP client that remembers the result of each step
+│   ├── Site_Health.php       # Site Health status tests, SMTP section of the Info tab, REST route of the server test
 │   ├── Error_Hints.php       # Explains failed sends, based on the connection log
 │   ├── CLI/                  # WP-CLI commands, registered only when WP_CLI is defined
 │   │   ├── Command.php       # wp smtp status, wp smtp test
@@ -139,7 +140,7 @@ When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mai
 
 ### Settings and credentials
 
-- A field value resolves in this order: constant, secret (for `password` fields) or saved option, field default. See `Settings::resolve()`.
+- A field value resolves in this order: constant, secret (for `password` fields) or saved option, field default. See `Settings::resolve()`. The constant of a `select` field is matched to an option ignoring case, and an unknown value gives the default of the field.
 - Options: `smtp_settings` (everything except secrets) and `smtp_credentials` (secrets, not autoloaded).
 - **Never read or write secrets outside `Credentials`.** WordPress 7.2 is expected to add a credentials encryption API, and `Credentials` is the single place that will change.
 - **Never print a saved secret into HTML.** Password fields render with an empty value: a background of dots (hidden from screen readers) and the description say when one is saved, and an empty submission keeps the current secret.
@@ -179,6 +180,13 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - `Failure_Notice` shows users with `manage_options` how many emails failed in the last 24 hours, on every admin screen except Tools > SMTP. Dismissing it stores the time in the `smtp_failures_dismissed` user option, per site on a network, and it comes back when a newer email fails.
 - `Privacy` registers a personal data exporter and eraser (key `smtp`) that find entries by recipient address, and adds suggested text to the privacy policy guide. Keep that text in sync with what the log stores.
 
+### Site Health
+
+- `Site_Health` adds four direct tests (default connection not configured, failed emails in the last 24 hours, another plugin controls outgoing email, Generic SMTP with a Microsoft 365 server) and one asynchronous test per configured SMTP connection, which only opens the port of the server. It is registered outside `is_admin()`, since Site Health also runs the tests on a cron event.
+- The host, port, encryption and authentication are read from a PHPMailer instance configured by the provider, because some providers set the host in code. A `configure` callback therefore also runs without an email, so it must not send, count or print anything. Providers with `send` have no server to test.
+- The REST route `smtp/v1/site-health/connection` needs `view_site_health_checks` and takes a connection ID. **Never let it take a host**: it would allow scanning other servers.
+- The Info section picks its values one by one. **Never add usernames, passwords, tokens or webhook URLs to it.**
+
 ### Alerts
 
 - A channel implements `Alerts\Alert_Channel` and is registered through the `smtp_alert_channels` filter. Channels only format and deliver an `Alert`; the dispatcher decides when.
@@ -188,14 +196,15 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - Channels read the texts of an alert from `Alerts\Alert_Message` and only add their own markup and escaping. The title has a `%s` placeholder for the site.
 - `Privacy::get_policy_text()` names the enabled and configured channel with its `get_label()`.
 - **A channel must never use `wp_mail()`**: alerts exist because email may be broken. A static guard in `Alert_Dispatcher` stops a failure raised while dispatching from triggering another alert.
-- Options: `smtp_alert_settings` (`channels`: the non-secret fields of every channel, with its `enabled` switch, `'1'` or `'0'`; each channel that is switched on and configured receives the alert. The `channel` key of 1.2.0, a single selected channel ID, still counts as that channel's switch until the settings are saved again) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert_{channel}_{field}`.
+- Options: `smtp_alert_settings` (`channels`: the non-secret fields of every channel, with its `enabled` switch, `'1'` or `'0'`; each channel that is switched on and configured receives the alert. The `channel` key of 1.2.0, a single selected channel ID, still counts as that channel's switch until the settings are saved again) and `smtp_alert_state` (per channel: last sent, throttled count, last delivery error), both removed on uninstall. Values of `password` channel fields go to `Credentials` under `alert:{channel}:{field}`; secrets saved under the old `alert_{channel}_{field}` key are moved when first used.
 - A channel field can name a `constant` (Slack: `SMTP_SLACK_WEBHOOK_URL`, WhatsApp: `SMTP_WHATSAPP_ACCESS_TOKEN`, Twilio: `SMTP_TWILIO_SECRET`, Discord: `SMTP_DISCORD_WEBHOOK_URL`, Telegram: `SMTP_TELEGRAM_BOT_TOKEN`, Webhook: `SMTP_WEBHOOK_URL`, Microsoft Teams: `SMTP_TEAMS_WEBHOOK_URL`). `Alert_Settings::is_locked()` and `get_channel_values()` handle it: a defined constant wins, the field is disabled and never saved. Constants skip `sanitize_settings()`, so `is_configured()` must validate the value. A constant does not switch the channel on.
-- Alerts are throttled per channel (15 minutes by default); failures in between are reported in the next alert.
+- Alerts are throttled per channel (15 minutes by default); failures in between are reported in the next alert, and so are the failures of an alert that could not be delivered. A channel with several recipients sets `partial` to true in the data of its `WP_Error` when some of them received the alert, so those are not counted twice.
 - Alert messages contain the same metadata as the log (error, recipients, subject), never the body.
 
 ### Hooks provided
 
 - `smtp_providers` (filter): add or modify providers.
+- `smtp_error_hints` (filter): add, replace or remove the rules (`id`, `regex`, `hint`) that explain a failed email. They are checked in order on the connection log and the first match wins, so specific rules go before general ones.
 - `smtp_log_enabled` (filter): return `false` to skip logging an email. Receives the mail data and the status (`sent`, `failed` or `paused`).
 - `smtp_log_retention_days` (filter): days to keep log entries. Receives the days from the constant, the saved setting or the default `30`, and runs last; `0` or less disables the purge.
 - `smtp_failure_notice_period` (filter): seconds the recent failures admin notice looks back. Default one day.
