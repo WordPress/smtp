@@ -56,7 +56,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		);
 
 		if ( $configured ) {
-			( new Credentials() )->set( 'alert_fake_token', 'secret-token' );
+			( new Credentials() )->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'secret-token' );
 		}
 	}
 
@@ -413,8 +413,8 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 				),
 			)
 		);
-		( new Credentials() )->set( 'alert_fake_token', 'secret-token' );
-		( new Credentials() )->set( 'alert_other_token', 'other-token' );
+		( new Credentials() )->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'secret-token' );
+		( new Credentials() )->set( Alert_Settings::get_secret_key( 'other', 'token' ), 'other-token' );
 
 		return $other;
 	}
