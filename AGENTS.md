@@ -7,7 +7,7 @@ This file provides context for AI coding agents (Claude Code, OpenAI Codex, Gemi
 **SMTP** is a minimal, community-maintained WordPress plugin that sends the emails of a site through an SMTP server. It is designed to follow WordPress.org canonical plugin conventions (slug and text domain `smtp`, owned by `wordpressdotorg`).
 
 - Settings under _Tools > SMTP_: provider, host, port, encryption, authentication, From email and name (each can be forced), Return-Path and Reply-To.
-- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_AUTH`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`, `SMTP_LOG_RETENTION_DAYS`). A constant overrides the saved value and locks the field.
+- Credentials can be defined as constants in `wp-config.php` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_AUTH`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_FORCE_FROM_EMAIL`, `SMTP_FORCE_FROM_NAME`, `SMTP_RETURN_PATH`, `SMTP_REPLY_TO`, `SMTP_FORCE_REPLY_TO`, `SMTP_REPLY_TO_SENDER`, `SMTP_LOG_RETENTION_DAYS`, `SMTP_PAUSE_SENDING`). A constant overrides the saved value and locks the field.
 - Extensible through the `smtp_providers` filter. Generic SMTP is registered through the same filter.
 - Metadata-only email log (no message body, no attachments) with automatic retention.
 - On multisite, a read-only network log (Settings > SMTP Log in the network admin, `manage_network_options`) lists the log of every site. It reads each site's table with one `UNION ALL` query (`Log_Repository::get_network_*`): each site returns only its newest entries to sort, and its own count (the counts still walk the index of every log). The text columns are converted to `utf8mb4`, so sites whose tables use different collations can be combined. It reads the sites that have a table with one `SHOW TABLES`, keeps the active sites of the current network, and `Network_Log_List_Table` shows the first 100 of them by ID (`Log_Repository::NETWORK_SITE_LIMIT`), with a notice when there are more. A `?site=` ID only narrows that list, so it can not reach another network or an archived, deleted or spam site. `Network_Log_List_Table` overrides every delete control of `Log_List_Table`: the delete handler only knows the current site.
@@ -41,6 +41,7 @@ smtp/
 │   ├── Delivery_Tracker.php  # Detects when another plugin delivers the email instead of this one
 │   ├── Log_Repository.php    # Log table schema (dbDelta) and queries
 │   ├── Log_Settings.php      # Days to keep log entries: constant > saved value (smtp_log_settings) > 30, then the smtp_log_retention_days filter
+│   ├── Pause.php             # Pauses all outgoing email: constant > saved value (smtp_pause_sending) > off
 │   ├── Logger.php            # wp_mail_succeeded / wp_mail_failed listeners and retention purge
 │   ├── Privacy.php           # Personal data exporter and eraser for the log, privacy policy text
 │   ├── Alerts/               # Failure alerts sent outside of email
@@ -74,6 +75,7 @@ smtp/
 │       ├── Network_Log_List_Table.php # Log of every site, network admin
 │       ├── Network_Log_Page.php # Settings > SMTP Log in the network admin
 │       ├── Failure_Notice.php # Admin notice about recently failed emails, dismissible per user
+│       ├── Pause_Notice.php  # Admin notice while all outgoing email is paused, can not be dismissed
 │       ├── Log_Actions.php   # Delete row action, bulk Delete and Clear log of the Email log tab
 │       └── Test_Email.php    # admin-post handler for the test email
 ├── tests/
@@ -123,6 +125,12 @@ When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mai
 - It never calls `wp_mail()`, so nothing is logged and no alert is sent. `phpmailer_init` does not run either: changes other plugins make there are not tested.
 - Providers with `send` are tested with `check`. Without it the status is `unsupported`, never `passed`.
 - `Connection_Test::redact()` removes the credentials from logs, replies and errors. `Test_Email` uses it too.
+
+### Pause
+
+- `Pause` stops every email of the site, whichever connection it uses: the `SMTP_PAUSE_SENDING` constant (locks the field), then the `smtp_pause_sending` option saved from the Settings tab or `wp smtp settings set pause_sending=yes`, then off. A constant that is not a recognized boolean pauses sending.
+- It short-circuits `wp_mail()` with `pre_wp_mail` and returns `true`. The callbacks are added on the `wp_mail` filter, only while sending is paused, because `Delivery_Tracker` reads any `pre_wp_mail` callback as another plugin that delivers the email.
+- A paused email is logged with the status `paused` and an empty provider. `wp_mail_succeeded` and `wp_mail_failed` do not fire, so there are no alerts.
 
 ### Sending limits
 
@@ -197,7 +205,7 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 
 - `smtp_providers` (filter): add or modify providers.
 - `smtp_error_hints` (filter): add, replace or remove the rules (`id`, `regex`, `hint`) that explain a failed email. They are checked in order on the connection log and the first match wins, so specific rules go before general ones.
-- `smtp_log_enabled` (filter): return `false` to skip logging an email. Receives the mail data and the status.
+- `smtp_log_enabled` (filter): return `false` to skip logging an email. Receives the mail data and the status (`sent`, `failed` or `paused`).
 - `smtp_log_retention_days` (filter): days to keep log entries. Receives the days from the constant, the saved setting or the default `30`, and runs last; `0` or less disables the purge.
 - `smtp_failure_notice_period` (filter): seconds the recent failures admin notice looks back. Default one day.
 - `smtp_rate_limits` (filter): change the sending limits of a provider. Receives the limits, the provider slug and the connection ID.

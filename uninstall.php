@@ -23,6 +23,7 @@ $smtp_uninstall_site = static function () {
 	delete_option( 'smtp_credentials' );
 	delete_option( 'smtp_db_version' );
 	delete_option( 'smtp_log_settings' );
+	delete_option( 'smtp_pause_sending' );
 	delete_option( 'smtp_alert_settings' );
 	delete_option( 'smtp_alert_state' );
 	delete_transient( 'smtp_db_upgrade_lock' );

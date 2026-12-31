@@ -152,7 +152,7 @@ class Privacy {
 					),
 					array(
 						'name'  => __( 'Status', 'smtp' ),
-						'value' => 'sent' === $entry['status'] ? __( 'Sent', 'smtp' ) : __( 'Failed', 'smtp' ),
+						'value' => Logger::get_status_label( (string) $entry['status'] ),
 					),
 					array(
 						'name'  => __( 'Error', 'smtp' ),

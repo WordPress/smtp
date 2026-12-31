@@ -10,6 +10,7 @@ namespace WordPress\SMTP\Admin;
 use WordPress\SMTP\Connection_Test;
 use WordPress\SMTP\Connections;
 use WordPress\SMTP\Delivery_Tracker;
+use WordPress\SMTP\Pause;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 
@@ -60,21 +61,31 @@ class Test_Email {
 	private $connection_test;
 
 	/**
+	 * Pause setting.
+	 *
+	 * @since 1.4.0
+	 * @var Pause
+	 */
+	private $pause;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.2.0
-	 * @since 1.4.0 Added the `$connection_test` parameter.
+	 * @since 1.4.0 Added the `$connection_test` and `$pause` parameters.
 	 *
 	 * @param Settings             $settings        Settings of the default connection.
 	 * @param Delivery_Tracker     $tracker         Delivery tracker.
 	 * @param Connections|null     $connections     Optional. Connections. Default null, which only tests the default connection.
 	 * @param Connection_Test|null $connection_test Optional. Test of a connection without an email. Default one for the same connections.
+	 * @param Pause|null           $pause           Optional. Pause setting. Default the stored setting.
 	 */
-	public function __construct( Settings $settings, Delivery_Tracker $tracker, ?Connections $connections = null, ?Connection_Test $connection_test = null ) {
+	public function __construct( Settings $settings, Delivery_Tracker $tracker, ?Connections $connections = null, ?Connection_Test $connection_test = null, ?Pause $pause = null ) {
 		$this->settings        = $settings;
 		$this->tracker         = $tracker;
 		$this->connections     = $connections;
 		$this->connection_test = $connection_test ?? new Connection_Test( $settings, new Provider_Registry(), $connections );
+		$this->pause           = $pause ?? new Pause();
 	}
 
 	/**
@@ -224,6 +235,12 @@ class Test_Email {
 		remove_action( 'wp_mail_failed', $capture_error );
 		remove_action( 'wp_mail_succeeded', $capture_provider );
 		remove_action( 'wp_mail_failed', $capture_provider );
+
+		// wp_mail() returns true for a paused email, but nothing was tested.
+		if ( $this->pause->is_paused() ) {
+			$sent  = false;
+			$error = __( 'All outgoing email is paused. Resume sending to send a test email.', 'smtp' );
+		}
 
 		return array(
 			'success'       => $sent,

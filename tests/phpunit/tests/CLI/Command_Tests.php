@@ -12,6 +12,7 @@ use WordPress\SMTP\Connections;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Log_Settings;
+use WordPress\SMTP\Pause;
 use WordPress\SMTP\Provider_Registry;
 use WordPress\SMTP\Settings;
 use WordPress\SMTP\Test_Utils\Traits\With_Log_Table;
@@ -279,6 +280,30 @@ class Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'SMTP ERROR: AUTH command failed: 530 5.7.0 Must issue a STARTTLS command first.' ), WP_CLI::$logs );
 	}
 
+	public function test_status_reports_whether_sending_is_paused() {
+		$rows = $this->get_status_rows();
+
+		$this->assertSame( 'no', $rows['pause_sending']['value'] );
+		$this->assertSame( 'default', $rows['pause_sending']['source'] );
+
+		update_option( Pause::OPTION, '1' );
+		WP_CLI::reset();
+
+		$rows = $this->get_status_rows();
+
+		$this->assertSame( 'yes', $rows['pause_sending']['value'] );
+		$this->assertSame( 'database', $rows['pause_sending']['source'] );
+	}
+
+	public function test_test_fails_while_sending_is_paused() {
+		update_option( Pause::OPTION, '1' );
+
+		$this->expectException( RuntimeException::class );
+		$this->expectExceptionMessage( 'All outgoing email is paused' );
+
+		$this->command->test( array( 'someone@example.com' ), array() );
+	}
+
 	private function configure_server( int $port, array $settings = array() ) {
 		update_option(
 			Settings::OPTION,
@@ -361,7 +386,9 @@ class Command_Tests extends WP_UnitTestCase {
 		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_recipient( 'to' ) );
 	}
 
-	public function test_no_send_tests_the_given_connection() {
+	public function test_no_send_tests_the_given_connection_while_sending_is_paused() {
+		update_option( Pause::OPTION, '1' );
+
 		$registry    = new Provider_Registry();
 		$settings    = new Settings( $registry, $this->credentials );
 		$connections = new Connections( $registry, $this->credentials, $settings );
@@ -387,5 +414,6 @@ class Command_Tests extends WP_UnitTestCase {
 		);
 
 		$this->assertCount( 1, WP_CLI::$successes );
+		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_recipient( 'to' ) );
 	}
 }
