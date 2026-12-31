@@ -161,7 +161,7 @@ Slug `brevo`. Fields and constants:
 | --- | --- | --- |
 | `brevo_api_key` | `SMTP_BREVO_API_KEY` | password |
 
-Sends through the [Brevo transactional email API](https://developers.brevo.com/reference/sendtransacemail) (`POST /v3/smtp/email`), with the API key in the `api-key` header. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To (only the first one, Brevo accepts one), custom headers, content and attachments. Inline (`cid:`) images are sent as regular attachments. The From email must be a sender or domain verified in Brevo.
+Sends through the [Brevo transactional email API](https://developers.brevo.com/reference/sendtransacemail) (`POST /v3/smtp/email`), with the API key in the `api-key` header. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To (only the first one, Brevo accepts one), custom headers, content and attachments. Inline (`cid:`) images are sent as regular attachments. A ready-made multipart body is split into its text, HTML and attachments. Before WordPress 6.9, `wp_mail()` only keeps the boundary when the email also has a custom header, such as `MIME-Version`. Without it, the body is sent as it is. The From email must be a sender or domain verified in Brevo.
 
 ### SendLayer
 
@@ -171,7 +171,7 @@ Slug `sendlayer`. Fields and constants:
 | --- | --- | --- |
 | `sendlayer_api_key` | `SMTP_SENDLAYER_API_KEY` | password |
 
-Sends through the [SendLayer email API](https://developers.sendlayer.com/api-reference/endpoint/email) (`POST /api/v1/email`), with the API key as a Bearer token. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To addresses, custom headers, content and attachments. SendLayer drops inline attachments, so inline (`cid:`) images are sent as regular attachments. The From email must use a domain verified in SendLayer.
+Sends through the [SendLayer email API](https://developers.sendlayer.com/api-reference/endpoint/email) (`POST /api/v1/email`), with the API key as a Bearer token. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To addresses, custom headers, content and attachments. SendLayer drops inline attachments, so inline (`cid:`) images are sent as regular attachments. A ready-made multipart body is split into its text, HTML and attachments. Before WordPress 6.9, `wp_mail()` only keeps the boundary when the email also has a custom header, such as `MIME-Version`. Without it, the body is sent as it is. The From email must use a domain verified in SendLayer.
 
 ### Microsoft
 
