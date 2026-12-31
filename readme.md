@@ -26,7 +26,7 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 |---|---|
 | `SMTP_HOST` | Host |
 | `SMTP_PORT` | Port |
-| `SMTP_ENCRYPTION` | Encryption (`none`, `ssl` or `tls`) |
+| `SMTP_ENCRYPTION` | Encryption (`none`, `ssl` or `tls`, in any case). An unknown value counts as `tls` |
 | `SMTP_USER` | Username |
 | `SMTP_PASSWORD` | Password |
 | `SMTP_FROM_EMAIL` | From email |
