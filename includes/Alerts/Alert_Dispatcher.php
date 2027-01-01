@@ -314,9 +314,10 @@ class Alert_Dispatcher {
 			$state['last_error_time'] = time();
 
 			// Nobody received this alert, so the next one reports its failures too. When a part of the
-			// recipients did receive it, counting them again would give those a wrong number.
+			// recipients did receive it, counting them again would give those a wrong number. A recovery
+			// alert reports no failure.
 			$error_data = $result->get_error_data();
-			if ( ! is_array( $error_data ) || empty( $error_data['partial'] ) ) {
+			if ( ! $recovery && ( ! is_array( $error_data ) || empty( $error_data['partial'] ) ) ) {
 				$state['suppressed'] += $alert->get_failures();
 			}
 		} else {

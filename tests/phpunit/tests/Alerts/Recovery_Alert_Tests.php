@@ -41,8 +41,8 @@ class Recovery_Alert_Tests extends WP_UnitTestCase {
 		);
 
 		$credentials = new Credentials();
-		$credentials->set( 'alert_fake_token', 'secret-token' );
-		$credentials->set( 'alert_plain_token', 'secret-token' );
+		$credentials->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'secret-token' );
+		$credentials->set( Alert_Settings::get_secret_key( 'plain', 'token' ), 'secret-token' );
 
 		$this->tracker = $this->createStub( Delivery_Tracker::class );
 		$this->tracker->method( 'get_connection_id' )->willReturnCallback(
@@ -353,6 +353,21 @@ class Recovery_Alert_Tests extends WP_UnitTestCase {
 		$this->send_email();
 
 		$this->assertSame( array( Alert::TYPE_FAILURE, Alert::TYPE_FAILURE, Alert::TYPE_RECOVERY ), $this->types( $this->fake ) );
+	}
+
+	public function test_a_recovery_alert_that_is_not_delivered_is_not_counted_as_a_failure() {
+		$this->fail_email();
+		$this->fake->result = new WP_Error( 'down', 'Slack is down' );
+		$this->send_email();
+
+		$this->assertSame( array( Alert::TYPE_FAILURE, Alert::TYPE_RECOVERY ), $this->types( $this->fake ) );
+		$this->assertSame( 'Slack is down', $this->dispatcher->get_state( 'fake' )['last_error'] );
+		$this->assertSame( 0, $this->dispatcher->get_state( 'fake' )['suppressed'] );
+
+		$this->fake->result = true;
+		$this->end_throttle();
+		$this->fail_email();
+		$this->assertSame( 1, $this->fake->sent[2]['alert']->get_failures() );
 	}
 
 	public function test_a_dispatcher_without_a_tracker_reports_no_recovery() {
