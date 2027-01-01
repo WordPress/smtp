@@ -64,6 +64,16 @@ class Alert_Message_Tests extends WP_UnitTestCase {
 		$this->assertSame( '', $message->get_log_url() );
 	}
 
+	public function test_a_recovery_alert_names_the_connection_and_has_no_details() {
+		$message = new Alert_Message( new Alert( Alert::TYPE_RECOVERY, 'Error', array( 'a@example.org' ), 'Subject', 5, 0, 'Shop' ) );
+
+		$this->assertSame( 'Sending works again on %s.', $message->get_title() );
+		$this->assertSame( 'An email was sent through the "Shop" connection.', $message->get_summary() );
+		$this->assertSame( array(), $message->get_fields() );
+		$this->assertSame( '', $message->get_failures_text() );
+		$this->assertSame( '', $message->get_log_url() );
+	}
+
 	/**
 	 * @dataProvider data_truncate
 	 */

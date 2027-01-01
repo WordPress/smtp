@@ -237,6 +237,18 @@ class Teams_Channel_Tests extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'actions', $card );
 	}
 
+	public function test_the_recovery_card_names_the_connection_and_has_no_action() {
+		update_option( 'blogname', 'My Site' );
+
+		$this->channel->send( new Alert( Alert::TYPE_RECOVERY, '', array(), '', 1, 0, 'Shop' ), $this->values() );
+		$card = $this->sent_card();
+
+		$this->assertCount( 1, $card['body'] );
+		$this->assertStringStartsWith( '✅ Sending works again on [My Site](', $card['body'][0]['text'] );
+		$this->assertStringContainsString( 'Shop', $card['body'][0]['text'] );
+		$this->assertArrayNotHasKey( 'actions', $card );
+	}
+
 	public function test_the_failure_card_has_a_title_the_facts_and_a_link_to_the_log() {
 		update_option( 'blogname', 'My Site' );
 		$alert = new Alert( Alert::TYPE_FAILURE, 'Could not connect', array( 'one@example.org', 'two@example.org' ), 'Order #12', 3 );

@@ -12,7 +12,7 @@ namespace WordPress\SMTP\Alerts;
  *
  * @since 1.2.0
  */
-class Slack_Channel extends Http_Channel {
+class Slack_Channel extends Http_Channel implements Recovery_Channel {
 
 	/**
 	 * Returns the channel ID.
@@ -120,8 +120,8 @@ class Slack_Channel extends Http_Channel {
 		$link    = self::link( $message->get_site_url(), self::escape( $message->get_site_name() ) );
 		$title   = sprintf( $message->get_title(), $link );
 
-		if ( Alert::TYPE_TEST === $alert->get_type() ) {
-			return ':white_check_mark: ' . $title . ' ' . $message->get_summary();
+		if ( in_array( $alert->get_type(), array( Alert::TYPE_TEST, Alert::TYPE_RECOVERY ), true ) ) {
+			return ':white_check_mark: ' . $title . ' ' . self::escape( $message->get_summary() );
 		}
 
 		$lines = array( ':warning: *' . $title . '*' );

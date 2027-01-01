@@ -12,7 +12,7 @@ namespace WordPress\SMTP\Alerts;
  *
  * @since 1.3.0
  */
-class Teams_Channel extends Http_Channel {
+class Teams_Channel extends Http_Channel implements Recovery_Channel {
 
 	/**
 	 * Highest length of the error. Teams accepts 28 KB per message, so the limits are generous.
@@ -154,7 +154,7 @@ class Teams_Channel extends Http_Channel {
 			'body'    => array(),
 		);
 
-		if ( Alert::TYPE_TEST === $alert->get_type() ) {
+		if ( in_array( $alert->get_type(), array( Alert::TYPE_TEST, Alert::TYPE_RECOVERY ), true ) ) {
 			$card['body'][] = self::text( '✅ ' . $title . ' ' . self::escape( $message->get_summary() ) );
 		} else {
 			$card['body'][] = self::text( $title, array( 'weight' => 'Bolder' ) );

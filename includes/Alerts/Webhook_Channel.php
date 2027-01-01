@@ -12,7 +12,7 @@ namespace WordPress\SMTP\Alerts;
  *
  * @since 1.3.0
  */
-class Webhook_Channel extends Http_Channel {
+class Webhook_Channel extends Http_Channel implements Recovery_Channel {
 
 	/**
 	 * Version of the JSON payload. New keys keep it, a removed or changed key raises it.
@@ -142,8 +142,10 @@ class Webhook_Channel extends Http_Channel {
 	 * Builds the JSON payload of an alert.
 	 *
 	 * A test alert has the same keys with empty values, so a receiver can be set up with it.
+	 * A recovery alert also has them, and adds the name of the connection.
 	 *
 	 * @since 1.3.0
+	 * @since 1.4.0 Added the `recovery` event.
 	 *
 	 * @param Alert $alert Alert to describe.
 	 * @return array Payload.
@@ -151,7 +153,7 @@ class Webhook_Channel extends Http_Channel {
 	public function build_payload( Alert $alert ): array {
 		$message = new Alert_Message( $alert );
 
-		return array(
+		$payload = array(
 			'version'  => self::PAYLOAD_VERSION,
 			'event'    => $alert->get_type(),
 			'time'     => gmdate( 'c', $alert->get_time() ),
@@ -167,6 +169,12 @@ class Webhook_Channel extends Http_Channel {
 			'failures' => $alert->get_failures(),
 			'log_url'  => $message->get_log_url(),
 		);
+
+		if ( Alert::TYPE_RECOVERY === $alert->get_type() ) {
+			$payload['connection'] = $alert->get_connection();
+		}
+
+		return $payload;
 	}
 
 	/**

@@ -191,6 +191,17 @@ class Plugin_Main_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'handle_failure' ), $methods );
 	}
 
+	public function test_a_sent_email_is_checked_for_a_recovery() {
+		$methods = array();
+		foreach ( $GLOBALS['wp_filter']['wp_mail_succeeded']->callbacks[20] ?? array() as $callback ) {
+			if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof Alert_Dispatcher ) {
+				$methods[] = $callback['function'][1];
+			}
+		}
+
+		$this->assertSame( array( 'handle_success' ), $methods );
+	}
+
 	public function test_schedule_purge_does_not_duplicate_the_event() {
 		$plugin_main = new Plugin_Main( WP_SMTP_MAIN_FILE );
 

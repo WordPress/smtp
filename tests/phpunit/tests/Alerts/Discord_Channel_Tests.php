@@ -195,6 +195,17 @@ class Discord_Channel_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_the_recovery_message_names_the_connection() {
+		update_option( 'blogname', 'My Site' );
+
+		$this->channel->send( new Alert( Alert::TYPE_RECOVERY, '', array(), '', 1, 0, 'Shop' ), $this->values() );
+
+		$this->assertSame(
+			'✅ Sending works again on [My Site](<' . home_url( '/' ) . '>). An email was sent through the "Shop" connection.',
+			$this->sent_body()['content']
+		);
+	}
+
 	public function test_the_failure_message_escapes_every_value() {
 		update_option( 'blogname', 'Tom *Co* [1]' );
 		$alert = new Alert( Alert::TYPE_FAILURE, 'Rejected <one@example.org> @everyone', array( 'one@example.org', 'two@example.org' ), '<b>Sale</b> `x` ||y|| ~z~ _w_', 3 );

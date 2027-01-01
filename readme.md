@@ -134,6 +134,7 @@ A provider that does not use SMTP sets a `send` callback. `wp_mail()` still buil
 
 - Return `true` when the email was accepted, or a `WP_Error`. Its message becomes the `wp_mail_failed` error, so it shows up in the email log, the alerts and the test email result. Values of `password` fields are redacted from it, also when they are base64, URL or JSON encoded.
 - The email is available through the usual PHPMailer accessors: `getToAddresses()`, `getCcAddresses()`, `getBccAddresses()`, `getReplyToAddresses()`, `getAttachments()`, `getCustomHeaders()`, `Body`, `AltBody`, `ContentType` and `CharSet`. APIs that accept a raw email can use `getSentMIMEMessage()`.
+- When the API refuses the login, add `array( 'connection_error' => true )` as the data of the `WP_Error`. It lets the [alerts](#alerts) tell when sending works again. A `WP_Error` of the WordPress HTTP API needs nothing.
 - Use `$phpmailer->Timeout` (see `smtp_timeout`) as the request timeout. There are no automatic retries.
 - Add a `check` callback so the connection can be tested without sending an email. It receives the resolved field values and a timeout in seconds, and returns `true` or a `WP_Error`. Do not answer from a cached token. Without `check`, the connection test says the provider needs a test email.
 - Never call `wp_mail()` from `send`. That email fails, so the one in progress is not changed.
@@ -313,7 +314,7 @@ Use `--remove-secret=password` to delete a saved password. It accepts the keys o
 | `smtp_connection_fallback` | Action. Fires when an email asked for a connection that does not exist or is not fully configured and goes through the default one. Receives `$connection_id`, `$reason` (`unknown` or `incomplete`) and `$mail_data`. It does not fire for emails sent while one of its listeners runs. |
 | `smtp_timeout` | Seconds to wait for the SMTP server to connect and to answer each command. Default `15`. A value of `0` or less keeps the PHPMailer default of 300 seconds. |
 | `smtp_alert_channels` | Add alert channels. Receives an array of `WordPress\SMTP\Alerts\Alert_Channel` instances. |
-| `smtp_alert_enabled` | Return `false` to skip the alert for a failed email. Receives `$enabled` and the `Alert`. |
+| `smtp_alert_enabled` | Return `false` to skip the alert for a failed email, or for a connection that works again (`$alert->get_type()` is `recovery`). Receives `$enabled` and the `Alert`. |
 | `smtp_alert_background` | Return `false` to send the alert right away instead of through WP-Cron. Receives `$background` and the channel ID. |
 | `smtp_alert_throttle` | Minimum number of seconds between two alerts on the same channel. Default `900`. Receives `$seconds` and the channel ID. `0` sends an alert for every failure. |
 
@@ -351,6 +352,7 @@ The _Alerts_ tab sends a notification outside of email when `wp_mail()` fails, b
 - Telegram sends the alert to one chat: a user, a group or a channel. The user must start the bot first, and a channel must have the bot as an administrator.
 - The generic webhook posts a versioned JSON payload to an `https` URL. The URL must be public and answer without a redirect. See [Webhook payload](#webhook-payload).
 - To avoid flooding a channel, at most one alert is sent every 15 minutes per channel. Failures in between are counted and reported with the next alert.
+- _Tell the channels when sending works again_ is off by default. When it is on, a channel that got an alert about a connection or login error gets one more alert, with the first email sent through the same connection. Errors about a single email, such as a refused recipient, do not count, and neither do failures held back by the 15 minute limit. WhatsApp is not supported.
 - Alerts are sent in the background through WP-Cron (the `smtp_send_alert` event), so a slow channel does not delay the request where the email failed. On a site with few visits an alert can arrive late. The test alert is sent right away.
 - With `DISABLE_WP_CRON` set, a server cron job must run the due events, otherwise alerts are not sent. Return `false` from `smtp_alert_background` to send them right away instead.
 - When an alert cannot be delivered, the error is shown in the tab. It never triggers another alert.
@@ -369,6 +371,8 @@ add_filter( 'smtp_alert_channels', function ( $channels ) {
 The IDs `slack`, `discord` and `webhook` are taken by the built-in channels.
 
 A channel declares its fields (`text`, `url` or `password`), sanitizes them, says whether it is configured and delivers an `Alert`. It must never use `wp_mail()`.
+
+Implement `WordPress\SMTP\Alerts\Recovery_Channel` instead to also receive the alerts that sending works again. It adds no methods, but `send()` then has to handle the type `Alert::TYPE_RECOVERY`, which has a `get_connection()` and no error, recipients or subject.
 
 A field can name a `constant`. When it is defined, it overrides the saved value and locks the field. The value of a constant is not passed to `sanitize_settings()`, so `is_configured()` has to validate it.
 
@@ -398,7 +402,7 @@ The _Webhook_ channel sends a `POST` request with a JSON body and the `User-Agen
 | Key | Type | Value |
 | --- | --- | --- |
 | `version` | integer | Payload version, `1`. |
-| `event` | string | `failure` for a failed email, `test` for a test alert. |
+| `event` | string | `failure` for a failed email, `recovery` when sending works again, `test` for a test alert. |
 | `time` | string | Time of the event, ISO 8601 in UTC. |
 | `site.name`, `site.url` | string | Name and home URL of the site. |
 | `email.error` | string | Error message. |
@@ -407,7 +411,7 @@ The _Webhook_ channel sends a `POST` request with a JSON body and the `User-Agen
 | `failures` | integer | Failed emails reported by this alert, counting the ones since the previous alert. |
 | `log_url` | string | Failed entries of the email log. |
 
-A test alert has the same keys. Its `email.error`, `email.subject` and `log_url` are empty strings, `email.recipients` is an empty array and `failures` is `1`, so check `event` before you count failures.
+A test alert has the same keys. Its `email.error`, `email.subject` and `log_url` are empty strings, `email.recipients` is an empty array and `failures` is `1`, so check `event` before you count failures. A `recovery` event has the same empty values, plus the key `connection` (string) with the name of the connection that works again.
 
 New keys can be added without changing `version`, so ignore the keys you do not know. Removing a key, renaming it or changing its type raises `version`.
 

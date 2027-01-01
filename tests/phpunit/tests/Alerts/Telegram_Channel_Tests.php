@@ -196,6 +196,15 @@ class Telegram_Channel_Tests extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_the_recovery_message_names_the_connection() {
+		update_option( 'blogname', 'My Site' );
+
+		$this->channel->send( new Alert( Alert::TYPE_RECOVERY, '', array(), '', 1, 0, '<b>Shop</b>' ), $this->values() );
+
+		$this->assertStringStartsWith( '✅ Sending works again on <a href="' . home_url( '/' ) . '">My Site</a>. ', $this->sent_body()['text'] );
+		$this->assertStringContainsString( '&lt;b&gt;Shop&lt;/b&gt;', $this->sent_body()['text'] );
+	}
+
 	public function test_the_failure_message_escapes_every_value() {
 		update_option( 'blogname', 'Tom &amp; "Co"' );
 		$alert = new Alert( Alert::TYPE_FAILURE, 'Rejected <one@example.org>', array( 'one@example.org', 'two@example.org' ), '<b>Sale</b> &nbsp;', 3 );

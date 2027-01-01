@@ -12,7 +12,7 @@ namespace WordPress\SMTP\Alerts;
  *
  * @since 1.3.0
  */
-class Discord_Channel extends Http_Channel {
+class Discord_Channel extends Http_Channel implements Recovery_Channel {
 
 	/**
 	 * Highest length of a message, counted in UTF-16 units like the longest way Discord could count.
@@ -168,7 +168,7 @@ class Discord_Channel extends Http_Channel {
 		$link    = self::link( $message->get_site_url(), Alert_Message::truncate( $message->get_site_name(), self::VALUE_LENGTH ) );
 		$title   = sprintf( self::escape( $message->get_title() ), $link );
 
-		if ( Alert::TYPE_TEST === $alert->get_type() ) {
+		if ( in_array( $alert->get_type(), array( Alert::TYPE_TEST, Alert::TYPE_RECOVERY ), true ) ) {
 			return '✅ ' . $title . ' ' . self::escape( $message->get_summary() );
 		}
 

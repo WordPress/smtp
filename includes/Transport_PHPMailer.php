@@ -134,7 +134,10 @@ class Transport_PHPMailer extends PHPMailer {
 
 		$this->setError( $message );
 		if ( $this->exceptions ) {
-			throw new Exception( $message ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Becomes the wp_mail_failed error, escaped where it is displayed.
+			// The code tells a broken connection apart from a refused email, see Connection_Errors.
+			$code = Connection_Errors::is_provider_error( $result ) ? Connection_Errors::EXCEPTION_CODE : 0;
+
+			throw new Exception( $message, $code ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Becomes the wp_mail_failed error, escaped where it is displayed.
 		}
 
 		return false;

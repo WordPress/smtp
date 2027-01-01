@@ -211,6 +211,14 @@ class Alerts_Tab_Tests extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'Send test alert', $html );
 	}
 
+	public function test_the_recovery_switch_is_off_by_default_and_shows_the_saved_value() {
+		$this->as_admin();
+		$this->assertMatchesRegularExpression( '/name="smtp_alert_settings\[recovery\]" value="1" aria-describedby="smtp-alert-recovery-description"\s+\/>/', $this->render() );
+
+		update_option( Alert_Settings::OPTION, array( 'recovery' => '1' ) );
+		$this->assertMatchesRegularExpression( '/name="smtp_alert_settings\[recovery\]"[^>]+checked=/', $this->render() );
+	}
+
 	public function test_the_saved_webhook_url_is_never_printed() {
 		$this->as_admin();
 		$this->configure_slack();

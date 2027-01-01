@@ -207,6 +207,17 @@ class Webhook_Channel_Tests extends WP_UnitTestCase {
 		$this->assertSame( '', $payload['log_url'] );
 	}
 
+	public function test_the_recovery_payload_adds_the_connection() {
+		$payload = $this->channel->build_payload( new Alert( Alert::TYPE_RECOVERY, '', array(), '', 1, 1700000000, 'Shop' ) );
+		$test    = $this->channel->build_payload( new Alert( Alert::TYPE_TEST ) );
+
+		$this->assertSame( array_merge( array_keys( $test ), array( 'connection' ) ), array_keys( $payload ) );
+		$this->assertSame( 'recovery', $payload['event'] );
+		$this->assertSame( 'Shop', $payload['connection'] );
+		$this->assertSame( $test['email'], $payload['email'] );
+		$this->assertSame( '', $payload['log_url'] );
+	}
+
 	public function test_send_posts_the_payload_as_json() {
 		$alert = $this->failure_alert();
 

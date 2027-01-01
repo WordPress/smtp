@@ -242,6 +242,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 						'room'    => '#alerts',
 					),
 				),
+				'recovery' => '0',
 			),
 			$clean
 		);
@@ -291,6 +292,19 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'new-token', $this->credentials->get( Alert_Settings::get_secret_key( 'fake', 'token' ) ) );
 	}
 
+	public function test_recovery_alerts_are_off_by_default() {
+		$this->assertFalse( $this->settings->is_recovery_enabled() );
+		$this->assertSame( '0', $this->settings->sanitize( array() )['recovery'] );
+	}
+
+	public function test_recovery_alerts_can_be_switched_on() {
+		$clean = $this->settings->sanitize( array( 'recovery' => '1' ) );
+		update_option( Alert_Settings::OPTION, $clean );
+
+		$this->assertSame( '1', $clean['recovery'] );
+		$this->assertTrue( $this->settings->is_recovery_enabled() );
+	}
+
 	public function test_sanitize_ignores_unknown_channels_and_malformed_input() {
 		$this->assertSame(
 			array(
@@ -300,6 +314,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 						'room'    => '',
 					),
 				),
+				'recovery' => '0',
 			),
 			$this->settings->sanitize(
 				array(
@@ -311,7 +326,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertSame( array( 'channels' ), array_keys( $this->settings->sanitize( 'not an array' ) ) );
+		$this->assertSame( array( 'channels', 'recovery' ), array_keys( $this->settings->sanitize( 'not an array' ) ) );
 	}
 
 	public function test_get_channel_values_resolves_secrets() {

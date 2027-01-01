@@ -89,6 +89,14 @@ class Twilio_Channel_Tests extends WP_UnitTestCase {
 		return new Alert( Alert::TYPE_FAILURE, "SMTP connect() failed.\r\nTry again.", array( 'one@example.org', 'two@example.org' ), 'Order received', 3 );
 	}
 
+	public function test_the_recovery_message_names_the_connection() {
+		update_option( 'blogname', 'My Site' );
+
+		$this->channel->send( new Alert( Alert::TYPE_RECOVERY, '', array(), '', 1, 0, 'Shop' ), $this->values() );
+
+		$this->assertSame( 'Sending works again on My Site. An email was sent through the "Shop" connection.', $this->requests[0]['args']['body']['Body'] );
+	}
+
 	public function test_the_secret_is_the_only_secret_field() {
 		$fields = $this->channel->get_fields();
 

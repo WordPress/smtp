@@ -5,6 +5,7 @@
  * @package smtp
  */
 
+use WordPress\SMTP\Connection_Errors;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Delivery_Tracker;
 use WordPress\SMTP\Mailer;
@@ -225,6 +226,32 @@ class Brevo_Tests extends WP_UnitTestCase {
 				),
 			),
 			$body['attachment']
+		);
+	}
+
+	private function send_directly() {
+		$mailer = new Transport_PHPMailer( false );
+		$mailer->setFrom( 'wordpress@example.org' );
+		$mailer->addAddress( 'to@example.org' );
+		$mailer->Body = 'Body';
+		$mailer->preSend();
+
+		return $this->brevo->send( $mailer, array( 'brevo_api_key' => 'xkeysib-secret' ) );
+	}
+
+	/**
+	 * @dataProvider data_connection_errors
+	 */
+	public function test_only_a_refused_login_is_a_connection_error( $code, $expected ) {
+		$this->response = self::response( $code, array() );
+
+		$this->assertSame( $expected, Connection_Errors::is_provider_error( $this->send_directly() ) );
+	}
+
+	public function data_connection_errors() {
+		return array(
+			'login refused' => array( 401, true ),
+			'email refused' => array( 400, false ),
 		);
 	}
 
