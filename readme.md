@@ -26,9 +26,10 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 |---|---|
 | `SMTP_HOST` | Host |
 | `SMTP_PORT` | Port |
-| `SMTP_ENCRYPTION` | Encryption (`none`, `ssl` or `tls`) |
+| `SMTP_ENCRYPTION` | Encryption (`none`, `ssl` or `tls`, in any case). An unknown value counts as `tls` |
 | `SMTP_USER` | Username |
 | `SMTP_PASSWORD` | Password |
+| `SMTP_AUTH` | Authentication, on by default. Set it to `false` for a server that needs no login |
 | `SMTP_FROM_EMAIL` | From email |
 | `SMTP_SLACK_WEBHOOK_URL` | Slack webhook URL (Alerts tab) |
 | `SMTP_WHATSAPP_ACCESS_TOKEN` | WhatsApp access token (Alerts tab) |
@@ -296,12 +297,15 @@ Like saving the admin form, `settings set` saves every field, so afterwards `sta
 
 Passwords cannot be passed as arguments, since those end up in the shell history. Use `password=-` to read the value from STDIN, or to get a hidden prompt in a terminal. Passwords are never printed, and they are removed from the output of `--connection-log`.
 
+An empty value clears a sending limit, for example `rate_limit_per_hour=`, so the default of the provider is used again.
+
 Use `--remove-secret=password` to delete a saved password. It accepts the keys of password settings, separated by commas, and can be combined with other settings. It fails for a password set by a constant, and for a password that the same command sets.
 
 ## Other filters
 
 | Filter | Description |
 |---|---|
+| `smtp_error_hints` | Add, replace or remove the rules that explain a failed email. Each rule has an `id`, a `regex` checked against the connection log and a `hint`. The first match wins. |
 | `smtp_log_enabled` | Return `false` to skip logging an email. Receives `$enabled`, `$mail_data` and `$status` (`sent` or `failed`). |
 | `smtp_log_retention_days` | Number of days log entries are kept. Default `30`. A value of `0` or less disables the purge. |
 | `smtp_failure_notice_period` | Seconds the admin notice about failed emails looks back. Default one day. |

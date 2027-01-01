@@ -266,6 +266,7 @@ class Twilio_Channel_Tests extends WP_UnitTestCase {
 		$this->assertCount( 2, $this->requests );
 		$this->assertSame( 'smtp_twilio_send_failed', $result->get_error_code() );
 		$this->assertStringContainsString( '1 of 2', $result->get_error_message() );
+		$this->assertTrue( $result->get_error_data()['partial'] );
 		$this->assertStringContainsString( '+15552222222: Twilio SMS returned HTTP 400: Invalid To number', $result->get_error_message() );
 		$this->assertStringNotContainsString( '+15551111111', $result->get_error_message() );
 	}
@@ -276,6 +277,7 @@ class Twilio_Channel_Tests extends WP_UnitTestCase {
 		$result = $this->channel->send( new Alert( Alert::TYPE_TEST ), $this->values() );
 
 		$this->assertStringContainsString( 'Bad secret [redacted]', $result->get_error_message() );
+		$this->assertFalse( $result->get_error_data()['partial'] );
 		$this->assertStringNotContainsString( self::SECRET, $result->get_error_message() );
 	}
 
