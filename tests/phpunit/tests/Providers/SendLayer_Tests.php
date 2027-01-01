@@ -176,6 +176,21 @@ class SendLayer_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'Body', $body['PlainContent'] );
 	}
 
+	public function test_a_ready_made_multipart_email_is_sent_as_text_and_html() {
+		$this->send(
+			static function ( $mailer ) {
+				$mailer->ContentType = 'multipart/alternative';
+				$mailer->Body        = "--B1\nContent-Type: text/plain\n\nHi\n--B1\nContent-Type: text/html\n\n<p>Hi</p>\n--B1--";
+				$mailer->addCustomHeader( 'Content-Type: multipart/alternative; boundary="B1"' );
+			}
+		);
+
+		$body = $this->get_body();
+		$this->assertSame( '<p>Hi</p>', $body['HTMLContent'] );
+		$this->assertSame( 'Hi', $body['PlainContent'] );
+		$this->assertArrayNotHasKey( 'Headers', $body );
+	}
+
 	public function test_cc_bcc_reply_to_and_headers_are_sent() {
 		$this->send(
 			static function ( $mailer ) {

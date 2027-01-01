@@ -111,6 +111,8 @@ class Brevo {
 	 * @return array|\WP_Error Request body, or an error when an attachment cannot be read.
 	 */
 	private function get_body( $phpmailer ) {
+		$phpmailer = self::split_multipart( $phpmailer );
+
 		// PHPMailer property names are not snake_case.
 		// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 		$body = array(
