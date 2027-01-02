@@ -20,6 +20,7 @@ use WordPress\SMTP\Alerts\Alert_Settings;
 use WordPress\SMTP\CLI\Command;
 use WordPress\SMTP\CLI\Settings_Command;
 use WordPress\SMTP\Providers\Microsoft;
+use WordPress\SMTP\REST\Log_Controller;
 
 /**
  * Main class for the plugin.
@@ -73,6 +74,10 @@ class Plugin_Main {
 
 		$connections = new Connections( $registry, $credentials, $settings );
 
+		// Registered outside is_admin(): the admin screen reads the log through the REST API.
+		$log_controller = new Log_Controller( $repository, $registry, $connections );
+		$log_controller->add_hooks();
+
 		$mailer = new Mailer( $settings, $registry, $tracker, $connections );
 		$mailer->add_hooks();
 
@@ -86,7 +91,7 @@ class Plugin_Main {
 
 		$alert_settings = new Alert_Settings( new Alert_Channel_Registry(), $credentials );
 
-		$privacy = new Privacy( $repository, $alert_settings, $log_settings );
+		$privacy = new Privacy( $repository, $alert_settings, $log_settings, $connections );
 		$privacy->add_hooks();
 
 		// Registered outside is_admin(): Site Health also runs its tests on a cron event and through the REST API.
