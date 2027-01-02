@@ -211,8 +211,8 @@ class Error_Hints {
 		/**
 		 * Filters the rules that explain a failed email.
 		 *
-		 * The first rule whose regular expression matches the connection log gives the hint. Put a rule
-		 * at the start of the list to have it checked before the built-in ones.
+		 * The first rule whose regular expression matches the connection log gives the hint. In the email
+		 * log, get_for_error() passes the logged error message instead. Put a rule at the start of the list to have it checked before the built-in ones.
 		 *
 		 * @since 1.4.0
 		 *

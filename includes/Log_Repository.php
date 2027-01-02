@@ -58,15 +58,15 @@ class Log_Repository {
 	/**
 	 * Columns of schema version 3 that the logger fills in.
 	 *
-	 * The table also has `headers`, `initiator`, `message` and `attachments`, which stay empty until
-	 * the features that use them are added.
+	 * The table also has `headers` and `initiator`, which stay empty until the features that use them are
+	 * added.
 	 *
 	 * @since 1.4.0
 	 */
 	const DETAIL_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms' );
 
 	/**
-	 * Columns that schema version 3 adds. The last four are not filled yet.
+	 * Columns that schema version 3 adds. The last two are not filled yet.
 	 *
 	 * @since 1.4.0
 	 */
@@ -80,8 +80,6 @@ class Log_Repository {
 		'duration_ms'  => 'int(10) unsigned',
 		'headers'      => 'longtext',
 		'initiator'    => 'varchar(191)',
-		'message'      => 'longtext',
-		'attachments'  => 'longtext',
 	);
 
 	/**
@@ -148,8 +146,6 @@ class Log_Repository {
 				duration_ms int(10) unsigned,
 				headers longtext,
 				initiator varchar(191),
-				message longtext,
-				attachments longtext,
 				PRIMARY KEY  (id),
 				KEY status (status),
 				KEY created_at (created_at)
@@ -242,7 +238,7 @@ class Log_Repository {
 			// The table can still have an older schema while another request upgrades it (version 2 has no
 			// detail columns, version 1 has no `connection_id` either), or an upgrade that failed can have
 			// added only some columns. The entry is kept with the columns the table has instead of lost,
-			// and when that fails too (a detail too long for its column) with the basic columns only.
+			// and when that fails too with the basic columns only.
 			$known = array_intersect_key( $row, array_flip( $this->get_column_names() ) );
 
 			foreach ( array( $known, array_diff_key( $known, array_flip( self::DETAIL_COLUMNS ) ) ) as $attempt ) {

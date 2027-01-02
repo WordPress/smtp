@@ -814,7 +814,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'Early email', $this->get_logged_entries()[0]['subject'] );
 	}
 
-	private const VERSION_3_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'attachments' );
+	private const VERSION_3_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator' );
 
 	private const ADDRESS_COLUMNS = array( 'recipient', 'cc', 'bcc', 'reply_to', 'from_address' );
 
@@ -853,6 +853,11 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		foreach ( self::VERSION_3_COLUMNS as $column ) {
 			$this->assertContains( $column, $this->get_column_names(), $column );
 		}
+	}
+
+	public function test_the_table_has_no_column_for_email_content() {
+		$this->assertNotContains( 'message', $this->get_column_names() );
+		$this->assertNotContains( 'attachments', $this->get_column_names() );
 	}
 
 	public function test_maybe_upgrade_from_version_2_keeps_the_entries_and_leaves_the_new_fields_empty() {

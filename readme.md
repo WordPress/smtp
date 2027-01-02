@@ -304,7 +304,7 @@ Use `--remove-secret=password` to delete a saved password. It accepts the keys o
 
 | Filter | Description |
 |---|---|
-| `smtp_error_hints` | Add, replace or remove the rules that explain a failed email. Each rule has an `id`, a `regex` checked against the connection log and a `hint`. The first match wins. |
+| `smtp_error_hints` | Add, replace or remove the rules that explain a failed email. Each rule has an `id`, a `regex` checked against the connection log (in the email log, against the logged error message) and a `hint`. The first match wins. |
 | `smtp_log_enabled` | Return `false` to skip logging an email. Receives `$enabled`, `$mail_data` and `$status` (`sent` or `failed`). |
 | `smtp_log_retention_days` | Number of days log entries are kept. Default `30`. A value of `0` or less disables the purge. |
 | `smtp_failure_notice_period` | Seconds the admin notice about failed emails looks back. Default one day. |
@@ -336,7 +336,7 @@ This plugin replaces the SMTP plugin by Sorin Iclanzan (1.x) that was published 
 
 ## Email log
 
-Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table with its recipient, Cc, Bcc, Reply-To, From, subject, status, error, provider, connection, content type, Message-ID and send time. The message body, headers and attachments are never stored. A daily cron event (`smtp_purge_logs`) deletes old entries. The privacy export and eraser find an address in the recipient, Cc, Bcc, Reply-To and From. For a From or Reply-To address that a connection is set up with, only the recipient, Cc and Bcc are searched, so a request from the site owner does not take the whole log.
+Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table with its recipient, Cc, Bcc, Reply-To, From, subject, status, error, provider, connection, content type, Message-ID and how long sending took. The message body, headers and attachments are never stored. A daily cron event (`smtp_purge_logs`) deletes old entries. The privacy export and eraser find an address in the recipient, Cc, Bcc, Reply-To and From. For the administration email, and for a From or Reply-To address that a connection is set up with, only the recipient, Cc and Bcc are searched, so a request from the site owner does not take the whole log.
 
 ## Alerts
 
